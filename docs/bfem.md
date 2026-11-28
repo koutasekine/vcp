@@ -41,7 +41,7 @@ bfem は有限要素空間と、行列・ベクトル・多項式量を作る部
 - [`RT^k` と broken `P_l`](#rtk-と-broken-p_l)
 - [Scott–Vogelius](#scottvogelius)
 - [CR1](#cr1)
-- [2D C¹](#2d-c¹)
+- [2D C¹](#2d-c)
 - [誤差定数](#誤差定数)
 - [図示用の出力](#図示用の出力)
 - [OpenMP](#openmp)
