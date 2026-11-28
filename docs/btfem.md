@@ -178,7 +178,7 @@ double e = vcp::btfem::st_flux_error_sq(srs, sig, S, ub);  // ||grad ub - sig||^
 
 残差 `w = g(ū) − ∂_t ū − b·∇ū` は、小区間 × 要素ごとに局所的に作り、大域には
 作りません。`g` は `poly1<T>`、`b` は定数(`std::array<T, D>`)または空間時間の場
-(`std::array<st_poly, D>`、全成分が同じ `(q_b, bc)`)です。`b` を渡さない版は、
+(`std::array<st_poly, D>`、全成分が同じ `(q_b, bc)`)です。`b` を渡さない呼び出し方は、
 bfem の `f(u)` の形に対応します。
 
 RT の自由度は、辺・面の向きによる符号を持ちます(bfem と同じ)。時間方向は
@@ -189,7 +189,7 @@ RT の自由度は、辺・面の向きによる符号を持ちます(bfem と�
 係数 ν を持ちません。流束 `σ ≈ ν∇ū` を使う場合は、`σ/ν` を渡すか結果に `ν^2` を
 掛けてください。
 
-時間に依存しない双一次形式 `b_x(·, ·)` の時間版は、
+時間に依存しない双一次形式 `b_x(·, ·)` を時間方向に広げた行列は、
 `kron_term{ T(1), Vt_row.mixed_mass<P>(Vt_col), B_x }` の 1 行で作れます
 (`B_x` は bfem の行列)。
 
@@ -252,14 +252,14 @@ auto c  = vcp::btfem::constants::heat_pg_error_constants_h01<IT>(sm, IT(1) / IT(
 | `time_projection_error_constant<T>(d, tau)` | `time_projection_constants.hpp` | C_τ(d) = c_d · τ |
 | `inverse_inequality_h01_bound<D, T, DP, SP>(Th, n)` | `inverse_inequality.hpp` | λ_h の上界(点区間。下端は下界ではない) |
 | `heat_pg_space_materials_h01<D, T, DP, SP>(Th, n[, rep])` | `heat_pg_constants.hpp` | 空間側の材料 {`n`、`c_omega_sq`、`lambda_h`} |
-| `heat_pg_error_constants_h01<T>(c_omega_sq, c_tau, lambda_h, nu)` | 同上 | 3 定数(式だけを計算する版。材料を差し替えられる) |
+| `heat_pg_error_constants_h01<T>(c_omega_sq, c_tau, lambda_h, nu)` | 同上 | 3 定数(式だけを計算する関数。材料を差し替えられる) |
 | `heat_pg_error_constants_h01<T>(sm, tau, q, nu)` | 同上 | 同上(`c_tau = time_projection_error_constant(q − 1, tau)`) |
 | `heat_pg_error_constants_h01<T>(sm, tm, q, nu)` | 同上 | 同上(`tau = tm.width()`) |
-| `heat_pg_error_constants_h01<D, T, DP, SP>(Th, n, tau, q, nu[, rep])` | 同上 | 同上(材料を内部で作る一括版。材料版とビット単位で一致) |
+| `heat_pg_error_constants_h01<D, T, DP, SP>(Th, n, tau, q, nu[, rep])` | 同上 | 同上(材料を内部で作って一括で計算する関数。材料を渡す関数とビット単位で一致) |
 
 空間方向の C_Ω(h)² には、bfem の `ritz_projection_error_constant_h01_sq(Th, n)` を
 そのまま使います。`_h01` は斉次 Dirichlet 条件の空間を仮定する印で、C_τ は境界条件に
-よらないので付きません。2 乗の量 K、L が基本で、2 乗でない版は平方根を取ります。
+よらないので付きません。2 乗の量 K、L が基本で、2 乗でない値を返す関数は、その平方根を返します。
 
 C_τ(d) = c_d · τ の c_d の出典は次の通りです。
 
@@ -396,7 +396,7 @@ struct kron_term {
 | `section_at(u, l, tau)` | `fe_function` | 小区間 `l` の局所重心座標 `tau = (1-t, t)` での断面。`tau` が幅を持てば値の包含 |
 | `time_trace(u, e, lam)` | `std::vector<bpoly<1, T> >` | 空間の点 `(e, lam)` での小区間ごとの時間多項式 |
 | `eval(u, l, tau, e, lam)` | `T` | 点評価 |
-| `range(u)`、`range_composed(f, ubar)` | `range_pair<T>` | 値域の包含(`f(ubar)` の版は局所の係数から) |
+| `range(u)`、`range_composed(f, ubar)` | `range_pair<T>` | 値域の包含(`range_composed` は局所の係数から) |
 | `elevate_space(u, n2)` | `st_poly` | 各時間ブロックを空間の次数 `n2` に上げる |
 | `initial_error_sq_l2(u0, ubar)`、`initial_error_sq_h01(u0, ubar)` | `T` | `‖u_0 − ubar(t_0)‖^2`、`‖∇(u_0 − ubar(t_0))‖^2`。`u0` は `fe_function` または `poly_field` |
 

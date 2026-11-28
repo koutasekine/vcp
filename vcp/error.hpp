@@ -39,7 +39,7 @@
 
 namespace vcp {
 
-	// ---- 共通 ----
+	// ---- common ----
 	class error : public std::runtime_error {
 	public:
 		using std::runtime_error::runtime_error;
@@ -115,7 +115,7 @@ namespace vcp {
 	};
 
 	namespace bfem {
-		// ---- bfem 特有 ----
+		// ---- specific to bfem ----
 		class degenerate_element : public vcp::verification_error {
 		public:
 			using vcp::verification_error::verification_error;
@@ -146,13 +146,13 @@ namespace vcp {
 			using vcp::io_error::io_error;
 		};
 
-		// SV-4 fail-fast: the collinearity of interval coordinates is undecidable
+		// Fail-fast: the collinearity of interval coordinates is undecidable
 		class sv_indeterminate_singularity : public vcp::verification_error {
 		public:
 			using vcp::verification_error::verification_error;
 		};
 
-		// SV-4 contract transplanted: interval corner classification undecidable
+		// Interval corner classification undecidable
 		class c1_indeterminate_corner : public vcp::verification_error {
 		public:
 			using vcp::verification_error::verification_error;
@@ -160,7 +160,7 @@ namespace vcp {
 	}
 
 	namespace btfem {
-		// ---- btfem 特有 ----
+		// ---- specific to btfem ----
 		class degenerate_interval : public vcp::verification_error {
 		public:
 			using vcp::verification_error::verification_error;

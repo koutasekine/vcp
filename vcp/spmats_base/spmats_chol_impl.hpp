@@ -5,7 +5,7 @@
 //
 // spmats_chol_impl.hpp
 // Out-of-line policy method definitions for the sparse LL^T (Cholesky)
-// factorization (CHOL-2; chol design v1 SS3/SS5).  This file is included
+// factorization.  This file is included
 // inside spmats.hpp AFTER the closing brace of spmats<_T,_Index>, alongside
 // spmats_ldl_impl.hpp.  The types live in spmats_base/spmats_chol.hpp
 // (included before the class body).
@@ -68,7 +68,7 @@ namespace spmats_chol_detail {
 
 		chol_result<_T, _Index> out = make_chol_result_<_T, _Index>(r);
 
-		// L / perm are valid outputs only on success (design D-3: chol has
+		// L / perm are valid outputs only on success (chol has
 		// no LDL-style "completed failure"); otherwise the out parameters
 		// are left empty.
 		L.resize(_Index(0), _Index(0));
@@ -78,7 +78,7 @@ namespace spmats_chol_detail {
 		}
 
 		// L: the kernel CSC keeps numerically cancelled zeros (stored count
-		// == nnz_L, design SS4.3); the spmats invariant forbids explicit
+		// == nnz_L); the spmats invariant forbids explicit
 		// zeros, so entries CERTIFIED equal to zero (e == T(0), the same
 		// rule as the LDL boundary layer) are dropped here.  Column order
 		// and ascending rows are preserved, so assign_csc accepts the
@@ -123,7 +123,7 @@ chol_result<_T, _Index> spmats<_T, _Index>::policy_chol_with_info(
 	std::vector<_Index>& perm,
 	const chol_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // subject is *this (WFIX-2 parity)
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	if (!A.is_finalized()) A.finalize();
 	if (A.rowsize() != A.columnsize())
 		vcp::throw_error<vcp::dimension_error>(
@@ -132,8 +132,8 @@ chol_result<_T, _Index> spmats<_T, _Index>::policy_chol_with_info(
 }
 
 // ---------------------------------------------------------------------------
-// policy_is_spd: NVI outer (non-virtual; SPM-S1 S1-2).  Squareness entry
-// check -> finalize guarantee -> n = 0 is vacuously SPD (spimats F1-1) ->
+// policy_is_spd: NVI outer (non-virtual).  Squareness entry
+// check -> finalize guarantee -> n = 0 is vacuously SPD ->
 // symmetry entry check (default-tolerance policy_is_symmetric; skipped by
 // opt.nosymcheck) -> virtual policy_is_spd_impl.  Must never be overridden --
 // override policy_is_spd_impl instead.
@@ -154,7 +154,7 @@ bool spmats<_T, _Index>::policy_is_spd(const spd_options<_T>& opt) const
 }
 
 // ---------------------------------------------------------------------------
-// policy_is_spd_impl: default virtual body (SPM-S1 S1-3) -- the approximate
+// policy_is_spd_impl: default virtual body -- the approximate
 // predicate "the policy's Cholesky completed": only opt.ordering is copied
 // into a chol_options, policy_chol_with_info (the chol NVI, so a policy with
 // a chol backend override such as spcmodumar/CHOLMOD is used as is) runs,
@@ -175,10 +175,10 @@ bool spmats<_T, _Index>::policy_is_spd_impl(const spd_options<_T>& opt) const
 // policy_chol_with_info_impl: virtual algorithm body (default: signed-Index
 // guard -> CSC conversion -> tsparse factorization -> L/perm assembly).
 // This is the designated replacement point for external-backend policies
-// (spumar / CHOLMOD delegation, design SS7.6).  Runtime failure is a status;
+// (spumar / CHOLMOD delegation).  Runtime failure is a status;
 // misuse (vcp::error) keeps its throwing contract; the final std::exception
-// net maps to internal_error (P3).  No scalar-type branching exists on this
-// path (design SS6).
+// net maps to internal_error.  No scalar-type branching exists on this
+// path.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 chol_result<_T, _Index> spmats<_T, _Index>::policy_chol_with_info_impl(
@@ -186,14 +186,14 @@ chol_result<_T, _Index> spmats<_T, _Index>::policy_chol_with_info_impl(
 	std::vector<_Index>& perm,
 	const chol_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // subject is *this (WFIX-2 parity)
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	try {
 		return spmats_chol_detail::dispatch_sparse_chol_<_T, _Index>(A, L, perm, opt);
 	} catch (const vcp::error&) {
 		// misuse / state errors keep their throwing contract (unchanged)
 		throw;
 	} catch (const std::exception&) {
-		// P3 final protection net: firing means a certified gate was missed.
+		// Final protection net: firing means a certified gate was missed.
 		chol_result<_T, _Index> out;
 		out.status = sparse_chol_status::internal_error;
 		return out;

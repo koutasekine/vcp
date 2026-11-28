@@ -1,11 +1,8 @@
 // vcp/bfem/cr1/vcr1_space.hpp
-// CONST-G (P1): the VECTOR Crouzeix-Raviart space (CR)^D built on top of the
+// The VECTOR Crouzeix-Raviart space (CR)^D built on top of the
 // scalar cr1_space -- component-major numbering, block-diagonal broken H^1
 // stiffness a_h(., .) and mass r(., .), the bundled Dirichlet facet list and
 // the mesh size h^2 forwarded from the scalar space.
-//
-// Conforms to: CONST-G design v1.1 (sections 1, 3, 7) and the P0 ruling of
-//              2026-09-07 (file placement: cr1 layer, NO constant here).
 //
 // ---------------------------------------------------------------------------
 // (i) What this header is and is not
@@ -17,15 +14,15 @@
 //     a_h(u_h, v_h) = sum_K int_K grad u_h : grad v_h,
 //     r(u_h, v_h)   = int_Omega u_h . v_h,
 //
-// which, in the componentwise l^2 bundling of stokes_constants.hpp (CONST-E
-// Lemma 1), are EXACTLY the block-diagonal repetition of the scalar broken
+// which, in the componentwise l^2 bundling of stokes_constants.hpp
+// (Lemma 1), are EXACTLY the block-diagonal repetition of the scalar broken
 // stiffness and of the scalar mass matrix: a_h(u, v) = sum_d M_h(u_d, v_d)
 // and r(u, v) = sum_d N(u_d, v_d).  Nothing is recomputed: the blocks are
 // the scalar matrices of cr1_space, scattered D times.
 //
 // It is NOT the divergence-free subspace V_{0,h}^(1) of equation (9): the
 // element-mean divergence constraint, its exact null space and the reduced
-// pencil live in vcr1_divfree.hpp.  And, like cr1_space (its ruling R5),
+// pencil live in vcr1_divfree.hpp.  And, like cr1_space (its rule R5),
 // this header owns NO constant and NO lower bound formula: those are
 // consumed in the constants layer (stokes_constants.hpp), which is the only
 // place where alpha_1 and eigenvalue_lower_bound are reached.
@@ -48,20 +45,19 @@
 //
 // i.e. the reduced numbering is component-major over the scalar reduced
 // numbering.  vcr1_divfree.hpp relies on exactly this identity when it
-// places the constraint columns; it is stated here once and verified by the
-// CONST-G gates.
+// places the constraint columns; it is stated here once.
 //
 // ---------------------------------------------------------------------------
 // (iii) Sources
 // ---------------------------------------------------------------------------
 //  - V_h^(1) = (V_h^1)^2 and the forms a_h, r: Xie-Xie-Liu, JJIAM 35 (2018)
 //    335-354, section 2.2, equations (7) and the display after (8)
-//    [verbatim-verified, CONST-G P0];
+//    [verbatim-verified];
 //  - the block-diagonal identity is the componentwise summation of
 //    stokes_constants.hpp Lemma 1 applied to the two forms [self-contained,
 //    elementary].
 //
-// Lexical policy (poisson_constants.hpp design 6.1, inherited): no decimal
+// Lexical policy (inherited from poisson_constants.hpp): no decimal
 // literal, no `double` / `float` token in the code of this file.
 // No OpenMP pragma and no hand-written sparse construction: the block
 // scatter goes through detail::coo_buffer / detail::spm_adapter like every
@@ -133,7 +129,7 @@ public:
     spmatrix_t stiffness() const { return block_diagonal_(scalar_.stiffness()); }
     spmatrix_t mass() const { return block_diagonal_(scalar_.mass()); }
 
-    // ---- mesh size: the scalar master API (cr1_space ruling R4) ----
+    // ---- mesh size: the scalar master API (cr1_space rule R4) ----
     T max_edge_length_sq() const { return scalar_.max_edge_length_sq(); }
 
 private:

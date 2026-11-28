@@ -2,28 +2,22 @@
 // Layer 3: fe_space<D,T,P> (H3-H8), the assembly core, plus the COO buffer
 // and the spmatrix adapter.
 //
-// Conforms to: L3 external design v0.2 (sections 5) and
-//              L3 internal design v0.2 (sections 4, 5, 6, 7).
-//
-// D = 3 enablement (phase 5b, D5B-1/D5B-2 of
-// sandbox/docs/plans/bfem_d3b_plan.md): fe_space is generalized over D
+// D = 3: fe_space is generalized over D
 // instead of being duplicated -- the ONLY dimension-dependent pieces are the
 // topology type and the dofmap builder, both selected at compile time by
 // detail::fe_space_backend<D> below. The external API, the SP lazy
 // instantiation, the thread model and the determinism contract are identical
 // for D = 2 and D = 3. fe_space<D>::dofs(m) is the single public
-// construction entry of dofmap<D> (the 2D A-2 discipline, lifted to 3D:
-// detail::dofmap_builder3 stays detail).
+// construction entry of dofmap<D>
+// (detail::dofmap_builder3 stays detail).
 //
-// spmatrix reconciliation (external design 11.1, resolved 2026-07-02, see
-// sandbox/docs/reviews/bfem_api_reconciliation_review.md):
+// spmatrix interface used here:
 //  (i)  sequential (i, j, value) insertion exists: spmatrix::add(i, j, v);
 //  (ii) component enumeration is public: coo_rows()/coo_columns()/coo_values()
 //       in the COO stage and outer_index()/inner_index()/values() when
-//       finalized -- the MAIN plan for dirichlet reduce(A) is adopted (the
-//       triplet-refilter fallback is not needed).
-//  spmatrix_t = vcp::spmatrix<T, SP>. finalize() is never called here (X5:
-//  consumer-triggered finalize semantics).
+//       finalized -- dirichlet reduce(A) uses it.
+//  spmatrix_t = vcp::spmatrix<T, SP>. finalize() is never called here
+//  (consumer-triggered finalize semantics).
 //
 // Sparse policy parameter SP (default vcp::spmats<T>): like the dense pair
 // mats/imats, the default spmats<T> is the APPROXIMATE policy and by design
@@ -33,10 +27,10 @@
 // provides it works; a production interval sparse policy (the imats analog)
 // does not exist in VCP yet and is a separate task.
 //
-// Thread model (A-3): one fe_space instance is NOT thread safe (it owns the
+// Thread model: one fe_space instance is NOT thread safe (it owns the
 // element_op, the COO buffer and the L1 scratch); shared caches are safe.
-// All accumulation happens in element order (X9) and duplicate combination is
-// deterministic (stable sort + insertion-order addition): E6 bit
+// All accumulation happens in element order and duplicate combination is
+// deterministic (stable sort + insertion-order addition): bit
 // reproducibility.
 
 #ifndef VCP_BFEM_FE_SPACE_HPP
@@ -84,10 +78,10 @@ namespace bfem {
 namespace detail {
 
 // ---------------------------------------------------------------------------
-// coo_buffer: triplet accumulation and deterministic duplicate combination
-// (X5, X9). stable_sort on (i, j) keeps the insertion (= element) order
+// coo_buffer: triplet accumulation and deterministic duplicate combination.
+// stable_sort on (i, j) keeps the insertion (= element) order
 // within a key; addition then runs front to back: the "element-order sum"
-// survives sorting, the root of E6 (bit reproducibility, interval bounds
+// survives sorting, the root of bit reproducibility (interval bounds
 // included).
 // ---------------------------------------------------------------------------
 template <typename T>
@@ -147,7 +141,7 @@ struct coo_buffer {
     }
 
 private:
-    std::vector<trip> tmp_;                  // merge buffer, reused (K5)
+    std::vector<trip> tmp_;                  // merge buffer, reused
 
     // bottom-up stable merge sort with a persistent temporary buffer
     // (std::stable_sort allocates a fresh temporary on every call, which
@@ -162,7 +156,7 @@ private:
         for (std::size_t width = 1; width < n; width *= 2) {
             const std::size_t span = 2 * width;
             const long long nruns = static_cast<long long>((n + span - 1) / span);
-            { // OMP-E1: capture exceptions thrown inside the OpenMP region
+            { // capture exceptions thrown inside the OpenMP region
             std::atomic<bool> omp_caught(false);
             std::exception_ptr omp_eptr;
 #if VCP_BFEM_USE_OPENMP
@@ -188,7 +182,7 @@ private:
                 }
             }
             if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-            } // OMP-E1
+            } // end of the exception-capturing block
             std::vector<trip>* t = src;
             src = dst;
             dst = t;
@@ -202,8 +196,8 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// spm_adapter: the single absorption point of the spmatrix API (X5;
-// L3 internal design 5). build() inserts the combined triplets in (i, j)
+// spm_adapter: the single absorption point of the spmatrix API.
+// build() inserts the combined triplets in (i, j)
 // order and never calls finalize(). SP is the sparse policy (see the header
 // note above).
 // ---------------------------------------------------------------------------
@@ -217,7 +211,7 @@ struct spm_adapter {
         A.reserve(static_cast<index_type>(c.a.size()));
         for (std::size_t k = 0; k < c.a.size(); ++k)
             A.add(c.a[k].i, c.a[k].j, c.a[k].v);
-        return A;                            // finalize is NOT called (X5)
+        return A;                            // finalize is NOT called
     }
 
     template <typename F>
@@ -248,7 +242,7 @@ struct spm_adapter {
 };
 
 // ---------------------------------------------------------------------------
-// fe_space_backend<D> (D5B-1/D5B-2): the single dimension dispatch of the
+// fe_space_backend<D>: the single dimension dispatch of the
 // assembly layer. Everything else in fe_space is D-generic; only the
 // topology type and the dofmap builder differ between D = 2 and D = 3.
 // ---------------------------------------------------------------------------
@@ -274,7 +268,7 @@ struct fe_space_backend<3> {
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// fe_space<D, T, P> (requirement 17). Generation methods are non-const (A-3):
+// fe_space<D, T, P>. Generation methods are non-const:
 // they mutate the owned buffers, which is exactly how the zero-allocation
 // contract is realized.
 // ---------------------------------------------------------------------------
@@ -291,7 +285,7 @@ public:
     fe_space(const mesh<D, T>& msh, int n)
         : mesh_(msh), n_(n), topo_(), dmaps_(), geom_(), op_(),
           buf_(), uloc_(), vloc_(), wloc_(), cws_(), loc_() {
-        bfem_scalar_traits<T>::require();   // C-1 contract (L4, additive)
+        bfem_scalar_traits<T>::require();   // the scalar contract
         if (n < 1)
             vcp::throw_error<vcp::invalid_argument>("bfem::fe_space: base degree must be >= 1");
         topo_ = detail::fe_space_backend<D>::topology_type::build(msh);
@@ -317,15 +311,14 @@ public:
             .first->second;
     }
     int num_elements() const { return topo_.nt; }
-    // GRF-1: read-only element geometry, mirroring rt_space / broken_space /
-    // vfe_space / c1_space (additive; fe_space previously exposed no
-    // per-element geometry)
+    // read-only element geometry, mirroring rt_space / broken_space /
+    // vfe_space / c1_space
     const element_geometry<D, T>& geometry(int e) const {
         assert(e >= 0 && e < topo_.nt);
         return geom_[static_cast<std::size_t>(e)];
     }
 
-    // ---- B-1: fe_function factories ----
+    // ---- fe_function factories ----
     function_type zero_function(int m) {
         function_type f(m);
         f.c_.zeros(ndof(m), 1);
@@ -349,7 +342,7 @@ public:
         const int nloc = dm.local_size();
         int nrun = 1;
         std::vector<detail::coo_buffer<T> > tbuf;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -391,10 +384,10 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         buf_.append_all(tbuf, nrun);
 #else
-        for (int e = 0; e < topo_.nt; ++e) {                 // element order (X9)
+        for (int e = 0; e < topo_.nt; ++e) {                 // element order
             op_.set_geometry(geom_[static_cast<std::size_t>(e)]);
             op_.local_stiffness(m, loc_);
             detail::scatter_matrix<T>(dm, e, loc_, dm.local_size(), buf_,
@@ -416,7 +409,7 @@ catch (...) {
         const int ncb = dmb.local_size();
         int nrun = 1;
         std::vector<detail::coo_buffer<T> > tbuf;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -461,7 +454,7 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         buf_.append_all(tbuf, nrun);
 #else
         for (int e = 0; e < topo_.nt; ++e) {
@@ -488,7 +481,7 @@ catch (...) {
         for (int e = 0; e < topo_.nt; ++e) {
             op_.set_geometry(geom_[static_cast<std::size_t>(e)]);
             gather_fn(dmu, e, uh, uloc_);
-            compose_into(wloc_, f, uloc_, cws_);             // B-5: fe_space buffers
+            compose_into(wloc_, f, uloc_, cws_);             // fe_space buffers
             op_.local_load(wloc_, m, loc_);
             detail::scatter_vector(dmm, e, loc_.data(), dmm.local_size(), F,
                                    typename dofmap<D>::family_tag());
@@ -496,7 +489,7 @@ catch (...) {
         return F;
     }
 
-    // ---- PF-1 L2-1: load (f, psi_i) for a coordinate polynomial field ----
+    // ---- load (f, psi_i) for a coordinate polynomial field ----
     // Same element loop / kernel / scatter as load(poly1, uh, m) above; only
     // the composed bpoly is replaced by f.restrict_to. The integrand degree
     // n = max(f.total_degree(), m) (>= total_degree, so restrict_to is
@@ -508,7 +501,7 @@ catch (...) {
         F.zeros(dmm.ndof(), 1);
         if (f.is_zero()) return F;
         const int n = f.total_degree() > m ? f.total_degree() : m;
-        for (int e = 0; e < topo_.nt; ++e) {                 // element order (X9)
+        for (int e = 0; e < topo_.nt; ++e) {                 // element order
             op_.set_geometry(geom_[static_cast<std::size_t>(e)]);
             wloc_ = f.restrict_to(mesh_, e, n);
             op_.local_load(wloc_, m, loc_);
@@ -518,7 +511,7 @@ catch (...) {
         return F;
     }
 
-    // ---- H5: (w psi_j, psi_i), w = f'(u_h) (requirement 16: call with m) ----
+    // ---- H5: (w psi_j, psi_i), w = f'(u_h) (call with m) ----
     spmatrix_t weighted_mass(const poly1<T>& fprime, const function_type& uh, int m) {
         validate_fn(uh);
         const dofmap<D>& dmu = dofs(uh.degree());
@@ -529,7 +522,7 @@ catch (...) {
         const int nloc = dm.local_size();
         int nrun = 1;
         std::vector<detail::coo_buffer<T> > tbuf;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -575,7 +568,7 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         buf_.append_all(tbuf, nrun);
 #else
         for (int e = 0; e < topo_.nt; ++e) {
@@ -625,7 +618,7 @@ catch (...) {
         return detail::spm_adapter<T, SP>::build(dm.ndof(), dm.ndof(), buf_);
     }
 
-    // ---- H8: global scalars (element-order accumulation, X9) ----
+    // ---- H8: global scalars (element-order accumulation) ----
     T inner(const function_type& u, const function_type& v) {
         validate_fn(u);
         validate_fn(v);
@@ -655,7 +648,7 @@ catch (...) {
 
     // ---- H9 operations ----
     // global elevation with the write-once rule (deterministic overwrite in
-    // element order; all writes agree exactly for exact T -- K3)
+    // element order; all writes agree exactly for exact T)
     function_type elevate(const function_type& u, int m) {
         validate_fn(u);
         if (m < u.degree())
@@ -672,7 +665,7 @@ catch (...) {
         return out;
     }
 
-    // dual (requirement 15): u'_i = (u_h, psi_i), element-wise accumulation,
+    // dual: u'_i = (u_h, psi_i), element-wise accumulation,
     // no global matrix is formed (M^{-1}-free by construction)
     dual_type dual(const function_type& u, int m) {
         validate_fn(u);
@@ -712,7 +705,7 @@ private:
     detail::coo_buffer<T> buf_;
     bpoly<D, T> uloc_, vloc_, wloc_;
     std::array<bpoly<D, T>, D> bloc_;
-    compose_workspace<D, T> cws_;                            // B-5
+    compose_workspace<D, T> cws_;
     vcp::matrix<T, P> loc_;
     friend class fe_function<D, T, P>;
 

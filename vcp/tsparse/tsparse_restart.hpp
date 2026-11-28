@@ -37,7 +37,7 @@ struct ritz_pair {
 	real_type residual_relative;
 	bool converged;
 
-	// SLU-GT1 D5: residual fields initialized to real_type(0); `converged`
+	// Residual fields are initialized to real_type(0); `converged`
 	// (and the writer that computes the residual) is the validity witness.
 	// Before a residual is written these fields are undefined -- do not read.
 	ritz_pair()
@@ -61,7 +61,7 @@ struct locked_pair {
 	real_type residual_absolute;
 	real_type residual_relative;
 
-	// SLU-GT1 D5: a locked pair is by construction converged; its residual
+	// A locked pair is by construction converged; its residual
 	// fields are written at lock time (see lock_converged_pairs).  The
 	// real_type(0) initializer is a placeholder, not a sentinel -- a
 	// default-constructed locked_pair must not have its residuals read.
@@ -261,10 +261,10 @@ std::vector<locked_pair<T> > take_locked_prefix(
 }
 
 // ---------------------------------------------------------------------------
-// honest_termination_check_   (EIG-1 F-3-1 / F-4; EIG-0 C-2)
+// honest_termination_check_
 //
-// コア実装は tsparse_honest_termination.hpp の 1 箇所のみ(コピー禁止)。
-// ここには locked_pair / ritz_pair を扱う thin overload だけを置く。
+// The core implementation exists in one place only, tsparse_honest_termination.hpp (do not copy it).
+// Only the thin overloads that handle locked_pair / ritz_pair are placed here.
 // ---------------------------------------------------------------------------
 template <class T>
 bool honest_termination_check_(
@@ -284,7 +284,7 @@ bool honest_termination_check_(
 		active_values, active_converged, locked_values, k, target, shift);
 }
 
-// ritz_pair 版の thin overload(TRL / lanczos 系の active 集合をそのまま渡す)
+// thin overload for ritz_pair (passes the active set of the TRL / lanczos paths as is)
 template <class T>
 bool honest_termination_check_(
 	const std::vector<ritz_pair<T> >& active,

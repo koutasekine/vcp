@@ -3,7 +3,7 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLDL-SP SP-1 / SP-2 -- left-looking supernodal LDL^T numeric kernel.
+// Left-looking supernodal LDL^T numeric kernel.
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER the
 // sparse_ldl_* type skeleton, the symbolic phase and the numeric workspace are
@@ -16,7 +16,7 @@
 //   <vcp/tsparse/tsparse_sparse_ldl.hpp>
 //
 // ---------------------------------------------------------------------------
-// Panel structure (design v1 SS3.2)
+// Panel structure
 //
 // A panel owns the columns [pa, pb) (width w) and a below-panel row list
 // Rows[s] (height h).  It is a dense (w + h) x w column-major block:
@@ -33,10 +33,10 @@
 //
 // and the panel is then eliminated column by column, RIGHT-looking inside the
 // panel, so every panel column is fully updated at the moment it becomes the
-// pivot column -- which is exactly what the BK tests of SP-2 need.
+// pivot column -- which is exactly what the BK tests need.
 //
 // ---------------------------------------------------------------------------
-// Byte-identity with baseline x none (design v1 SS6-2)
+// Byte-identity with baseline x none
 //
 // The scalar mirror evaluates, for every element and in the same order as the
 // baseline kernel, the single expression
@@ -53,7 +53,7 @@
 // contract asks for pivot-sequence identity and a residual band, not bytes.
 //
 // ---------------------------------------------------------------------------
-// SP-2: dynamic pivoting inside the panel (design v1 SS3.3, D-1, D-4)
+// Dynamic pivoting inside the panel
 //
 // The BK test is NOT weakened: lambda is the maximum over the WHOLE column
 // (the panel holds every structurally nonzero row of it), and sigma is the
@@ -67,21 +67,21 @@
 //     static structure of every later supernode stays valid.
 //   * a 2x2 pivot whose partner column falls one past the panel -> the
 //     supernode is SPLIT at that column and the column is merged into the next
-//     supernode's panel (D-4).  The split is metadata-only for the finished
+//     supernode's panel.  The split is metadata-only for the finished
 //     part (the storage layout is unchanged by construction).
 //   * anything else (the partner is not a panel column, or the merged panel
 //     could not be formed structurally) -> status pivot_out_of_panel, no
-//     partial factor is returned.  Never a silent fallback (D-1).
+//     partial factor is returned.  Never a silent fallback.
 //
 // No OpenMP pragma appears in this file: the sparse layer stays serial and all
-// parallelism is left to the existing tblas guards (design v1 SS1, non-goal 2).
+// parallelism is left to the existing tblas guards.
 
 #ifndef VCP_TSPARSE_SPARSE_LDL_SUPERNODAL_IMPL_HPP
 #define VCP_TSPARSE_SPARSE_LDL_SUPERNODAL_IMPL_HPP
 
 namespace sparse_ldl_detail {
 
-// Compile-time type gate (design v1 SS3.2).  Non-floating scalars (kv::dd,
+// Compile-time type gate.  Non-floating scalars (kv::dd,
 // kv::mpfr<N>, kv::interval<TT>, std::complex<TT>) always take the scalar
 // mirror.  The gate is a COMPILE-TIME tag, not a runtime flag, so the dense
 // block kernels are not even instantiated for those types.
@@ -96,9 +96,9 @@ inline bool sparse_ldl_fits_int_(long long v) {
 }
 
 // ---------------------------------------------------------------------------
-// One descendant update, blocked:  U := L_d(I u J, :) * W^T  (design v1 SS3.2)
+// One descendant update, blocked:  U := L_d(I u J, :) * W^T
 //   gemmtr variant: the symmetric (I x I) part is computed as a triangle only
-//                   (half the flops, D-3), the (J x I) part by tgemm;
+//                   (half the flops), the (J x I) part by tgemm;
 //   gemm variant   : one tgemm over the whole (|I|+|J|) x |I| block.
 // Selected by tag: the false_type overload exists only so that non-floating
 // scalars never instantiate tblas at all.
@@ -134,10 +134,10 @@ inline int sparse_ldl_block_update_(
 
 // ---------------------------------------------------------------------------
 // Symmetric exchange of two PANEL COLUMNS gp < gq (global labels, both inside
-// the current panel), design v1 SS3.3.
+// the current panel).
 //
 // The panel itself is swapped physically (positional row identity, exactly
-// like the frozen dense kernel); the rows of ALREADY FINISHED supernodes are
+// like the dense kernel); the rows of ALREADY FINISHED supernodes are
 // RELABELLED through rowloc -- the baseline label-map method, localized to the
 // panel -- so no committed data moves.  Relabelling only ever renames labels
 // inside the panel's column range, and those labels are never members of a
@@ -186,8 +186,8 @@ inline void sparse_ldl_panel_exchange_(
 // sparse_ldl_supernodal_factorize
 //
 //   sym  : symbolic result at level full.  perm0 seeds res.perm; the BK
-//          exchanges of SP-2 are composed into it in place, so the result is
-//          perm = P0 o P_BK (new->old, design v2 SS5.4), exactly as in the
+//          exchanges are composed into it in place, so the result is
+//          perm = P0 o P_BK (new->old), exactly as in the
 //          baseline kernels.
 //   res  : same output contract as the baseline kernels.
 // ---------------------------------------------------------------------------
@@ -209,7 +209,7 @@ void sparse_ldl_supernodal_factorize(
 
     const std::size_t un = static_cast<std::size_t>(n);
     const Index nsup = sym.n_supernodes;
-    const R alpha = (R(1) + sqrt(R(17))) / R(8);   // BK constant, built in R (P2)
+    const R alpha = (R(1) + sqrt(R(17))) / R(8);   // BK constant, built in R
 
     res.D_diag.assign(un, T(0));
     res.D_sub.assign(un, T(0));
@@ -292,7 +292,7 @@ void sparse_ldl_supernodal_factorize(
         }
     }
 
-    // ---- growth reference (D-5): max |a_ii| of the input diagonal, taken
+    // ---- growth reference: max |a_ii| of the input diagonal, taken
     // from values that are scanned anyway (no extra pass, no extra memory).
     R growth_max_a = R(0), growth_max_d = R(0);
     bool growth_max_a_valid = false;
@@ -307,7 +307,7 @@ void sparse_ldl_supernodal_factorize(
     }
 
     // ---- per-supernode state.  The column ranges and row lists are DYNAMIC:
-    // a boundary split (D-4) moves one column from a supernode to its
+    // a boundary split moves one column from a supernode to its
     // successor, and BK exchanges relabel rows.
     const std::size_t nsu = static_cast<std::size_t>(nsup);
     std::vector<Index> sn_c0(nsu), sn_c1(nsu);
@@ -419,7 +419,7 @@ void sparse_ldl_supernodal_factorize(
             d = nx;
         }
         head[ss] = Index(-1);
-        std::sort(desc.begin(), desc.end());     // integer keys (P6-safe)
+        std::sort(desc.begin(), desc.end());     // integer keys
 
         for (std::size_t di = 0; di < desc.size(); ++di) {
             const std::size_t dd = static_cast<std::size_t>(desc[di]);
@@ -647,13 +647,13 @@ void sparse_ldl_supernodal_factorize(
                     // r.  A left-looking panel holds it only when r is a panel
                     // COLUMN.  When r lies in the IMMEDIATELY FOLLOWING
                     // supernode the panel is extended by a boundary split
-                    // (D-4) and the test is retried with r inside -- this is
+                    // and the test is retried with r inside -- this is
                     // the same mechanism the crossing 2x2 needs, and it is
                     // what makes narrow (width-1) supernodes workable at all.
-                    // Anything further away cannot be rescued: stop honestly
-                    // (D-1), never weaken the test, never fall back silently.
+                    // Anything further away cannot be rescued: stop
+                    // -- never weaken the test, never fall back silently.
                     //
-                    // SP-FIX1 (STOP-2 / AM-D4): the split carry-out is only
+                    // The split carry-out is only
                     // correct at the FINAL panel column (q + 1 == w): it
                     // carries column j's diagonal and below-panel rows, and
                     // the finished part's row list becomes {j} u R_s.  At an
@@ -661,9 +661,9 @@ void sparse_ldl_supernodal_factorize(
                     // the carried column, the same rows of the finished
                     // part's pattern, and the already-consumed descendant
                     // contributions to the discarded columns -- a silently
-                    // corrupt factor reported as success (measured; see
-                    // SLDL-AM_stop2_issue).  An inner column asking for an
-                    // out-of-panel sigma therefore stops honestly instead.
+                    // corrupt factor reported as success.
+                    // An inner column asking for an
+                    // out-of-panel sigma therefore stops instead.
                     if (rrow >= pb) {
                         if (q + 1u == w) {
                             want_split = true;
@@ -715,7 +715,7 @@ void sparse_ldl_supernodal_factorize(
             }
 
             // ---- symmetric exchange of two PANEL COLUMNS p < q (global
-            // labels), design v1 SS3.3.  The panel is swapped physically; the
+            // labels).  The panel is swapped physically; the
             // rows of finished supernodes are relabelled through rowloc (the
             // baseline label-map method), so no committed data moves and no
             // structure grows.
@@ -757,8 +757,8 @@ void sparse_ldl_supernodal_factorize(
             if (q + 1u >= w) {
                 // Unreachable by construction: j is the last panel column, so
                 // any r > j satisfies r >= pb and the boundary split above has
-                // already been taken.  Kept as an honest stop rather than an
-                // assumption (P3).
+                // already been taken.  Kept as a stop rather than an
+                // assumption.
                 want_split = true;
                 split_partner = rrow;
                 break;
@@ -820,7 +820,7 @@ void sparse_ldl_supernodal_factorize(
             q += 2u;
         }
 
-        // ---- boundary split (D-4): the BK test at column j needs a column of
+        // ---- boundary split: the BK test at column j needs a column of
         // the immediately following supernode (as the 2x2 partner, or simply
         // to evaluate sigma).  The supernode is cut at j and j is merged into
         // the successor's panel, where the test is retried with the candidate
@@ -917,7 +917,7 @@ void sparse_ldl_supernodal_factorize(
     }
 
     if (stopped_out_of_panel) {
-        // D-1: no partial result is returned, only the integer diagnostic.
+        // No partial result is returned, only the integer diagnostic.
         res.L_col_ptr.clear(); res.L_row_ind.clear(); res.L_val.clear();
         res.D_diag.clear(); res.D_sub.clear(); res.D_block2.clear();
         res.perm.clear();
@@ -935,7 +935,7 @@ void sparse_ldl_supernodal_factorize(
 
     // ---- L extraction (CSC, explicit unit diagonal, certified zeros dropped).
     // Row labels of finished supernodes may have been permuted by exchanges,
-    // so each column is sorted by row (integer keys, P6-safe) exactly as the
+    // so each column is sorted by row (integer keys) exactly as the
     // baseline kernel does.
     res.L_col_ptr.assign(un + 1u, Index(0));
     std::vector<std::pair<Index, std::size_t> > order;

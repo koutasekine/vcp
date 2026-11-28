@@ -1,17 +1,13 @@
 // vcp/bfem/cr1/cr1_element_op.hpp
-// CR1-1 (P1 Crouzeix-Raviart nonconforming element, D = 2, 3): the element
+// P1 Crouzeix-Raviart nonconforming element (D = 2, 3): the element
 // layer -- local basis, local stiffness, local mass.  Closed forms only; this
-// header contains NO numerical quadrature (design 2, mandatory).
-//
-// Conforms to: CR1-1 design v1.0 (sections 2, 3.2) and
-//              CR1-1 implementation directive v1.0 (phase P2).
+// header contains NO numerical quadrature.
 //
 // ---------------------------------------------------------------------------
 // Facet parameterization convention (normative, single definition point)
 // ---------------------------------------------------------------------------
 // The CR1 degree of freedom on a facet e is the PARAMETER-REPRESENTATION mean
-// (design 0, ruling R1 -- this is the master definition, not the midpoint /
-// centroid value):
+// (this is the master definition, not the midpoint / centroid value):
 //
 //   D = 2 (edge, vertices p_a, p_b):
 //       dof_e(v) = int_0^1 v(x(t)) dt,        x(t) = (1 - t) p_a + t p_b
@@ -23,7 +19,7 @@
 // GLOBAL VERTEX ORDER.  That ordered tuple has exactly one source in this
 // library -- cr1_dofmap<D>::facet_vertices(f) -- and cr1_space<D,...>
 // republishes it, so the assembly, the interpolation entry points and the
-// gate tests all read the same data.  A facet mean is invariant under the
+// tests all read the same data.  A facet mean is invariant under the
 // re-parameterization anyway (that is why the family tag is pn_family_tag);
 // the order is fixed only so that the parameterization is REPRODUCIBLE.
 //
@@ -33,7 +29,7 @@
 // rational scalar T.  That is why it is the master form.
 //
 // ---------------------------------------------------------------------------
-// Local basis  [self-derived; verified exactly by gate R-G2]
+// Local basis  [self-derived]
 // ---------------------------------------------------------------------------
 //   phi_i = 1 - D lambda_i,  lambda_i the barycentric coordinate of the vertex
 //   OPPOSITE the facet that carries local index i.
@@ -44,21 +40,20 @@
 // sum_i phi_i = (D + 1) - D sum_i lambda_i = 1 (partition of unity).
 //
 // ---------------------------------------------------------------------------
-// Local stiffness (design 2)
+// Local stiffness
 // ---------------------------------------------------------------------------
 //   grad phi_i = -D grad lambda_i is constant on the element, so
 //   A^K_ij = int_K grad phi_i . grad phi_j = |K| D^2 (grad lambda_i . grad lambda_j).
-// grad lambda and |K| come from the frozen element_geometry<D,T> layer
+// grad lambda and |K| come from the element_geometry<D,T> layer
 // (vcp/bfem/geometry.hpp): |K| = |det B| / D! is formed by a SIGN decision
 // followed by a negation, never by a square root, and the single division of
-// the element is 1/det -- exactly the contract this design asks for.
+// the element is 1/det.
 //
 // ---------------------------------------------------------------------------
-// Local mass (closed form, no quadrature)  [self-derived; gates R-G4/R-G6]
+// Local mass (closed form, no quadrature)  [self-derived]
 // ---------------------------------------------------------------------------
-// Barycentric monomial formula (design 2; the 3D instance is equation (32) of
-// Liu-Nakao-Oishi 2022, the general D form is [source not verbatim-verified]
-// and is machine-checked here by R-G4/R-G5/R-G6):
+// Barycentric monomial formula (the 3D instance is equation (32) of
+// Liu-Nakao-Oishi 2022, the general D form is [source not verbatim-verified]):
 //
 //   int_K lambda_0^{a_0} ... lambda_D^{a_D} dx = D! |K| (prod_i a_i!) / (D + sum_i a_i)!
 //
@@ -72,7 +67,7 @@
 // which is an EXACT rational multiple of |K| depending only on (D, i == j).
 // Instances: D = 2 gives |K|/3 on the diagonal and 0 off it (the 2D CR mass
 // matrix is diagonal); D = 3 gives 2|K|/5 and -|K|/20.  Row sum:
-// sum_j M^K_ij = |K| / (D + 1) = int_K phi_i, the identity gate R-G6 checks.
+// sum_j M^K_ij = |K| / (D + 1) = int_K phi_i.
 
 #ifndef VCP_BFEM_CR1_CR1_ELEMENT_OP_HPP
 #define VCP_BFEM_CR1_CR1_ELEMENT_OP_HPP
@@ -91,7 +86,7 @@ namespace detail {
 
 // ---------------------------------------------------------------------------
 // cr1_local_matrix<T, N>: the (D + 1) x (D + 1) element block.  It exposes the
-// operator()(i, j) the frozen Y2 scatter kernels of vcp/bfem/dofmap.hpp call,
+// operator()(i, j) the scatter kernels of vcp/bfem/dofmap.hpp call,
 // so no adapter sits between the element layer and the assembly.
 // ---------------------------------------------------------------------------
 template <typename T, int N>

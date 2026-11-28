@@ -216,7 +216,7 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// lu_shift_invert_operator  (E-A1)
+// lu_shift_invert_operator
 //
 // Implements the shift-invert operator with a supernodal sparse LU direct
 // solver as the inner linear solver ("factorize once, solve repeatedly"):
@@ -228,15 +228,15 @@ private:
 // const fac_.solve() per apply; when slu_opts.iterative_refinement is true,
 // each apply uses sparse_lu_solve_refined() (solve-time IR) instead.
 //
-// Design notes (E-A1 design doc):
-//  * finalize classification: this operator follows the finalize_policy §2 Q6
-//    pattern (same as the preconditioners): all sparse inputs are consumed at
+// Design notes:
+//  * finalize classification (same as the preconditioners):
+//    all sparse inputs are consumed at
 //    CONSTRUCTION time via as_csr()/finalize into owned internal copies; no
 //    raw caller matrix is scanned during the iteration.
 //  * shifted_ (= A - sigma*I or A - sigma*B) is RETAINED as a member because
 //    solve-time iterative refinement needs the shifted matrix itself for the
 //    residual r = b - (A - sigma*B) x.
-//  * D-4: when the LU factorization fails, this operator does NOT fall back
+//  * When the LU factorization fails, this operator does NOT fall back
 //    to any iterative solver.  It records factorization_ok() == false and a
 //    sparse_lu_status-based diagnostics string; the CALLER must check
 //    factorization_ok() right after construction and report the failure
@@ -252,13 +252,13 @@ public:
 
     // Standard problem:  y = (A - sigma*I)^{-1} x
     //
-    // SLU-L1 L-6: optional reuse_symbolic (default null = byte-identical legacy
+    // Optional reuse_symbolic (default null = byte-identical legacy
     // behavior).  When non-null AND reuse_symbolic->success, the factorization
     // uses the existing two-stage API sparse_lu_numeric(shifted_, *reuse, opts)
     // instead of sparse_lu_factorize_with_info(shifted_, opts) -- valid because
     // the sparse pattern of (A - sigma*I) does not depend on sigma (A fixed,
     // diagonal shift only), and sparse_lu_numeric is solve-bit-identical to
-    // sparse_lu_factorize_with_info (SLU-L1 design §3.3, measured).
+    // sparse_lu_factorize_with_info.
     lu_shift_invert_operator(
         const SparseMatrix& A,
         value_type sigma,
@@ -276,7 +276,7 @@ public:
         , reuse_symbolic_active_(false)
     {
         // Same diagonal-loop construction as the legacy standard shift-invert
-        // paths (get -> set(cur - sigma) -> finalize; C-3 O(1) amortized set).
+        // paths (get -> set(cur - sigma) -> finalize; O(1) amortized set).
         SparseMatrix A_csr = A.as_csr();
         SparseMatrix shifted = A_csr;
         for (std::size_t i = 0; i < n_; i++) {
@@ -352,7 +352,7 @@ public:
 
     bool factorization_ok() const { return factorization_ok_; }
 
-    // SLU-L1 L-6: symbolic result held by this operator.  VALID ONLY on the
+    // Symbolic result held by this operator.  VALID ONLY on the
     // reuse path (a reuse_symbolic was passed and accepted); the legacy null
     // path factorizes via sparse_lu_factorize_with_info, which does not expose
     // its internal symbolic, so this returns an empty result (success == false)
@@ -361,21 +361,18 @@ public:
         return symbolic_;
     }
 
-    // sparse_lu_status string + factorization summary (E-A1 E4).
+    // sparse_lu_status string + factorization summary.
     std::string factorization_diagnostics() const { return factorization_diagnostics_; }
 
-    // G-1.2 [REVISED BY SLU-CLN1 C1, 2026-07-05]: previously sourced from
-    // sparse_lu_info::within_panel_zero_pivot_count, a transitional §17.2(B)
-    // prototype diagnostic REMOVED together with the prototype pass.  On the
-    // production paths (supernodal true-numeric AND baseline GP alike) zero
+    // On the production paths (supernodal true-numeric AND baseline GP alike) zero
     // pivots abort the factorization and are reported through info().status,
     // so a usable factorization always has zero such events; return 0
-    // (no fabricated value), preserving the E-A1 E4 accessor contract.
+    // (no fabricated value).
     std::size_t factorization_zero_pivots() const {
         return 0u;
     }
 
-    // Diagnostic accumulators (E-A1 E4 semantics for the sparse_lu path):
+    // Diagnostic accumulators (semantics for the sparse_lu path):
     //   linear_solves()       -- number of apply() solves performed
     //   inner_iterations()    -- TOTAL solve-time IR iterations (0 if IR off)
     //   inner_failure_count() -- number of solves whose IR did not reach the
@@ -389,11 +386,11 @@ public:
 private:
     // Factorize shifted_ and record status.  Never throws on numerical
     // failure: sparse_lu_factorize_with_info reports through info().status
-    // (SLU-GT1 P3 non-throw contract) and the failure is exposed to the
-    // caller via factorization_ok() / factorization_diagnostics() (D-4).
+    // (non-throw contract) and the failure is exposed to the
+    // caller via factorization_ok() / factorization_diagnostics().
     void factorize_()
     {
-        // SLU-L1 L-6: reuse path = existing two-stage API (symbolic supplied by
+        // Reuse path = existing two-stage API (symbolic supplied by
         // the caller); null path = legacy one-shot API, byte-identical (it is
         // NOT rewritten as symbolic+numeric here on purpose).
         if (reuse_symbolic_active_) {
@@ -418,7 +415,7 @@ private:
     SparseMatrix  B_csr_;     // generalized only (empty for standard)
     bool          has_B_;
     vcp::sparse_lu_factorization<value_type, index_type> fac_;
-    // SLU-L1 L-6: caller-supplied symbolic (reuse path only; empty otherwise).
+    // Caller-supplied symbolic (reuse path only; empty otherwise).
     vcp::sparse_lu_symbolic_result<index_type> symbolic_;
     bool          reuse_symbolic_active_;
     vcp::sparse_lu_options<value_type> slu_opts_;

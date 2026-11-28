@@ -1,21 +1,17 @@
 // vcp/btfem/st_rt_space.hpp
-// btfem BT-2 S1: the space-time Raviart-Thomas space
+// The space-time Raviart-Thomas space
 //   Sigma_h^k = Vbar^{q_sigma}_k (x) RT^l   (st_rt_space<D,T,P,SP>)
 // and its field value type st_rt_field<D,T,P> (coefficient matrix, time-block
 // major: rows = time dofs, columns = RT global dofs in the bfem rt_dofmap
 // convention), the signed local gather detail::st_gather_rt and the local
 // time-rank list detail::st_rt_local.
 //
-// Conforms to: BT-2 external design v1.0 (sections 1.3, 3.1, 3.3 (div is in
-//              st_rt_assemble.hpp), 8) and
-//              BT-2 internal design v1.0 (sections 2.1, 2.2, 3.1).
-//
-// bfem rt_space is used unchanged and is NOT owned (non-const reference,
-// E-3; it must outlive this object, the D-6 lifetime rule of pg_space). The
+// bfem rt_space is used unchanged and is NOT owned (non-const reference;
+// it must outlive this object, the lifetime rule of pg_space). The
 // time mesh is copied. The time space (q, bc) is never stored in the space:
-// every field / matrix is created with an explicit (q, bc) (R10) and the
-// time_space objects are cached per (q, bc) in this instance (J-4).
-// Sign rule (external 1.3 principle 5): RT dofs carry the bfem rt_dofmap sign
+// every field / matrix is created with an explicit (q, bc) and the
+// time_space objects are cached per (q, bc) in this instance.
+// Sign rule: RT dofs carry the bfem rt_dofmap sign
 // (edge / face orientation); the time direction is a tensor product, so the
 // same sign multiplies every time rank. No division appears in this header.
 
@@ -48,7 +44,7 @@ template <int D, typename T, typename P, class SP> class st_rt_space;
 // ---------------------------------------------------------------------------
 // st_rt_field<D, T, P>: sigma(t, x) = sum_a sum_j C[a][j] psi_a(t) tau_j(x),
 // C is m_t x ndof_rt (time-block major flattening v[a ndof_rt + j]).
-// Created only through the st_rt_space factories (internal 2.1).
+// Created only through the st_rt_space factories.
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P = vcp::mats2<T> >
 class st_rt_field {
@@ -110,10 +106,10 @@ struct st_rt_local {
     }
 };
 
-// signed gather (internal 3.1): row[r].c[j] = sign(e, j) * C(g_t(l, r), g_rt(e, j));
+// signed gather: row[r].c[j] = sign(e, j) * C(g_t(l, r), g_rt(e, j));
 // a removed time dof (g_t < 0) reads as T(0). The same sign multiplies every
-// time rank (external 1.3 principle 5). The multiplication order
-// T(sign) * value is that of bfem detail::gather_general (Q-R1).
+// time rank. The multiplication order
+// T(sign) * value is that of bfem detail::gather_general.
 template <typename T, typename P, typename DM>
 void st_gather_rt(st_rt_local<T>& out, const vcp::matrix<T, P>& C, const time_space<T>& Vt,
                   int l, const DM& dm, int e, int k) {
@@ -147,7 +143,7 @@ public:
     typedef kron_term<T, P, SP>             term_type;
     typedef bfem::rt_field<D, T, P>         section_type;
 
-    // rs: the bfem RT space (not owned; must outlive this object, E-3 / D-6)
+    // rs: the bfem RT space (not owned; must outlive this object)
     // tm: the time mesh (copied)
     st_rt_space(space_type& rs, const time_mesh<T>& tm)
         : rs_(&rs), tm_(tm), tspaces_() {
@@ -157,7 +153,7 @@ public:
     space_type& space() { return *rs_; }
     const space_type& space() const { return *rs_; }
     const time_mesh<T>& time_mesh_ref() const { return tm_; }
-    // (q, bc) -> time_space, cached in this instance (J-4; same logic as pg_space)
+    // (q, bc) -> time_space, cached in this instance (same logic as pg_space)
     const time_space<T>& time_dofs(int q, time_bc bc) {
         std::pair<int, int> key(q, static_cast<int>(bc));
         typename std::map<std::pair<int, int>, time_space<T> >::iterator it = tspaces_.find(key);
@@ -165,7 +161,7 @@ public:
         return tspaces_.insert(std::make_pair(key, time_space<T>(tm_, q, bc))).first->second;
     }
 
-    // ---- factories and vector conversion (external 3.1) ----
+    // ---- factories and vector conversion ----
     field_type zero_field(int q, time_bc bc) {
         field_type s = make_field(q, bc);
         s.C_.zeros(s.mt_, s.nx_);
@@ -199,7 +195,7 @@ public:
         return v;
     }
 
-    // ---- sections (BT-1 external 5.2 / D-11 semantics) ----
+    // ---- sections (pg_space semantics) ----
     // RT field at the node tau_l (l = 0..m): block row copy, no evaluation;
     // bc_zero_left and l = 0 give the zero field
     section_type section_at_node(const field_type& s, int l) {
@@ -237,7 +233,7 @@ public:
         return rs_->field_from_coeffs(c);
     }
 
-    // ---- S3: (sigma_j, tau_i)_{L2(J;L2)} = U_t(q_sigma) (x) M_RT ----
+    // ---- (sigma_j, tau_i)_{L2(J;L2)} = U_t(q_sigma) (x) M_RT ----
     term_type mass(int q, time_bc bc) {
         return term_type(T(1), time_dofs(q, bc).template mass<P>(), rs_->mass());
     }

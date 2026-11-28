@@ -4,9 +4,9 @@
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 //
 // spmats_ldl.hpp
-// Policy-layer types for the sparse LDL^T factorization (LDL-3) and the
-// inertia API (LDL-4): ldl_options / ldl_result / inertia_options /
-// inertia_result / inertia_status (design v2 SS5.1, SS7.1, D-4).
+// Policy-layer types for the sparse LDL^T factorization and the
+// inertia API: ldl_options / ldl_result / inertia_options /
+// inertia_result / inertia_status.
 // This file is included by spmats.hpp BEFORE the spmats class body (the
 // types appear in policy method signatures).  The out-of-line policy method
 // definitions live in spmats_base/spmats_ldl_impl.hpp (included after the
@@ -21,13 +21,13 @@
 
 namespace vcp {
 
-// D-4: the policy-layer options type is the tsparse options type itself.
+// The policy-layer options type is the tsparse options type itself.
 template <class T>
 using ldl_options = sparse_ldl_options<T>;
 
 // ldl_result<T,Index>: status + integer diagnostics only (L / D / perm are
-// out parameters of policy_ldl_with_info, design v2 SS5.1).  Field validity
-// follows status; numeric sentinels are never used (P4).
+// out parameters of policy_ldl_with_info).  Field validity
+// follows status; numeric sentinels are never used.
 template <class T, class Index>
 struct ldl_result {
     sparse_ldl_status status;
@@ -41,10 +41,10 @@ struct ldl_result {
     sparse_ldl_method   method_used;
     bool dense_delegated;               // baseline_dynamic delegated to the dense kernel
 
-    // ---- SLDL-SP diagnostics (design v1 SS4), conducted verbatim from the
-    // tsparse result.  Integers and enums only (P4); growth_log2 is valid iff
+    // ---- kernel diagnostics, conducted verbatim from the
+    // tsparse result.  Integers and enums only; growth_log2 is valid iff
     // growth_valid, and gemm_time_ns is meaningful iff gemm_call_count > 0
-    // (it is never measured for non-floating scalars -- R-6).
+    // (it is never measured for non-floating scalars).
     sparse_ldl_pivoting    pivot_mode_used;
     sparse_ldl_kernel_used diag_kernel_used;
     Index n_supernodes;
@@ -78,13 +78,13 @@ struct ldl_result {
 };
 
 // ---------------------------------------------------------------------------
-// inertia (LDL-4, design v2 SS7)
+// inertia
 // ---------------------------------------------------------------------------
 
 enum class inertia_status {
     success,
     not_block_diagonal,        // D-consumer: nonzero beyond bandwidth 1
-    inconclusive_sign,         // sign/zero decision could not be certified (P1)
+    inconclusive_sign,         // sign/zero decision could not be certified
     factorization_failed,      // default _impl: internal ldl not success/zero_pivot
     invalid_input,
     internal_error
@@ -107,7 +107,7 @@ struct inertia_result {
     Index n_pos, n_neg, n_zero;
     inertia_status status;
     Index inconclusive_at;              // position of an uncertifiable sign; -1 = none
-    // diagnostics of the default _impl (design v2 SS7.1): the internal LDL
+    // diagnostics of the default _impl: the internal LDL
     // status.  Meaningful when the default implementation was used; kept at
     // success by the D-consumer entry points.
     sparse_ldl_status ldl_status;
@@ -119,7 +119,7 @@ struct inertia_result {
           ldl_status(sparse_ldl_status::success) {}
 };
 
-// D-4: inertia_options = { zero_tol, ldl } (zero_tol default 0,
+// inertia_options = { zero_tol, ldl } (zero_tol default 0,
 // certified-only; independent of ldl.zero_pivot_tol).  zero_tol is
 // REAL-typed like every other tolerance in this module (it gates |d| --
 // a real_type<T> magnitude; identical to T for real scalars, and required

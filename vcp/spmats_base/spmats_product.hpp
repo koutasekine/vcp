@@ -20,7 +20,7 @@
 namespace vcp {
 
 // ---------------------------------------------------------------------------
-// SPC-P1 shared shape (policy_add / policy_sub / policy_mul_impl):
+// Shared shape (policy_add / policy_sub / policy_mul_impl):
 // inputs are read directly when already finalized CSR (zero-copy); only a
 // finalized CSC input is converted via as_csr() (a necessary cost).  The
 // output is built by receiving emit directly into CSR arrays and installing
@@ -28,7 +28,7 @@ namespace vcp {
 // This DEPENDS on the emit ordering contract of the tsparse_spgemm kernels:
 // emit is called in ascending row i, ascending column j within each row,
 // duplicate-merged and exact-zero-free (std::sort(touched) + workspace sweep,
-// tsparse_spgemm.hpp L49-57 / L87-93).  Rows with no emitted entry are fixed
+// tsparse_spgemm.hpp).  Rows with no emitted entry are fixed
 // up by the monotone fill pass after the kernel call.
 // ---------------------------------------------------------------------------
 
@@ -55,7 +55,7 @@ spmats<_T, _Index> spmats<_T, _Index>::policy_add(
 	const std::size_t cap = index_to_size(Ap->stored_nnz(), "spmats::policy_add")
 	                      + index_to_size(Bp->stored_nnz(), "spmats::policy_add");
 #if VCP_SPMATS_USE_OPENMP
-	// SPOMP-1 A1 (design §3.1/§4.1): two-pass parallel builder above the
+	// Two-pass parallel builder above the
 	// work threshold (work = nnz(A)+nnz(B) = cap); bit-identical to the
 	// emit path below (identical per-row algorithm and order).  The emit
 	// path below stays untouched and serves the below-threshold case.
@@ -117,7 +117,7 @@ spmats<_T, _Index> spmats<_T, _Index>::policy_sub(
 	const std::size_t cap = index_to_size(Ap->stored_nnz(), "spmats::policy_sub")
 	                      + index_to_size(Bp->stored_nnz(), "spmats::policy_sub");
 #if VCP_SPMATS_USE_OPENMP
-	// SPOMP-1 A1 (design §3.1/§4.1): same parallel-builder switch as
+	// Same parallel-builder switch as
 	// policy_add, with beta = -1.
 	if (cap >= static_cast<std::size_t>(VCP_SPMATS_OMP_THRESHOLD)) {
 		vcp::tsparse_spgemm::csr_csr_linear_combination_par(
@@ -157,7 +157,7 @@ spmats<_T, _Index> spmats<_T, _Index>::policy_sub(
 // ---------------------------------------------------------------------------
 // policy_mul: C = A * B  (sparse matrix-matrix multiply)
 // NVI outer: non-virtual, finalizes A and B, then delegates to the virtual
-// policy_mul_impl. Must never be overridden — override policy_mul_impl.
+// policy_mul_impl. Must never be overridden -- override policy_mul_impl.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 spmats<_T, _Index> spmats<_T, _Index>::policy_mul(
@@ -191,7 +191,7 @@ spmats<_T, _Index> spmats<_T, _Index>::policy_mul_impl(
 	std::vector<_Index> new_inner;
 	std::vector<_T> new_value;
 #if VCP_SPMATS_USE_OPENMP
-	// SPOMP-1 A2 (design §3.1/§4.1): two-pass parallel builder above the
+	// Two-pass parallel builder above the
 	// work threshold (work = nnz(A)+nnz(B)); bit-identical to the emit
 	// path below (identical per-row algorithm and order).
 	{
@@ -234,8 +234,8 @@ spmats<_T, _Index> spmats<_T, _Index>::policy_mul_impl(
 // ---------------------------------------------------------------------------
 // policy_mul_vec: y = A * x
 // Auto-finalizes A at the policy layer entry. The low-level A.mul_vec()
-// itself keeps its require_finalized() throwing behavior unchanged (see
-// spmats_finalize_policy.md §5); only this policy-layer entry point gains
+// itself keeps its require_finalized() throwing behavior unchanged;
+// only this policy-layer entry point gains
 // auto-finalize.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
@@ -262,13 +262,13 @@ std::vector<_T> spmats<_T, _Index>::policy_left_mul_vec(
 }
 
 // ---------------------------------------------------------------------------
-// SPC-P1 destructive pattern-invariant policies: policy_mulsm / policy_divms
+// Destructive pattern-invariant policies: policy_mulsm / policy_divms
 // / policy_minusm.  In-place, zero extra allocation: the stored value array
 // of *this is updated directly.  Entries that become exact zero (alpha==0,
 // underflow, zeroing division) are compacted away on the fly so the
 // finalized-storage invariant (no stored zeros) is preserved.  The zero test
 // is the established kernel idiom `!(v == _T(0))` (same as tsparse_spgemm /
-// tcoo_remove_zeros / the previous functional policies).
+// tcoo_remove_zeros).
 // The compaction loop is format-neutral: outer/inner are relative names, so
 // the identical code is correct for both finalized CSR and finalized CSC
 // (the major-axis count differs only).  A not-yet-finalized (COO) matrix is
@@ -280,18 +280,17 @@ template <typename _T, typename _Index>
 void spmats<_T, _Index>::policy_mulsm(const _T& alpha)
 {
 #if VCP_SPMATS_USE_OPENMP
-	// SPOMP-1 B1 (design §4.2, pass-2 modified -- see
-	// sandbox/docs/reports/SPOMP-1_stop_report.md): phase 1 multiplies every
+	// Phase 1 multiplies every
 	// stored value IN PLACE (one multiplication per element, exactly the
 	// operation of the sequential path below) and counts survivors, in
 	// parallel.  If nothing became exact zero (the common case) the pattern
 	// is unchanged and outer/inner/value are already the final state.  Only
 	// when zeros appeared does the rare, memory-bound front-packing run --
-	// SEQUENTIALLY: the design's parallel pass 2 has a read/write race once
+	// SEQUENTIALLY: a parallel compaction would have a read/write race once
 	// any entry is dropped (a later line's write range [cnt_i, cnt_{i+1})
 	// can reach into an earlier line's not-yet-read source range), so the
-	// sequential compaction of the A5 precedent is used instead.  No
-	// O(rows) count array is needed in this form (the SPC-P1 zero-extra-
+	// sequential compaction is used instead.  No
+	// O(rows) count array is needed in this form (the zero-extra-
 	// allocation invariant holds unmodified).  Bit-identical either way.
 	if (!is_finalized()) finalize();
 	const std::size_t nouter = (fmt == vcp::sparse_csr)
@@ -364,9 +363,9 @@ template <typename _T, typename _Index>
 void spmats<_T, _Index>::policy_divms(const _T& alpha)
 {
 #if VCP_SPMATS_USE_OPENMP
-	// SPOMP-1 B1: same two-phase scheme as policy_mulsm above (in-place
+	// Same two-phase scheme as policy_mulsm above (in-place
 	// parallel divide + survivor count; sequential compaction only when
-	// exact zeros appeared -- see the policy_mulsm comment / stop report).
+	// exact zeros appeared -- see the policy_mulsm comment).
 	if (!is_finalized()) finalize();
 	const std::size_t nouter = (fmt == vcp::sparse_csr)
 		? index_to_size(row, "spmats::policy_divms")
@@ -439,7 +438,7 @@ template <typename _T, typename _Index>
 void spmats<_T, _Index>::policy_minusm()
 {
 #if VCP_SPMATS_USE_OPENMP
-	// SPOMP-1 A4 (design §3.1): negation cannot create a zero from a
+	// Negation cannot create a zero from a
 	// stored non-zero (-x == 0 iff x == 0), so the pattern is invariant
 	// and no compaction pass is needed -- plain elementwise parallel map
 	// over the value array (work = nnz).  Bit-identical to the sequential
@@ -493,7 +492,7 @@ void spmats<_T, _Index>::policy_minusm()
 
 // ---------------------------------------------------------------------------
 // policy_scalar_mul: B = alpha * A
-// SPC-P1: one as_csr() copy (the returned matrix itself) + delegation to the
+// One as_csr() copy (the returned matrix itself) + delegation to the
 // destructive policy_mulsm.  Still category 4 (self-contained): as_csr() is
 // correct regardless of A's finalize state and A is never modified.
 // ---------------------------------------------------------------------------
@@ -509,7 +508,7 @@ spmats<_T, _Index> spmats<_T, _Index>::policy_scalar_mul(
 
 // ---------------------------------------------------------------------------
 // policy_scalar_div: B = A / alpha  (divide each non-zero by alpha)
-// SPC-P1: one as_csr() copy + delegation to the destructive policy_divms.
+// One as_csr() copy + delegation to the destructive policy_divms.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 spmats<_T, _Index> spmats<_T, _Index>::policy_scalar_div(
@@ -523,7 +522,7 @@ spmats<_T, _Index> spmats<_T, _Index>::policy_scalar_div(
 
 // ---------------------------------------------------------------------------
 // policy_neg: B = -A
-// SPC-P1: one as_csr() copy + delegation to the destructive policy_minusm.
+// One as_csr() copy + delegation to the destructive policy_minusm.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 spmats<_T, _Index> spmats<_T, _Index>::policy_neg(

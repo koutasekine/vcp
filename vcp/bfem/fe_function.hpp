@@ -1,10 +1,8 @@
 // vcp/bfem/fe_function.hpp
-// Layer 3: primal/dual vector types (H9, X4).
-//
-// Conforms to: L3 external design v0.2 (section 4).
+// Layer 3: primal/dual vector types (H9).
 //
 // fe_function (primal, canonical state: Bernstein coefficients) is created
-// only through the fe_space factories (B-1); dual_vector (moments, output
+// only through the fe_space factories; dual_vector (moments, output
 // only) is created only by fe_space::dual. There is NO dual -> primal
 // conversion anywhere in this layer (the mass inverse is banned by type).
 
@@ -40,7 +38,7 @@ class dual_vector {
 public:
     int test_degree() const { return deg_; }                // degree of psi
     const vcp::matrix<T, P>& values() const { return v_; }
-    // NOTE: no conversion to fe_function exists (X4, type-enforced)
+    // NOTE: no conversion to fe_function exists (type-enforced)
 
 private:
     explicit dual_vector(int m) : deg_(m), v_() {}

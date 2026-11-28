@@ -3,19 +3,19 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 //
-// SLU-SP1: opt-in left-looking supernode-panel LU factorization
-// (design sandbox/docs/design/SLU-SP1_design.md §2; sequential SuperLU
+// Opt-in left-looking supernode-panel LU factorization
+// (sequential SuperLU
 // construction of Demmel et al. 1999 with the U-block treatment of
-// Li 2005 §2.3 -- zero-padding + contiguous buffer + one GEMM per
-// (supernode, panel) -- as the Phase 3 numeric).
+// Li 2005 Section 2.3 -- zero-padding + contiguous buffer + one GEMM per
+// (supernode, panel)).
 //
-// This file MUST be #included from WITHIN namespace vcp, AFTER the SLU-1/2/3
+// This file MUST be #included from WITHIN namespace vcp, AFTER the
 // helpers (csc_storage, baseline_lu_storage, sparse_lu_scalar_policy,
 // sparse_lu_is_acceptable_pivot, sparse_lu_identity_permutation,
 // sparse_lu_inverse_permutation) are in scope -- same injection contract as
 // tsparse_sparse_lu_numeric_impl.hpp.  Do NOT include this file directly.
 //
-// kv::dd note (design D-4): the panel update below issues its Level-3 work
+// kv::dd note: the panel update below issues its Level-3 work
 // as ONE tgemm<T> call per (supernode, panel).  The Ozaki-scheme dd
 // specialization lives in <vcp/tblas/tblas_dd.hpp>, which -- following the
 // existing opt-in discipline of tlapack_dd.hpp, and because tsparse headers
@@ -27,7 +27,7 @@
 // trsm_time_ns).  gemv/ger are not called on this path.
 //
 // ---------------------------------------------------------------------------
-// Algorithm summary (Phase 3)
+// Algorithm summary
 //
 //   Columns are processed in panels of width w = opt.panel_size over a dense
 //   n x w panel workspace W (one SPA column per panel column).  L is held in
@@ -44,11 +44,11 @@
 //        per-supernode row lists with Eisenstat-Liu symmetric pruning) from
 //        the union of the panel columns' A-pattern rows < jcol.  Yields
 //        R_out, the ascending list of updating supernodes.
-//     2. PANEL UPDATE (the §2.2 numeric, per supernode K in R_out):
+//     2. PANEL UPDATE (per supernode K in R_out):
 //        a. per panel column: gather the U fragment W(K_cols, j) -- rows of
 //           K's column range are pivotal, hence stable -- into a contiguous
 //           nc x w_p buffer, ZERO-PADDED for inactive columns (Li 2005
-//           §2.3);
+//           Section 2.3);
 //        b. unit-lower triangular solve with K's diagonal block: ONE
 //           ttrsm<T> call on a contiguous copy of the block;
 //        c. ONE tgemm<T> call: C = L(ext rows, K) * U_frag  (m = |ext|,
@@ -77,8 +77,7 @@
 //     zeros).  Update application order per column is globally ascending
 //     (out-panel supernodes ascending, then in-panel ascending), the GP
 //     reach order; only the GEMM's inner accumulation order differs, which
-//     is why byte identity with GP is NOT claimed (design §2.3 -- the T-4
-//     gates are a 1e-12 solution band and 10x residual parity).
+//     is why byte identity with GP is NOT claimed.
 //   * Symmetric pruning keeps rows <= j (pivotal, stable) and additionally
 //     KEEPS any row > j whose fill in column j was not actually stored
 //     (exact cancellation): the Eisenstat-Liu replacement path runs through
@@ -121,7 +120,7 @@ struct supernode_panel_factorize_result {
                                         //   (scalar fallback + in-panel)
     std::size_t slot_element_count;     // diagnostics: total structural column slots
 
-    // Phase 3 (T-7 / STOP-6 evidence):
+    // Kernel timing and counters:
     std::size_t trsm_time_ns;           // diagonal-block solve time (gather + ttrsm)
     std::size_t gemm_time_ns;           // tgemm call time
     std::size_t gemm_call_count;        // number of tgemm calls
@@ -145,12 +144,12 @@ struct supernode_panel_factorize_result {
 };
 
 // ---------------------------------------------------------------------------
-// supernode_panel_lu_factorize (SLU-SP1 Phase 3: zero-padding GEMM numeric)
+// supernode_panel_lu_factorize (zero-padding GEMM numeric)
 //
 // Preconditions (caller ensures -- the dispatch in tsparse_sparse_lu.hpp):
 //   - A_csc is the column-permuted effective matrix (default pivoting path);
 //   - opt.pivoting is none / diagonal / threshold_partial
-//     (equilibration is answered not_implemented at the dispatch, D-6);
+//     (equilibration is answered not_implemented at the dispatch);
 //   - col_perm / inv_col_perm are valid permutations of size n.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
@@ -187,14 +186,14 @@ supernode_panel_lu_factorize(
     const std::size_t maxsup =
         (opt.supernode_panel_maxsup > 0u) ? opt.supernode_panel_maxsup : 1u;
     const std::size_t relax_allow = opt.supernode_relaxation;
-    // GEMM dispatch gate (the design's "2D block threshold").  Measured on
-    // the reference kernels (2026-07-18, i7-11700):
+    // GEMM dispatch gate (a 2D block threshold).  Measured on
+    // the reference kernels:
     //   - double: the GEMM path wins from m*nc >= blas_min_block_size (16)
     //     upward (lap3d16 1.56x vs 1.03x all-scalar);
     //   - non-floating-point scalars WITHOUT a blocked kernel (interval,
     //     mpfr, dd in a TU that did not include tblas_dd.hpp): the 65536x
     //     gate below keeps the (reference) GEMM off -- every small-block
-    //     call was measured a pure loss at reference speed (SLU-SP1 §6-3).
+    //     call was measured a pure loss at reference speed.
     const std::size_t gemm_min_elems =
         std::is_floating_point<T>::value
             ? opt.blas_min_block_size
@@ -218,7 +217,7 @@ supernode_panel_lu_factorize(
     std::vector<Index> inv_row_perm = sparse_lu_identity_permutation(n);
 
     // ------------------------------------------------------------------
-    // Supernodal working storage for L (see the Phase 2 commit message):
+    // Supernodal working storage for L:
     //   sup_rows[s] : STORED sub-diagonal pattern at creation (pivot-space
     //                 row ids), slot-indexed; renamed in place on row swaps
     //   sup_vals[s] : trapezoidal column-major values; local column c
@@ -337,7 +336,7 @@ supernode_panel_lu_factorize(
         }
 
         // ==============================================================
-        // 2. Panel update (design §2.2): per supernode K in ascending
+        // 2. Panel update: per supernode K in ascending
         //    order -- gather zero-padded U fragments, ONE ttrsm with the
         //    diagonal block, ONE tgemm, scatter into the panel workspace.
         // ==============================================================
@@ -387,7 +386,7 @@ supernode_panel_lu_factorize(
             // GEMM dispatch decided UP FRONT: below the gate the update is
             // applied as the direct member-column axpy (the exact GP order,
             // no fragment traffic -- measured to matter for kv::dd), above
-            // it as the §2.2 gather / trisolve / GEMM / scatter pipeline.
+            // it as the gather / trisolve / GEMM / scatter pipeline.
             const std::size_t sm_pre = static_cast<std::size_t>(
                 (m > Index(0)) ? m : Index(0));
             const bool use_gemm =
@@ -633,8 +632,7 @@ supernode_panel_lu_factorize(
                 inv_row_perm[static_cast<std::size_t>(r_p)] = j;
 
                 // rename/swap rows j <-> pivot_pos in the stored supernode
-                // trapezoids via the reverse index (three-case merge;
-                // mirrors SLU-NQ2 -- see the Phase 2 commit message)
+                // trapezoids via the reverse index (three-case merge)
                 std::vector<row_loc>& lj = row_locs[sj];
                 std::vector<row_loc>& lp = row_locs[sp];
                 std::vector<row_loc> nj, np;
@@ -687,8 +685,7 @@ supernode_panel_lu_factorize(
             std::sort(pattern.begin(), pattern.end());
 
             // ext_count counts the rows > j that will be STORED (exact
-            // zeros dropped -- the GP store rule; see the Phase 2 commit
-            // message for the 14x inflation this prevents).  Stale and
+            // zeros dropped -- the GP store rule).  Stale and
             // duplicate pattern entries are skipped here.
             Index u_cnt = Index(0);
             std::size_t ext_count = 0u;

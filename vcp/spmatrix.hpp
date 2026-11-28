@@ -22,7 +22,7 @@
 // spmats.hpp already includes spmats_eigs_types.hpp which defines all type traits,
 // enums, and result structs. No redefinition needed here.
 #include <vcp/spmats.hpp>
-// SPC-1: scalar conversion layer for the conversion constructors/assignments.
+// Scalar conversion layer for the conversion constructors/assignments.
 #include <vcp/vcp_converter.hpp>
 
 namespace vcp {
@@ -42,8 +42,8 @@ namespace vcp {
 		return static_cast<int>(n);
 	}
 
-	// SPC-3: forward declaration only.  spmatrix.hpp must NOT include
-	// matrix.hpp (design SPC-3_design.md v1.1 S3-2, mirror of the SPC-2
+	// Forward declaration only.  spmatrix.hpp must NOT include
+	// matrix.hpp (mirror of the
 	// forward declaration in matrix.hpp): every use of matrix in the
 	// dense-to-sparse operator= below is inside a template, so name
 	// resolution happens at instantiation time, and any translation unit
@@ -51,17 +51,15 @@ namespace vcp {
 	// default argument here -- matrix.hpp declares it.
 	template <typename _T, class _P> class matrix;
 
-	// SUB-1: block-write proxy (defined after spmatrix below).
+	// Block-write proxy (defined after spmatrix below).
 	template <typename _T, class _P> class spmatrix_block;
 
-	// SLU-C3-ELEMENT-ACCESSOR: lightweight proxy returned by the non-const
+	// Lightweight proxy returned by the non-const
 	// spmatrix::operator()(i,j), so that `T c = A(i,j)`, `A(i,j) = v`,
 	// `A(i,j) += v`, `A(i,j) *= v` etc. read naturally while still routing
-	// through get()/set()/add() (Option A tagged merge, see
-	// sandbox/docs/design/spmats_finalize_policy.md and
-	// sandbox/docs/issues/VCP_task_list.md C-3). += routes straight to
+	// through get()/set()/add() (tagged merge). += routes straight to
 	// add(v); -= routes to add(-v) (subtraction is just signed addition, so
-	// it rides the same tagged-merge fast path -- SLU-C3-FIX-COMPOUND-MINUS).
+	// it rides the same tagged-merge fast path).
 	// Neither needs a get() round trip. *= and /= have no such fast path
 	// (the current value must be known before the new value can be
 	// computed), so they stay on get -> compute -> set.
@@ -135,10 +133,10 @@ namespace vcp {
 		typedef vcp::fsai_result<_T, typename _P::index_type> fsai_result_type;
 		typedef vcp::fsai_adaptive_options<_T> fsai_adaptive_options_type;
 		typedef vcp::fsai_adaptive_result<_T, typename _P::index_type> fsai_adaptive_result_type;
-		// LSS-1 P-4
+		// reusable LU factorization handle
 		typedef vcp::sparse_lu_options<_T> sparse_lu_options_type;
 		typedef vcp::lu_factor_handle<_T, typename _P::index_type> lu_factor_handle_type;
-		// SLDL-SH (B2)
+		// A - sigma*B LDL^T shift handle
 		typedef vcp::ldl_shift_handle<_T, typename _P::index_type> ldl_shift_handle_type;
 		typedef typename ldl_shift_handle_type::workspace_type ldl_shift_workspace_type;
 		typedef typename ldl_shift_handle_type::inertia_result_type ldl_shift_inertia_result_type;
@@ -152,13 +150,13 @@ namespace vcp {
 		spmatrix& operator=(spmatrix&&) = default;
 
 		// ---------------------------------------------------------------
-		// SPC-1: conversion constructors / conversion assignments
-		// (sparse mirror of matrix.hpp L57-99; design SPC-1_design.md v2.2).
+		// Conversion constructors / conversion assignments
+		// (sparse mirror of matrix.hpp).
 		// Signatures and SFINAE conditions are identical in form to the
 		// dense members, so the identity instantiation (same _T AND same
 		// _P) is excluded and falls back to the defaulted copy members
 		// above -- existing paths stay bit-identical.  All four members
-		// delegate to convert_from_ below (finalize policy category 4:
+		// delegate to convert_from_ below (finalize policy:
 		// read through an as_csr()/as_csc() copy, source A is never
 		// modified, result is born-finalized, format is preserved).
 		// Note: in expressions these create an O(nnz) temporary, same
@@ -198,11 +196,10 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// SPC-3: dense-to-sparse conversion assignment
-		// (design SPC-3_design.md v1.1 S3-1..S3-7).
+		// Dense-to-sparse conversion assignment.
 		// Stores the components that are strictly nonzero in the source
-		// AND remain strictly nonzero after value conversion (zero rule
-		// S3-3': no thresholding; an interval is zero only if both
+		// AND remain strictly nonzero after value conversion (zero rule:
+		// no thresholding; an interval is zero only if both
 		// endpoints are exactly zero, so [-eps, eps] is kept).  Values
 		// that become exactly zero through conversion (interval -> point
 		// mid = 0, underflow to 0 on narrowing) are dropped, per the
@@ -211,10 +208,10 @@ namespace vcp {
 		// is skipped and the sign of zero is not preserved (unstored
 		// elements read back as +0.0).
 		// The dense side is read through the public 2-arg
-		// operator()(i, j) const and rowsize()/columnsize() only (S3-5;
-		// correct for all matstype states, and 'N' has
-		// row == column == 0, so it naturally yields a 0x0 empty result,
-		// S3-6).  A is never copied or modified.  Row-major single pass:
+		// operator()(i, j) const and rowsize()/columnsize() only (correct
+		// for all matstype states, and 'N' has
+		// row == column == 0, so it naturally yields a 0x0 empty result).
+		// A is never copied or modified.  Row-major single pass:
 		// the column indices of each row are ascending and unique by
 		// construction, no zero value is ever pushed, so the assign_csr
 		// preconditions (sorted / unique / no explicit zero) hold
@@ -222,8 +219,7 @@ namespace vcp {
 		// Complexity O(rows*cols) (the lower bound for a dense input;
 		// push_back is amortized O(1)).  Only fires on an explicit
 		// assignment statement; there is no converting constructor, so
-		// no implicit conversion path exists (S3-1, negative check
-		// SPC3-T7).
+		// no implicit conversion path exists.
 		// ---------------------------------------------------------------
 		template <typename _T2, class _P2>
 		spmatrix<_T, _P>& operator=(const matrix<_T2, _P2>& A) {
@@ -249,8 +245,8 @@ namespace vcp {
 		}
 
 	private:
-		// SPC-1: strict-zero test on the DESTINATION value type (design
-		// v2.2 §2): point types compare against _Tv(0); interval types
+		// Strict-zero test on the DESTINATION value type:
+		// point types compare against _Tv(0); interval types
 		// compare endpoints only (no abs / three-way certified compare
 		// needed -- this mirrors the [0,0]-only semantics of the spmats
 		// invariant "explicit zero is not allowed").
@@ -265,8 +261,8 @@ namespace vcp {
 		}
 #endif
 
-		// SPC-3: value-conversion helper for the dense-to-sparse
-		// operator= above (directive §4, same tag dispatch as the SPC-2
+		// Value-conversion helper for the dense-to-sparse
+		// operator= above (same tag dispatch as the
 		// helper in matrix.hpp).  Same scalar type: plain assignment
 		// (does not rely on an identity vcp::convert overload).
 		// Different scalar type: delegate to the vcp::convert scalar
@@ -278,7 +274,7 @@ namespace vcp {
 		          typename std::enable_if<!std::is_same<_S, _S2>::value, int>::type = 0>
 		static void convert_value_(const _S2& x, _S& y) { vcp::convert(x, y); }
 
-		// SPC-1 common core for the four conversion members above.
+		// Common core for the four conversion members above.
 		// Complexity O(nnz + max(rows, cols)).  Access to A is via the
 		// public spmatrix API only; the destructive helpers (to_csr etc.)
 		// are never called on A itself -- as_csr()/as_csc() convert on a
@@ -286,7 +282,7 @@ namespace vcp {
 		template <typename _T2, class _P2>
 		void convert_from_(const spmatrix<_T2, _P2>& A) {
 			typedef typename spmatrix<_T2, _P2>::index_type src_index_type;
-			// Format preservation (design v2.2 §2.1): finalized CSC stays
+			// Format preservation: finalized CSC stays
 			// CSC; finalized CSR and unfinalized input become CSR.
 			const bool use_csc = A.is_finalized() && A.format() == vcp::sparse_csc;
 			const spmatrix<_T2, _P2> src = use_csc ? A.as_csc() : A.as_csr();
@@ -306,7 +302,7 @@ namespace vcp {
 			// Single pass: convert each stored value (vcp::convert; for
 			// the same-_T policy conversions this is the identity
 			// overload, i.e. a plain copy) and drop values that became
-			// strictly zero (v2.2 zero-drop pass: the spmats invariant
+			// strictly zero (the spmats invariant
 			// forbids explicit zeros, assign_* would reject them).  The
 			// outer pointers are rebuilt on the fly with a second write
 			// cursor, keeping the whole pass O(nnz + max(rows, cols)).
@@ -355,7 +351,7 @@ namespace vcp {
 		void set(const index_type i, const index_type j, const _T& value) { _P::set(i, j, value); }
 		_T get(const index_type i, const index_type j) const { return _P::get(i, j); }
 
-		// SLU-C3-ELEMENT-ACCESSOR: `T c = A(i,j)`, `A(i,j) = v`,
+		// `T c = A(i,j)`, `A(i,j) = v`,
 		// `A(i,j) += v`, `A(i,j) *= v` (also -=, /=) via spmats_element_proxy.
 		// finalize() is never forced (same as get()).
 		typedef spmats_element_proxy<_T, spmatrix> element_proxy_type;
@@ -365,7 +361,7 @@ namespace vcp {
 		_T operator()(const index_type i, const index_type j) const { return get(i, j); }
 
 		// -----------------------------------------------------------------
-		// SUB-1: submatrix extraction (dense matrix::submatrix parity).
+		// Submatrix extraction (dense matrix::submatrix parity).
 		// Selector grammar (0-based, exact mirror of mats::submat):
 		//   {}      whole axis (MATLAB ':')
 		//   {i}     single index
@@ -375,7 +371,7 @@ namespace vcp {
 		// conditions and message form.  The result is a new value,
 		// born-finalized, source format preserved (finalized CSC -> CSC;
 		// finalized CSR and unfinalized -> CSR); *this is never modified.
-		// Return-type rule (S11): bare ints only = element (T, A(i,j));
+		// Return-type rule: bare ints only = element (T, A(i,j));
 		// ANY braced selector = submatrix: A({1},{2}), A(1,{2}), A({1},2)
 		// are 1x1 spmatrix, A(1,2) is the element.
 		// -----------------------------------------------------------------
@@ -391,7 +387,7 @@ namespace vcp {
 		                    const std::initializer_list<index_type>& list2) const {
 			return this->submatrix(list1, list2);
 		}
-		// mixed forms (S11): the int is wrapped as the single selector {i}
+		// mixed forms: the int is wrapped as the single selector {i}
 		spmatrix operator()(const index_type i, const std::initializer_list<index_type>& list2) const {
 			return this->submatrix({i}, list2);
 		}
@@ -399,7 +395,7 @@ namespace vcp {
 			return this->submatrix(list1, {j});
 		}
 
-		// SUB-1 Phase W: the non-const forms return the block-write proxy
+		// The non-const forms return the block-write proxy
 		// (spmatrix_block, defined after this class): A({..},{..}) = B
 		// (same-type spmatrix, block REPLACEMENT) or = scalar (fill).
 		// Selector validation happens HERE, at proxy construction.
@@ -413,7 +409,7 @@ namespace vcp {
 
 		void sort_coo() { _P::sort_coo(); }
 		void normalize_coo() { _P::normalize_coo(); }
-		// SPM-A1 (A1-1): dense-style eye(n) -- REPLACES the current content
+		// Dense-style eye(n) -- REPLACES the current content
 		// by the n x n identity (resize -> diagonal _T(1) by add -> finalize),
 		// the same meaning as matrix::eye.
 		void eye(const index_type n) {
@@ -425,7 +421,7 @@ namespace vcp {
 			}
 			this->finalize();
 		}
-		// SPM-A3 (S-9): A.zeros(r, c) -- dense-style alias; an r x c matrix
+		// A.zeros(r, c) -- dense-style alias; an r x c matrix
 		// with no stored entries (resize already discards the storage).
 		void zeros(const index_type r, const index_type c) {
 			this->resize(r, c);
@@ -438,20 +434,20 @@ namespace vcp {
 		spmatrix as_csr() const {
 			spmatrix B;
 			static_cast<vcp::spmats<_T, typename _P::index_type>&>(static_cast<_P&>(B)) = _P::as_csr();
-			// TPX-1: assign into the base spmats subobject so derived policies
+			// Assign into the base spmats subobject so derived policies
 			// (spumar, spcmodumar, ...) compile.  The result's policy-specific state is
 			// default-constructed -- the same convention as every other
-			// result-returning operation of spmatrix (T-2).
+			// result-returning operation of spmatrix.
 			return B;
 		}
 
 		spmatrix as_csc() const {
 			spmatrix B;
 			static_cast<vcp::spmats<_T, typename _P::index_type>&>(static_cast<_P&>(B)) = _P::as_csc();
-			// TPX-1: assign into the base spmats subobject so derived policies
+			// Assign into the base spmats subobject so derived policies
 			// (spumar, spcmodumar, ...) compile.  The result's policy-specific state is
 			// default-constructed -- the same convention as every other
-			// result-returning operation of spmatrix (T-2).
+			// result-returning operation of spmatrix.
 			return B;
 		}
 
@@ -460,7 +456,7 @@ namespace vcp {
 		std::vector<_T> trans_mul_vec(const std::vector<_T>& x) const { return _P::trans_mul_vec(x); }
 		void trans_mul_vec(const _T* x, _T* y) const { _P::trans_mul_vec(x, y); }
 
-		// Phase 7.7: to_dense / is_symmetric are public API; implementation is
+		// to_dense / is_symmetric are public API; implementation is
 		// delegated to policy_to_dense / policy_is_symmetric so that a custom
 		// policy P can override the semantics (e.g. verified dense enclosure).
 		dense_matrix_type to_dense() const {
@@ -476,7 +472,7 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// Named arithmetic methods — all delegate to policy
+		// Named arithmetic methods -- all delegate to policy
 		// These remain for backward compatibility and as building blocks
 		// for the friend operators below.
 		// ---------------------------------------------------------------
@@ -508,7 +504,7 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// In-place arithmetic — delegate to policy; aligned with matrix<T,P>
+		// In-place arithmetic -- delegate to policy; aligned with matrix<T,P>
 		// naming (addmm, subsmmA, subsmmB, mulmm, mulsm, mulms, divms, minusm)
 		// ---------------------------------------------------------------
 
@@ -545,7 +541,7 @@ namespace vcp {
 		}
 
 		// *this = alpha * *this
-		// SPC-P1: calls the destructive policy directly (in-place, no copy).
+		// Calls the destructive policy directly (in-place, no copy).
 		void mulsm(const _T& alpha) {
 			static_cast<_P&>(*this).policy_mulsm(alpha);
 		}
@@ -554,19 +550,19 @@ namespace vcp {
 		void mulms(const _T& alpha) { mulsm(alpha); }
 
 		// *this = *this / alpha
-		// SPC-P1: calls the destructive policy directly (in-place, no copy).
+		// Calls the destructive policy directly (in-place, no copy).
 		void divms(const _T& alpha) {
 			static_cast<_P&>(*this).policy_divms(alpha);
 		}
 
 		// *this = -*this
-		// SPC-P1: calls the destructive policy directly (in-place, no copy).
+		// Calls the destructive policy directly (in-place, no copy).
 		void minusm() {
 			static_cast<_P&>(*this).policy_minusm();
 		}
 
 		// ---------------------------------------------------------------
-		// MATLAB-like friend operators — A+B, A-B, A*B with rvalue overloads
+		// MATLAB-like friend operators -- A+B, A-B, A*B with rvalue overloads
 		// All computation is delegated to the named methods above, which
 		// in turn call policy methods.  Verified policy can override any
 		// policy_* method to change the arithmetic semantics.
@@ -622,7 +618,7 @@ namespace vcp {
 			return A.matmul(B);
 		}
 
-		// --- scalar * A, A * scalar (Phase 7.8: constructible scalar template) ---
+		// --- scalar * A, A * scalar (constructible scalar template) ---
 		// _Sm must be constructible to _T (std::is_constructible, not is_convertible).
 		// This allows explicit constructors such as kv::dd(int) or kv::mpfr<N>(int).
 		// The !std::is_same exclusion prevents collision with spmatrix * spmatrix overloads.
@@ -746,7 +742,7 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// Linear system solve — all delegate to policy_lss / policy_lss_with_info
+		// Linear system solve -- all delegate to policy_lss / policy_lss_with_info
 		// ---------------------------------------------------------------
 
 		// strict solve: policy decides convergence checking
@@ -759,21 +755,21 @@ namespace vcp {
 			return this->policy_lss_with_info(b, options);
 		}
 
-		// LSS-1 P-4: reusable LU factorization handle (thin forwarding only,
-		// WFIX layer discipline) — delegates to policy_lu_factorize_with_info.
+		// Reusable LU factorization handle (thin forwarding only)
+		// -- delegates to policy_lu_factorize_with_info.
 		lu_factor_handle_type lu_factorize_with_info(
 			const sparse_lu_options_type& opt = sparse_lu_options_type()) const {
 			return this->policy_lu_factorize_with_info(opt);
 		}
 
 		// ---------------------------------------------------------------
-		// LDL^T factorization (LDL-3) — delegates to policy_ldl_with_info.
+		// LDL^T factorization -- delegates to policy_ldl_with_info.
 		// Convention P^T A P = L D L^T with perm p new->old (A(p,p) =
-		// L D L^T, MATLAB 'vector' form) and P(p[k],k) = 1 (design v2
-		// SS5.3-5.4).  strict ldl: ANY status != success throws
+		// L D L^T, MATLAB 'vector' form) and P(p[k],k) = 1.
+		// strict ldl: ANY status != success throws
 		// (zero_pivot / not_symmetric / inconclusive_pivot_test /
 		// structural_singularity included); use ldl_with_info to inspect
-		// such factorizations (decision 2).
+		// such factorizations.
 		// ---------------------------------------------------------------
 
 		// non-strict, permutation-vector form
@@ -784,7 +780,7 @@ namespace vcp {
 		}
 
 		// non-strict, permutation-matrix form (P finalized, P(p[k],k) = 1;
-		// WFIX: materialization lives in the policy-layer matrix-form
+		// materialization lives in the policy-layer matrix-form
 		// overload -- this wrapper only forwards)
 		ldl_result_type ldl_with_info(spmatrix& L, spmatrix& D, spmatrix& P,
 		                              const ldl_options_type& options = ldl_options_type()) const {
@@ -816,17 +812,17 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// LL^T Cholesky factorization (CHOL-3) — delegates to
+		// LL^T Cholesky factorization -- delegates to
 		// policy_chol_with_info.  Convention P^T A P = L L^T with perm p
 		// new->old (A(p,p) = L L^T, MATLAB chol(A,'lower','vector') form)
-		// and P(p[k],k) = 1 (chol design v1 SS1.1; same orientation as
+		// and P(p[k],k) = 1 (same orientation as
 		// ldl).  L is NON-unit lower triangular with positive diagonal;
 		// there is no D factor and no pivoting (p is the ordering output).
 		// L / p (P) are valid outputs only when the status is success
-		// (D-3: no partial factor).  strict chol: ANY status != success
+		// (no partial factor).  strict chol: ANY status != success
 		// throws (not_positive_definite / inconclusive_pivot_test /
 		// not_symmetric included); use chol_with_info to inspect such
-		// inputs (D-4).
+		// inputs.
 		// ---------------------------------------------------------------
 
 		// non-strict, permutation-vector form
@@ -846,7 +842,7 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// is_spd (SPM-S1) — delegates to policy_is_spd (NVI: the policy's
+		// is_spd -- delegates to policy_is_spd (NVI: the policy's
 		// policy_is_spd_impl decides; default spmats = approximate predicate
 		// "the policy's Cholesky completed with status success", spcmodumar =
 		// the same through its CHOLMOD chol _impl, spimats = the certified
@@ -882,9 +878,9 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// inertia (LDL-4) — delegates to policy_inertia_with_info (default
+		// inertia -- delegates to policy_inertia_with_info (default
 		// implementation: LDL through the public policy API + certified scan
-		// of the block diagonal D; design v2 SS7).  strict inertia throws on
+		// of the block diagonal D).  strict inertia throws on
 		// any status != success.
 		// ---------------------------------------------------------------
 
@@ -905,15 +901,15 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// A - sigma*B LDL^T shift handle (SLDL-SH / B2) — delegates to
+		// A - sigma*B LDL^T shift handle -- delegates to
 		// policy_ldl_shift_setup_with_info.  Setup runs every
 		// sigma-independent stage once; the returned read-only handle then
-		// serves inertia_at(sigma [, ws]) (primary, H-5) without
+		// serves inertia_at(sigma [, ws]) (primary) without
 		// constructing L / D / perm.  The overload without B iterates
-		// A - sigma*I.  Defaults (H-1): method = supernodal,
+		// A - sigma*I.  Defaults: method = supernodal,
 		// pivoting = none (ldl_shift_default_options; the one-shot ldl
-		// defaults are unchanged, H-6).  Info-only reporting through the
-		// handle status (H-2): no strict variant exists.
+		// defaults are unchanged).  Info-only reporting through the
+		// handle status: no strict variant exists.
 		// ---------------------------------------------------------------
 
 		ldl_shift_handle_type ldl_shift_setup_with_info(
@@ -927,8 +923,8 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// LU factor extraction (LUX-1) — delegates to policy_lu_with_info.
-		// Convention (SSC, shared with spumar): P A Q = L U with p / q
+		// LU factor extraction -- delegates to policy_lu_with_info.
+		// Convention (shared with spumar): P A Q = L U with p / q
 		// new->old (A(p,q) = L U, MATLAB [L,U,P,Q] = lu(A) orientation)
 		// and P(k,p[k]) = 1, Q(q[k],k) = 1.  NOTE: the row side is
 		// TRANSPOSED relative to the LDL convention (LDL: P(p[k],k) = 1).
@@ -947,7 +943,7 @@ namespace vcp {
 		}
 
 		// non-strict, permutation-matrix form (P, Q finalized;
-		// P(k,p[k]) = 1, Q(q[k],k) = 1; WFIX: materialization lives in the
+		// P(k,p[k]) = 1, Q(q[k],k) = 1; materialization lives in the
 		// policy-layer NVI (policy_lu_matrices_with_info_impl is the
 		// backend replacement point) -- this wrapper only forwards)
 		lu_extract_result_type lu_with_info(spmatrix& L, spmatrix& U, spmatrix& P, spmatrix& Q,
@@ -980,11 +976,11 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// LU factor consumers (LUX-2) — thin forwarding wrappers, LDL
+		// LU factor consumers -- thin forwarding wrappers, LDL
 		// style: policy_* call + strict throw decision ONLY (the entire
 		// implementation lives in the policy NVI pair; see
 		// spmats_base/spmats_lu_extract_impl.hpp).  The factors are
-		// ARGUMENTS in the SSC convention (any §C-conformant source works:
+		// ARGUMENTS in the convention above (any conformant source works:
 		// A.lu(...) or an external backend).  Vector permutation form
 		// (p, q) only.  strict forms throw on ANY status != success.
 		// ---------------------------------------------------------------
@@ -1044,13 +1040,13 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// AINV approximate inverse (AINV-1) — thin forwarding wrappers
-		// only, _with_info style exclusively (no strict throwing sugar,
-		// design D-17).  Construction outputs Z / W unit upper triangular
+		// AINV approximate inverse -- thin forwarding wrappers
+		// only, _with_info style exclusively (no strict throwing sugar).
+		// Construction outputs Z / W unit upper triangular
 		// and D diagonal, born-finalized; R = Z D^{-1} W^T is never
-		// materialized (D-13) — use ainv_apply for its action on a vector
+		// materialized -- use ainv_apply for its action on a vector
 		// and ainv_residual_norm_estimate for a NON-GUARANTEED
-		// ||I - R A||_inf value (D-11).  The entire implementation lives
+		// ||I - R A||_inf value.  The entire implementation lives
 		// in the policy layer (spmats_base/spmats_ainv_impl.hpp).
 		// ---------------------------------------------------------------
 
@@ -1081,11 +1077,11 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// FSAI static factored approximate inverse (FSAI-1) — thin
-		// forwarding wrappers only, _with_info style exclusively (F-D10).
+		// FSAI static factored approximate inverse -- thin
+		// forwarding wrappers only, _with_info style exclusively.
 		// Construction outputs the sqrt-free triple: U unit upper
 		// triangular, D diagonal, perm new->old (P(perm[k],k) = 1),
-		// born-finalized; R = P U D^{-1} U^T P^T is never materialized —
+		// born-finalized; R = P U D^{-1} U^T P^T is never materialized --
 		// use fsai_apply for its action on a vector and
 		// fsai_residual_norm_estimate for a NON-GUARANTEED
 		// ||I - R A||_inf value.  The entire implementation lives in the
@@ -1118,11 +1114,11 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// ADAPTIVE FSAI (FSAI-2) — thin forwarding wrappers only, same
+		// ADAPTIVE FSAI -- thin forwarding wrappers only, same
 		// output contract as fsai_with_info (sqrt-free triple U / D /
 		// perm, born-finalized; R never materialized).  Estimate / apply
 		// on the returned triple: use fsai_residual_norm_estimate /
-		// fsai_apply above (no adaptive-specific helpers, F2-D6).  The
+		// fsai_apply above (no adaptive-specific helpers).  The
 		// implementation lives in the policy layer
 		// (spmats_base/spmats_fsai_adaptive_impl.hpp).
 		// ---------------------------------------------------------------
@@ -1135,9 +1131,9 @@ namespace vcp {
 				static_cast<_P&>(U), static_cast<_P&>(D), perm, options);
 		}
 
-		// initial-value adaptive construction (combined strategy, F2-D3):
+		// initial-value adaptive construction (combined strategy):
 		// U0 unit upper triangular in the same permuted frame as perm0;
-		// options.ordering is ignored and perm0 is reused (design SS3.6)
+		// options.ordering is ignored and perm0 is reused
 		fsai_adaptive_result_type fsai_adaptive_with_info(spmatrix& U, spmatrix& D,
 		                                                  std::vector<index_type>& perm,
 		                                                  const spmatrix& U0,
@@ -1148,7 +1144,7 @@ namespace vcp {
 				static_cast<const _P&>(U0), perm0, options);
 		}
 
-		// Convenience overloads — build options and delegate to solve / solve_with_info
+		// Convenience overloads -- build options and delegate to solve / solve_with_info
 		std::vector<_T> solve_jacobi(const std::vector<_T>& b, const std::size_t max_iter, const scalar_real_type& tol) const {
 			linear_solve_options_type opt_;
 			opt_.method = linear_solver_method::jacobi;
@@ -1257,7 +1253,7 @@ namespace vcp {
 		}
 
 		// ---------------------------------------------------------------
-		// Eigenvalue API — all delegate to policy (no result checking here)
+		// Eigenvalue API -- all delegate to policy (no result checking here)
 		// ---------------------------------------------------------------
 
 		eig_options_type default_eigs_options() const {
@@ -1271,7 +1267,7 @@ namespace vcp {
 			return eigs(k, default_eigs_options());
 		}
 
-		// eigs(k, opt): strict — policy_eigs decides convergence
+		// eigs(k, opt): strict -- policy_eigs decides convergence
 		std::vector<_T> eigs(const std::size_t k, const eig_options_type& options) const {
 			eig_refuse_complex_pairs_(options, "spmatrix::eigs");
 			return this->policy_eigs(k, options);
@@ -1302,7 +1298,7 @@ namespace vcp {
 		}
 
 		// ------------------------------------------------------------------
-		// Phase 6: preconditioner overloads — all delegate to policy
+		// Preconditioner overloads -- all delegate to policy
 		// ------------------------------------------------------------------
 
 		template <class Preconditioner>
@@ -1338,10 +1334,10 @@ namespace vcp {
 		spmatrix transpose() const {
 			spmatrix B;
 			static_cast<vcp::spmats<_T, typename _P::index_type>&>(static_cast<_P&>(B)) = _P::transpose();
-			// TPX-1: assign into the base spmats subobject so derived policies
+			// Assign into the base spmats subobject so derived policies
 			// (spumar, spcmodumar, ...) compile.  The result's policy-specific state is
 			// default-constructed -- the same convention as every other
-			// result-returning operation of spmatrix (T-2).
+			// result-returning operation of spmatrix.
 			return B;
 		}
 
@@ -1377,20 +1373,20 @@ namespace vcp {
 		const std::vector<index_type>& coo_columns() const { return _P::coo_columns(); }
 		const std::vector<_T>& coo_values() const { return _P::coo_values(); }
 
-		// A * x — delegates to policy_mul_vec
+		// A * x -- delegates to policy_mul_vec
 		friend std::vector<_T> operator*(const spmatrix& A, const std::vector<_T>& x) {
 			return A.policy_mul_vec(static_cast<const _P&>(A), x);
 		}
 
-		// x * A — delegates to policy_left_mul_vec
+		// x * A -- delegates to policy_left_mul_vec
 		friend std::vector<_T> operator*(const std::vector<_T>& x, const spmatrix& A) {
 			return A.policy_left_mul_vec(x, static_cast<const _P&>(A));
 		}
 
 	private:
 		// ---------------------------------------------------------------
-		// SPM-A1 helpers (A1-5 / A1-9).  Every public entry of this track
-		// is a thin friend below; nothing here touches the policy.
+		// Helpers for the thin friends below;
+		// nothing here touches the policy.
 		// ---------------------------------------------------------------
 
 		// Pattern filter on the stored entries (j <= i when lower, j >= i
@@ -1473,18 +1469,18 @@ namespace vcp {
 
 	public:
 		// ---------------------------------------------------------------
-		// SPM-A1: the dense (matrix.hpp) notation as thin friends.
-		// Additions only -- each delegates to an existing member, the
-		// policies are untouched, nothing above changes.  matrix<_T,_PD>
-		// is only forward-declared in this header (SPC-3), so every form
+		// The dense (matrix.hpp) notation as thin friends.
+		// Each delegates to an existing member, the
+		// policies are untouched.  matrix<_T,_PD>
+		// is only forward-declared in this header, so every form
 		// that takes a matrix is a template in _PD and is checked at
 		// instantiation, inside a TU that necessarily includes matrix.hpp.
-		// Not provided on purpose (design v1.1): inv / qr / full eigsym /
-		// eigsymge (dense in disguise), sum / comparisons / pow (zero
+		// Not provided on purpose: inv / qr / full eigsym /
+		// eigsymge (dense in disguise), comparisons (zero
 		// semantics undecided).
 		// ---------------------------------------------------------------
 
-		// A1-2: C = A * B (sparse x dense).  C(i,c) += a_ij * B(j,c) over the
+		// C = A * B (sparse x dense).  C(i,c) += a_ij * B(j,c) over the
 		// stored entries of A (CSR copy); dimension_error when
 		// A.columnsize() != B.rowsize().
 		template <class _PD>
@@ -1515,7 +1511,7 @@ namespace vcp {
 			return R;
 		}
 
-		// A1-2: C = B * A (dense x sparse).  C(r,j) += B(r,i) * a_ij over the
+		// C = B * A (dense x sparse).  C(r,j) += B(r,i) * a_ij over the
 		// stored entries of A; dimension_error when B.columnsize() != A.rowsize().
 		template <class _PD>
 		friend matrix<_T, _PD> operator*(const matrix<_T, _PD>& B, const spmatrix& A) {
@@ -1545,7 +1541,7 @@ namespace vcp {
 			return R;
 		}
 
-		// A1-3: os << A.  Line 1: "spmatrix r x c, nnz = N"; then one line
+		// os << A.  Line 1: "spmatrix r x c, nnz = N"; then one line
 		// "(i,j) value" per stored entry in CSR order (value printed by the
 		// operator<< of _T -- kv notation for intervals).
 		friend std::ostream& operator<<(std::ostream& os, const spmatrix& A) {
@@ -1565,7 +1561,7 @@ namespace vcp {
 			return os;
 		}
 
-		// A1-4: diag, both directions as matrix::diag (mats.hpp diag):
+		// diag, both directions as matrix::diag (mats.hpp diag):
 		//   1 x 1            -> A itself;
 		//   n x 1 or 1 x n   -> n x n sparse diagonal matrix of the stored entries;
 		//   other r x c      -> min(r,c) x 1 sparse column of the STORED diagonal
@@ -1624,26 +1620,26 @@ namespace vcp {
 			return D;
 		}
 
-		// A1-5: tril / triu -- pattern filters on the stored entries
+		// tril / triu -- pattern filters on the stored entries
 		// (j <= i / j >= i; the diagonal is in both).
 		friend spmatrix tril(const spmatrix& A) { return A.triangular_part_(true); }
 		friend spmatrix triu(const spmatrix& A) { return A.triangular_part_(false); }
 
-		// A1-6: lss (MATLAB x = A \ b).  Meaning follows the policy
+		// lss (MATLAB x = A \ b).  Meaning follows the policy
 		// (approximate policies: approximation; spimats: enclosure).  The
 		// plain vector form lss(A, b) is the namespace-scope template that
-		// already exists further below in this header (unchanged).
+		// is defined further below in this header.
 		friend void lss(const spmatrix& A, const std::vector<_T>& b, std::vector<_T>& x) {
 			x = A.solve(b);
 		}
-		// A1-6: X = A \ B for a dense right-hand side; dimension_error when
+		// X = A \ B for a dense right-hand side; dimension_error when
 		// B.rowsize() != A.rowsize().
-		// SPM-A4: the columns go through policy_lss_multi (one factorization
+		// The columns go through policy_lss_multi (one factorization
 		// shared by all columns where the policy shares it: spmats sparse_lu,
 		// spumar / spcmodumar UMFPACK, spimats verified core).  Column c is
 		// bit-identical to A.solve(B(:, c)); when some column does not
 		// converge, every column is computed first and then state_error is
-		// thrown (the former column loop threw at the first such column).
+		// thrown.
 		template <class _PD>
 		friend matrix<_T, _PD> lss(const spmatrix& A, const matrix<_T, _PD>& B) {
 			if (static_cast<index_type>(B.rowsize()) != A.rowsize()) {
@@ -1673,7 +1669,7 @@ namespace vcp {
 			X = lss(A, B);
 		}
 
-		// --- SPM-A2: multi-RHS lss with a sparse right-hand side ---------------
+		// --- Multi-RHS lss with a sparse right-hand side ---------------
 		// B is a spmatrix (n x m); X is the dense result (n x m), because the
 		// solution of a sparse system is dense in general.  The columns go
 		// through policy_lss_multi(_with_info) (one factorization per call
@@ -1719,7 +1715,7 @@ namespace vcp {
 			res = A.policy_lss_multi_with_info(cols, options);
 		}
 
-		// A1-7: Cholesky(A) = chol with ordering = natural, so L L^T = A
+		// Cholesky(A) = chol with ordering = natural, so L L^T = A
 		// (the dense meaning; note that without reordering the fill-in of L
 		// can be much larger than with the default ordering).  Failure is the
 		// numerical_error of the strict chol, unchanged.
@@ -1731,7 +1727,7 @@ namespace vcp {
 			A.chol(L, p, opt);
 			return L;
 		}
-		// A1-7: Cholesky(A, p) = chol with the default ordering, so
+		// Cholesky(A, p) = chol with the default ordering, so
 		// L L^T = P A P^T with P(k, p[k]) = 1 (the existing chol convention).
 		friend spmatrix Cholesky(const spmatrix& A, std::vector<index_type>& p) {
 			spmatrix L;
@@ -1739,7 +1735,7 @@ namespace vcp {
 			return L;
 		}
 
-		// A1-8: lu(A, L, U, p, q) = the strict A.lu(L, U, p, q): P A Q = L U
+		// lu(A, L, U, p, q) = the strict A.lu(L, U, p, q): P A Q = L U
 		// with P(k, p[k]) = 1 and Q(q[k], k) = 1.  The dense lu(A, LU, ipiv)
 		// (one row permutation) is NOT provided: the two sparse permutations
 		// cannot be recovered from it.
@@ -1748,13 +1744,13 @@ namespace vcp {
 			A.lu(L, U, p, q);
 		}
 
-		// A1-9: eigs friends -- E (k x 1) and V (n x k) are filled from the
+		// eigs friends -- E (k x 1) and V (n x k) are filled from the
 		// eig_result of the eigs_with_info member (same order and meaning;
 		// E / V hold the RETURNED count, k when everything came back).  k is
 		// mandatory (no full-spectrum form for sparse matrices).  The
 		// generalized forms need the same options as the member (e.g.
 		// structure = symmetric + lanczos, or shift-invert): with the default
-		// options the base policy honestly returns an empty result
+		// options the base policy returns an empty result
 		// (status = unsupported_generalized_non_diagonal) -- existing behaviour.
 		template <class _PD>
 		friend void eigs(const spmatrix& A, matrix<_T, _PD>& E, const std::size_t k,
@@ -1795,10 +1791,10 @@ namespace vcp {
 			return A.transpose();
 		}
 
-		//***************** Math functions (SPFN; mirrors matrix.hpp 627-686) *****************//
+		//***************** Math functions (mirrors matrix.hpp 627-686) *****************//
 		// abs/sqrt/sin: sparsity-preserving.  cos/exp/log: MATLAB sparse
 		// semantics -- applied at every position, result structurally
-		// (near-)full (see the SPFN block in spmats.hpp).  const version
+		// (near-)full (see the elementwise math functions block in spmats.hpp).  const version
 		// copies then applies; rvalue version applies in place.
 		friend spmatrix abs(const spmatrix& A) {
 			spmatrix C;
@@ -1861,12 +1857,12 @@ namespace vcp {
 			return std::move(A);
 		}
 
-		//************* matlab like reductions (SPFN; mirrors matrix.hpp 704-732) *************//
+		//************* matlab like reductions (mirrors matrix.hpp 704-732) *************//
 		// max/min: 1x1 for scalars/vectors, 1 x column (column-wise) for
-		// matrices; implicit zeros participate (判断B).  normone/norminf/
+		// matrices; implicit zeros participate.  normone/norminf/
 		// normtwo: 1x1 spmatrix (operator norms for matrices, as in
 		// mats<T>); normtwo's matrix branch keeps the dynamic policy type
-		// (判断C, see spmats::normtwo).
+		// (see spmats::normtwo).
 		friend spmatrix max(const spmatrix& A) {
 			spmatrix c;
 			A.max(c);
@@ -1897,7 +1893,7 @@ namespace vcp {
 			return c;
 		}
 
-		//***************** SPM-A3: sum / pow / length / ltransmul (mirrors matrix.hpp 581-626, 696-699, 920-922) *****************//
+		//***************** sum / pow / length / ltransmul (mirrors matrix.hpp 581-626, 696-699, 920-922) *****************//
 		// Same call syntax and shape contracts as the dense friends; sparse
 		// semantics (MATLAB/Octave) are documented at spmats::sum/powms/
 		// powsm/powmmA.  pow(A, s): a scalar _Sm constructible to _T is
@@ -1955,7 +1951,7 @@ namespace vcp {
 		}
 	};
 
-	// SPM-A1 (A1-4): n x n sparse diagonal matrix from a std::vector.
+	// n x n sparse diagonal matrix from a std::vector.
 	// A namespace-scope template (NOT a friend: a friend of every
 	// spmatrix<_T,_P> instantiation would redeclare the same signature and
 	// become ambiguous).  vcp::diag(v) gives the default policy,
@@ -1976,14 +1972,14 @@ namespace vcp {
 	}
 
 	// -----------------------------------------------------------------------
-	// SUB-1: block-write proxy returned by the non-const
+	// Block-write proxy returned by the non-const
 	// spmatrix::operator()({..},{..}) and the mixed int/list forms.
 	// Holds a reference to the parent and the NORMALIZED selectors only;
 	// selector validation is completed at proxy construction
 	// (vcp::index_error), and operator= validates the right-hand-side
 	// dimensions (and an index-width preflight) BEFORE the first set(), so
 	// a throwing assignment leaves the parent untouched.
-	// Semantics (SUB-1_design.md v1.1 §3.3, MATLAB block replacement):
+	// Semantics (MATLAB block replacement):
 	//   proxy = spmatrix<_T,_P> -- the block is REPLACED: positions where
 	//                              the right-hand side is zero lose any
 	//                              previously stored entry.  The right-hand
@@ -1995,7 +1991,7 @@ namespace vcp {
 	//                              block (nnz grows by the block area, the
 	//                              MATLAB consequence); scalar 0 clears it.
 	//   spmatrix<_T,_P>(proxy)  -- read; delegates to spmatrix::submatrix.
-	// Mechanism: public tagged set()/to_csr()/to_csc() path only (C-3) --
+	// Mechanism: public tagged set()/to_csr()/to_csc() path only --
 	// set() pushes tagged COO entries, the normalize inside the final
 	// to_csr()/to_csc() applies the replace-then-drop-zeros semantics, and
 	// the parent is re-finalized into its pre-write format (finalized CSC
@@ -2017,7 +2013,7 @@ namespace vcp {
 
 		spmatrix_block(const spmatrix_block&) = default;
 
-		// block replacement (right-hand side materialized first, S6)
+		// block replacement (right-hand side materialized first)
 		spmatrix_block& operator=(const spmatrix< _T, _P >& B) {
 			if (B.rowsize() != rn_ || B.columnsize() != cn_) {
 				vcp::throw_error<vcp::dimension_error>(
@@ -2117,7 +2113,7 @@ namespace vcp {
 		bool cfull_;
 	};
 
-	// SUB-1: out-of-line definitions of the proxy-returning operator()
+	// Out-of-line definitions of the proxy-returning operator()
 	// overloads (declared inside spmatrix; spmatrix_block must be complete
 	// here).  Validation and normalization use the same protected policy
 	// helpers as spmats::submat (single validation implementation on the
@@ -2143,7 +2139,7 @@ namespace vcp {
 
 	// -----------------------------------------------------------------------
 	// MATLAB-like free functions: lss / lss_with_info
-	// MATLAB: x = A \ b  →  C++: x = lss(A, b)
+	// MATLAB: x = A \ b  ->  C++: x = lss(A, b)
 	// These delegate to A.solve() / A.solve_with_info(), which delegate to
 	// the policy methods policy_lss / policy_lss_with_info.
 	// Verified policy can override those methods for enclosure semantics.

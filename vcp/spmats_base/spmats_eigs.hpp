@@ -15,8 +15,8 @@
 #include <vector>
 #include <vcp/spmats_base/spmats_eigs_types.hpp>
 #include <vcp/tsparse/tsparse_honest_termination.hpp>
-#include <vcp/tsparse/tsparse_krylov_schur.hpp>   // EIG-3: arnoldi/si successor
-#include <vcp/tsparse/tsparse_thick_restart_lanczos.hpp>   // EIG-4: TRL promotion (T-1/T-2)
+#include <vcp/tsparse/tsparse_krylov_schur.hpp>   // Krylov-Schur core of the arnoldi / shift-invert routes
+#include <vcp/tsparse/tsparse_thick_restart_lanczos.hpp>   // thick-restart Lanczos kernel
 #include <vcp/tsparse/tsparse_factorization.hpp>
 #include <vcp/tsparse/tsparse_preconditioner.hpp>
 #include <vcp/tsparse/tsparse_eigen_selection.hpp>
@@ -29,7 +29,7 @@
 // NOTE: spmats.hpp includes this file after spmats<_T,_Index> is defined.
 // Do NOT #include <vcp/spmats.hpp> here to avoid circular dependency.
 
-// EIG-4: forward declarations for the TRL driver symbols.  When a TU includes
+// Forward declarations for the TRL driver symbols.  When a TU includes
 // tsparse_thick_restart_lanczos.hpp FIRST, its include chain (tsparse_restart
 // -> spmatrix -> spmats -> this header) re-enters before the driver namespace
 // is populated (the include above is then a guard no-op).  The dispatch
@@ -38,17 +38,17 @@
 namespace vcp {
 namespace tsparse_experimental {
 template <typename T> struct trl_is_real_floating;
-template <class T> struct trl_is_supported_scalar_;   // EIG-T2 D-1
+template <class T> struct trl_is_supported_scalar_;
 template <class Apply, class T>
 vcp::eig_result<T> thick_restart_lanczos_eigs(
     const Apply& apply, std::size_t n, std::size_t k,
     const vcp::eig_options<T>& options);
-// EIG-T1 T-2: the kernel without its end-of-run residual applications
+// The kernel without its end-of-run residual applications
 template <class Apply, class T>
 vcp::eig_result<T> thick_restart_lanczos_eigs_no_residual_(
     const Apply& apply, std::size_t n, std::size_t k,
     const vcp::eig_options<T>& options);
-// EIG-T1 P5a: the kernel in the B inner product
+// The kernel in the B inner product
 template <class T> struct thick_restart_lanczos_result;
 template <class Apply, class BMul, class T>
 thick_restart_lanczos_result<T> thick_restart_lanczos_eigs_b_inner_(
@@ -96,15 +96,17 @@ static bool is_symmetric_value_(const spmats<_T,_Index>& A, const typename vcp::
 }
 
 // ---------------------------------------------------------------------------
-// 1b. is_certainly_symmetric_   (EIG-4 T-2; B-28 の唯一の実装)
+// 1b. is_certainly_symmetric_
 //
-// auto_select の対称判定: 決定的・O(nnz log nnz)・T の素の == のみを使う。
-// GT1 P1 の比較規約により、kv::interval の == は certainly 等号(両端点一致の
-// 退化区間同士でのみ真)なので、認証不能な対称性は自動的に false(= KS 側)に
-// 落ちる。「たぶん対称」で TRL に送ることはできない。片側欠落エントリは
-// 明示格納値 T(0) との certainly 等号で判定する(明示ゼロの片側パターンは
-// 対称と認証できる)。tol ベースの is_symmetric_value_(明示 lanczos の
-// 入口検査)とは役割が異なり、置き換えない(B-26)。
+// Symmetry test of auto_select: deterministic, O(nnz log nnz), uses only the
+// plain == of T. The == of kv::interval is certainly-equality (true only
+// between degenerate intervals whose two endpoints coincide), so a symmetry
+// that cannot be certified automatically falls to false (= the KS side).
+// A "probably symmetric" matrix cannot be sent to TRL. An entry missing on
+// one side is decided by certainly-equality with the explicitly stored value
+// T(0) (a one-sided pattern of explicit zeros can be certified as symmetric).
+// Its role differs from the tol-based is_symmetric_value_ (the entry check
+// of the explicit lanczos).
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 static bool is_certainly_symmetric_(const spmats<_T,_Index>& A)
@@ -127,8 +129,8 @@ static bool is_certainly_symmetric_(const spmats<_T,_Index>& A)
             if (it != end && *it == i) {
                 mirrored = val[static_cast<std::size_t>(it - inner.begin())];
             }
-            // certainly ==(interval では退化区間の一致のみ真)。否定は
-            // 「等しいと保証できない」= 非対称側(KS)へ倒す(B-28)。
+            // certainly == (for interval, true only when degenerate intervals coincide).
+            // The negation is "cannot be verified to be equal" = fall to the nonsymmetric side (KS).
             if (!(val[static_cast<std::size_t>(p)] == mirrored)) return false;
         }
     }
@@ -333,14 +335,11 @@ static void populate_real_complex_eigenvalues_(eig_result<_T>& result)
 }
 
 // ---------------------------------------------------------------------------
-// 9. select_eigenpairs_aligned_   (EIG-4 T-2 導入、EIG-4.1 で唯一の選択実装)
+// 9. select_eigenpairs_aligned_
 //
-// 値・ベクトル・残差を同一置換で選択する(構築した選択済み配列を無条件に
-// 採用し、非対応の配列はクリアする)。旧 select_eigenpairs_ は末尾の swap
-// ガードが「選択前サイズ == 選択後サイズ」を要求し、k < n の選択で
-// eigenvectors / residuals が未選択のまま残る嘘クラス欠陥(D-16)を持って
-// いたため、EIG-4.1 で全呼び出し面(実 dense・complex dense の 2 箇所)を
-// 本整列版へ統一の上、旧実装を削除した。
+// Selects the values, vectors and residuals by the same permutation (the
+// selected arrays that were built are adopted unconditionally, and the
+// arrays that do not correspond are cleared).
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 static void select_eigenpairs_aligned_(eig_result<_T>& result,
@@ -422,7 +421,7 @@ frobenius_norm_value_(const spmats<_T,_Index>& A)
 }
 
 // ---------------------------------------------------------------------------
-// 13b. matrix_inf_norm_value_   (EIG-4 T-4: 改訂 C-1 scale 用の決定的 ‖A‖∞)
+// 13b. matrix_inf_norm_value_   (deterministic ||A||_inf for c1_revised_scale_)
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 static typename vcp::tsparse_scalar::real_type<_T>::type
@@ -495,7 +494,7 @@ max_eigenpair_residual_value_(const spmats<_T,_Index>& A,
 {
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
     scalar_real_type maximum(0);
-    // SLU-GT1 D5: defensive branch only -- every caller guards
+    // Defensive branch only -- every caller guards
     // !eigenvectors.empty() and derives `converged` independently of this
     // value, so scalar_real_type(0) is a placeholder, not a sentinel.
     if (eigenvalues.empty() || eigenvectors.size() != eigenvalues.size()) {
@@ -575,11 +574,11 @@ static void check_dense_allowed_(const spmats<_T,_Index>& A, const eig_options<_
 // ---------------------------------------------------------------------------
 // 22. dense_eig_
 // ---------------------------------------------------------------------------
-// EIG-2 Phase 3 (D-13/D-15): the nonsymmetric REAL branch is the new
+// The nonsymmetric REAL branch is the
 // balancing + Hessenberg + real Schur core driver.  The complex-scalar
-// nonsymmetric branch keeps the legacy qr_eig_dense (non-Hermitian complex
-// dense is outside the EIG-2 scope; the real Schur core is real-T only).
-// The symmetric branch (jacobi_eig_dense) is untouched (B-21).
+// nonsymmetric branch uses qr_eig_dense (the real Schur core is
+// real-T only).
+// The symmetric branch is jacobi_eig_dense.
 template <typename _T, typename _Index>
 static eig_result<_T> dense_nonsymmetric_eig_(const std::vector<std::vector<_T> >& dense,
                                               const eig_options<_T>& options,
@@ -692,7 +691,7 @@ max_generalized_eigenpair_residual_value_(const spmats<_T,_Index>& A,
 {
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
     scalar_real_type maximum(0);
-    // SLU-GT1 D5: defensive branch only -- see max_eigenpair_residual_value_.
+    // Defensive branch only -- see max_eigenpair_residual_value_.
     if (eigenvalues.empty() || eigenvectors.size() != eigenvalues.size()) {
         return scalar_real_type(0);
     }
@@ -746,14 +745,12 @@ generalized_eigenpair_relative_residuals_(const spmats<_T,_Index>& A,
 }
 
 // ---------------------------------------------------------------------------
-// EIG-T1 P5b: the verdict of every route and every scalar type is the
-// solver's own (T-9).  The lambda-space end-of-run gates
-// (lambda_c1_acceptance_gate_) and the one-step polish behind them
-// (si_polish_*) were removed; the residual fields stay as diagnostics.
+// The verdict of every route and every scalar type is the
+// solver's own: there is no lambda-space end-of-run gate and no one-step
+// polish; the residual fields are diagnostics.
 // ---------------------------------------------------------------------------
 
-// Field-compatible package (mirrors the consumed subset of the old
-// arnoldi_result_package) produced by the KS core in mu space.
+// Package produced by the KS core in mu space.
 template <typename _T>
 struct ks_mu_pkg_ {
     typedef typename vcp::tsparse_scalar::real_type<_T>::type R;
@@ -769,10 +766,10 @@ struct ks_mu_pkg_ {
     std::string breakdown_reason;
     std::string failure_reason;
     // Always false: the KS core already folds the complex-window verdict into
-    // `converged` + failure_reason (D3-2); the legacy has_complex gating of
-    // the old back-halves must not re-fire on mere complex diagnostics.
+    // `converged` + failure_reason; the has_complex gating of
+    // the back halves must not fire on mere complex diagnostics.
     bool has_complex;
-    bool converged;   // KS converged AND back-half C-2 evidence re-check
+    bool converged;   // KS converged AND back-half evidence re-check
     ks_mu_pkg_() : iterations(0), mv_count(0), converged_count(0),
                    used_subspace_dim(0), has_complex(false), converged(false) {}
 };
@@ -809,10 +806,9 @@ static ks_mu_pkg_<_T> ks_mu_core_drive_impl_(const std::size_t n, const std::siz
     mu_opts.target = eig_target::largest_magnitude;   // inner target (mu space)
     mu_opts.shift = R(0);
     mu_opts.use_shift = false;
-    // options.max_iter passes through as the TOTAL inner-apply budget
-    // (D-6 unification; the old max_iter*(k+1) restart expansion is deleted).
-    // EIG-8 T-1: μ 面 opt-in の λ 形式 lock ゲートを KS コアへ転送(既定は
-    // ks_lambda_lock_gate_none + false = 従来挙動バイト同一)。
+    // options.max_iter passes through as the TOTAL inner-apply budget.
+    // Forwards the opt-in lambda-form lock gate of the mu side to the KS core
+    // (the default is ks_lambda_lock_gate_none + false).
     vcp::tsparse_experimental::krylov_schur_result<_T> d =
         vcp::tsparse_experimental::krylov_schur_eigs_with_diagnostics<Apply, _T, LambdaLockGate>(
             apply_si, n, k, mu_opts,
@@ -846,7 +842,7 @@ static ks_mu_pkg_<_T> ks_mu_core_drive_impl_(const std::size_t n, const std::siz
             pkg.complex_eigenvalues.push_back(std::pair<R, R>(a, babs));
         }
     }
-    // D3-4: re-evaluate the shared C-2 check on the exported evidence
+    // Re-evaluate the shared check on the exported evidence
     bool evid_ok = false;
     if (d.eigs.converged && d.c2_evidence.exported && d.c2_evidence.fresh) {
         std::vector<R> mu_locked;
@@ -858,7 +854,7 @@ static ks_mu_pkg_<_T> ks_mu_core_drive_impl_(const std::size_t n, const std::siz
             mu_locked.size(), eig_target::largest_magnitude, R(0));
         if (!evid_ok && pkg.failure_reason.empty())
             pkg.failure_reason =
-                "back-half C-2 re-check on exported evidence failed";
+                "the final re-check on exported evidence failed";
     }
     pkg.converged = d.eigs.converged && evid_ok;
     return pkg;
@@ -967,7 +963,7 @@ static eig_options<_T> resolve_eigs_options_(const spmats<_T,_Index>& A, const e
      && !is_symmetric_value_<_T,_Index>(A, vcp::tsparse_scalar::decimal_power_negative<scalar_real_type>(10))) {
         vcp::throw_error<vcp::domain_error>("spmats::eigs: Lanczos requires a symmetric matrix");
     }
-    // EIG-T1 (G-1 ruling A): the same input check for the two other
+    // The same input check for the two other
     // symmetric-only methods when they are named explicitly (after the
     // use_shift resolution above, so lanczos + use_shift is covered too).
     // With structure = symmetric the caller is trusted, as for lanczos.
@@ -1013,11 +1009,11 @@ static eig_result<_T> generalized_diagonal_eigs_(const spmats<_T,_Index>& A,
         e[i] = _T(1);
         vectors.push_back(e);
     }
-    // EIG-T1 P6b: a request that is a shift-invert request on the general
+    // A request that is a shift-invert request on the general
     // routes (use_shift, or shift_invert_lanczos / shift_invert_arnoldi named)
     // returns the k values nearest sigma = options.shift whatever the target
     // is, as every other route does (generalized / standard shift-invert,
-    // spumar).  Other requests select by options.target as before.
+    // spumar).  Other requests select by options.target.
     const bool nearest_shift =
         options.use_shift
         || options.method == eig_solver_method::shift_invert_lanczos
@@ -1051,7 +1047,7 @@ static eig_result<_T> generalized_diagonal_eigs_(const spmats<_T,_Index>& A,
 }
 
 // ---------------------------------------------------------------------------
-// hermitian residual helpers (Phase 7)
+// hermitian residual helpers
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 static typename vcp::tsparse_scalar::real_type<_T>::type
@@ -1153,7 +1149,7 @@ static eig_result<_T> complex_generalized_eigs_unsupported_(const std::size_t k,
     result.requested_count = k;
     result.converged = false;
     result.status = "unsupported_complex_generalized";
-    result.failure_reason = "generalized eigenproblem (A,B) is not supported for complex scalar types in Phase 7";
+    result.failure_reason = "generalized eigenproblem (A,B) is not supported for complex scalar types";
     result.message = result.failure_reason;
     result.method = options.method;
     result.used_method = eig_method_to_string_<_T,_Index>(options.method);
@@ -1183,7 +1179,7 @@ static eig_result<_T> complex_preconditioned_eigs_unsupported_(const std::size_t
         result.used_shift_invert = true;
     } else {
         result.status = "unsupported_preconditioner_for_method";
-        result.failure_reason = "preconditioner overload is not supported for complex scalar types in Phase 7";
+        result.failure_reason = "preconditioner overload is not supported for complex scalar types";
     }
     result.message = result.failure_reason;
     set_result_counts_<_T,_Index>(result, k);
@@ -1193,10 +1189,10 @@ static eig_result<_T> complex_preconditioned_eigs_unsupported_(const std::size_t
 // ---------------------------------------------------------------------------
 // hermitian_lanczos_eigs_impl_
 //
-// EIG-T2 D-3: the complex Hermitian standard route (no shift) runs on the
-// thick-restart kernel, in the shape of the real symmetric route T-2c
+// The complex Hermitian standard route (no shift) runs on the
+// thick-restart kernel, in the shape of the real symmetric route
 // (t2_lanczos_plain_).  Declared here for complex_standard_eigs_with_info_;
-// defined after the T-7c helpers it uses.
+// defined after the entry normalization helpers it uses.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 static eig_result<_T> hermitian_lanczos_eigs_impl_(const spmats<_T,_Index>& self,
@@ -1212,12 +1208,12 @@ static eig_result<_T> complex_standard_eigs_with_info_(const spmats<_T,_Index>& 
                                                          const eig_options<_T>& options_in)
 {
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
-    // EIG-4 T-2 (R-4 と同趣旨): 複素 T の auto_select は旧既定(lanczos =
-    // hermitian 経路)へ正規化する(挙動は旧既定と同一)。複素 T には提供
-    // しない method = thick_restart_lanczos / krylov_schur の明示指定は
-    // 正直拒否(EIG-T2 以降、thick-restart の核そのものは複素エルミートを
-    // 受け付け、method = lanczos の経路が使う。krylov_schur の核は実 T
-    // 専用のまま)。以下の本体は options 名の付け替えのみで無変更(B-26)。
+    // auto_select for complex T is normalized to lanczos (= the
+    // hermitian path). An explicit method = thick_restart_lanczos /
+    // krylov_schur, which are not provided for complex T, is
+    // rejected (the thick-restart kernel itself accepts complex
+    // Hermitian input and is used by the method = lanczos path; the
+    // krylov_schur kernel is for real T only).
     eig_options<_T> options_norm = options_in;
     if (options_norm.method == eig_solver_method::auto_select)
         options_norm.method = eig_solver_method::lanczos;
@@ -1275,7 +1271,7 @@ static eig_result<_T> complex_standard_eigs_with_info_(const spmats<_T,_Index>& 
         result.requested_count = k;
         result.converged = false;
         result.status = "unsupported_complex_shift_invert";
-        result.failure_reason = "shift-invert is not supported for complex scalar types in Phase 7";
+        result.failure_reason = "shift-invert is not supported for complex scalar types";
         result.message = result.failure_reason;
         result.method = options.method;
         result.used_method = eig_method_to_string_<_T,_Index>(options.method);
@@ -1300,7 +1296,7 @@ static eig_result<_T> complex_standard_eigs_with_info_(const spmats<_T,_Index>& 
         result.requested_count = k;
         result.converged = false;
         result.status = "unsupported_complex_non_hermitian";
-        result.failure_reason = "general matrix structure is not supported for complex scalar types; Phase 7 supports only complex Hermitian";
+        result.failure_reason = "general matrix structure is not supported for complex scalar types; only complex Hermitian matrices are supported";
         result.message = result.failure_reason;
         result.method = options.method;
         result.used_method = eig_method_to_string_<_T,_Index>(options.method);
@@ -1308,19 +1304,14 @@ static eig_result<_T> complex_standard_eigs_with_info_(const spmats<_T,_Index>& 
         return result;
     }
     if (options.method == eig_solver_method::dense_fallback_explicit) {
-        // EIG-G1 entrance guard (TASK-3 ledger §E policy;
-        // eig_dense_complex_legacy_issue.md): this branch was the one
-        // runtime-reachable entrance by which complex-scalar matrices flowed
-        // silently into the legacy complex qr_eig_dense dense path (D-13 /
-        // D-15 unrepaired there).  Complex scalars are outside the mats /
+        // Entrance guard: complex scalars are outside the mats /
         // spmats design scope, so reject explicitly at the user-facing API
-        // (honest termination: misuse -> throw).  The legacy path body
+        // (misuse -> throw).  The complex dense path
         // (dense_eig_ complex branch / qr_eig_dense) is kept, merely
         // unreachable for complex scalars.
         vcp::throw_error<vcp::invalid_argument>(
             "spmats::eigs(complex, dense_fallback_explicit): complex scalars"
-            " are unsupported; use a real coupled formulation"
-            " (see VCP_task_list §E policy)");
+            " are unsupported; use a real coupled formulation");
     }
     if (options.max_iter == 0)
         vcp::throw_error<vcp::invalid_argument>("spmats::eigs(complex): max_iter must be positive");
@@ -1350,7 +1341,7 @@ static eig_result<_T> complex_standard_eigs_with_info_(const spmats<_T,_Index>& 
         result.requested_count = k;
         result.converged = false;
         result.status = "unsupported_complex_non_hermitian";
-        result.failure_reason = "complex matrix is not Hermitian; non-Hermitian complex eigs not supported in Phase 7";
+        result.failure_reason = "complex matrix is not Hermitian; non-Hermitian complex eigs is not supported";
         result.message = result.failure_reason;
         result.method = options.method;
         result.used_method = "hermitian_lanczos";
@@ -1365,22 +1356,20 @@ static eig_result<_T> complex_standard_eigs_with_info_(const spmats<_T,_Index>& 
 }
 
 // ---------------------------------------------------------------------------
-// EIG-T1 T-2: the four Lanczos-type routes on the T-1 thick-restart kernel
-// (they replaced the plain-restart cores lanczos_eigs_standard /
-// lanczos_eigs_standard_si_ / b_inner_lanczos_eigs).
+// The four Lanczos-type routes on the thick-restart kernel
 //
-//   T-2a / T-2b  standard shift-invert (with or without a user
+//   t2_si_lanczos_core_: standard shift-invert (with or without a user
 //                preconditioner): the operator (A - sigma I)^{-1} goes to the
 //                kernel (largest |mu|), lambda = sigma + 1 / mu
-//   T-2c         standard, method = lanczos, no shift: the operator A
-//   T-2d         generalized, no shift: B = P^T L L^T P (sparse Cholesky),
+//   t2_lanczos_plain_: standard, method = lanczos, no shift: the operator A
+//   t2_generalized_chol_: generalized, no shift: B = P^T L L^T P (sparse Cholesky),
 //                the operator C = L^{-1} P A P^T L^{-T}, x = P^T L^{-T} y
 //
 // max_iter is the total number of operator applications.  The residual
 // fields are true residuals of the original problem, computed after the run
 // as diagnostics; they do not decide `converged`.
 // Tag: t2_supported_ (the real point scalars the kernel accepts,
-// trl_is_real_floating; since EIG-T2 the kernel also accepts their
+// trl_is_real_floating; the kernel also accepts their
 // std::complex, which has its own route hermitian_trl_route_ and does not
 // use these four); the false overloads are compile-time fences for the
 // other scalar types (interval), which are refused before they are reached
@@ -1392,7 +1381,7 @@ struct t2_supported_ {
         vcp::tsparse_experimental::trl_is_real_floating<_T>::value;
 };
 
-// EIG-T1 (G-1 ruling E): scalar types the kernel does not accept (interval
+// Scalar types the kernel does not accept (interval
 // scalars) have no Lanczos-type route.  lanczos / shift_invert_lanczos (with
 // or without preconditioner) and the generalized problem without shift are
 // refused with status "unsupported" (the shape of the thick_restart_lanczos
@@ -1440,7 +1429,8 @@ static void t2_finish_lanczos_type_(eig_result<_T>& result,
     set_result_counts_<_T,_Index>(result, k);
 }
 
-// --- T-2a / T-2b -----------------------------------------------------------
+// Internal use only; not meant to be called by users.
+// --- t2_si_lanczos_core_ -----------------------------------------------------------
 template <typename _T, typename _Index, class Apply>
 static eig_result<_T> t2_si_lanczos_core_(const spmats<_T,_Index>&,
                                           const std::size_t k,
@@ -1488,7 +1478,7 @@ static eig_result<_T> t2_si_lanczos_core_(const spmats<_T,_Index>& self,
     return result;
 }
 
-// --- T-2c --------------------------------------------------------------------
+// --- t2_lanczos_plain_ --------------------------------------------------------------------
 template <typename _T, typename _Index>
 static eig_result<_T> t2_lanczos_plain_(const spmats<_T,_Index>&,
                                         const std::size_t k,
@@ -1527,7 +1517,7 @@ static eig_result<_T> t2_lanczos_plain_(const spmats<_T,_Index>& self,
     return result;
 }
 
-// --- T-2d --------------------------------------------------------------------
+// --- t2_generalized_chol_ --------------------------------------------------------------------
 template <typename _T, typename _Index>
 static bool t2_generalized_chol_(const spmats<_T,_Index>&,
                                  const spmats<_T,_Index>&,
@@ -1539,7 +1529,7 @@ static bool t2_generalized_chol_(const spmats<_T,_Index>&,
     return false;   // fence: the caller refuses the scalar type
 }
 
-// Returns true when the route produced `result` (also for an honest
+// Returns true when the route produced `result` (also for a
 // factorization failure); false = not applicable.
 template <typename _T, typename _Index>
 static bool t2_generalized_chol_(const spmats<_T,_Index>& self,
@@ -1679,7 +1669,7 @@ static bool t2_generalized_chol_(const spmats<_T,_Index>& self,
 }
 
 // ---------------------------------------------------------------------------
-// EIG-T1 P5a: generalized shift-invert of a symmetric pair on the T-1 kernel
+// Generalized shift-invert of a symmetric pair on the thick-restart kernel
 //
 // A x = lambda B x with A, B symmetric and a Lanczos-type request
 // (shift_invert_lanczos, lanczos + use_shift, auto_select + use_shift; all
@@ -1687,14 +1677,15 @@ static bool t2_generalized_chol_(const spmats<_T,_Index>& self,
 // of ARPACK mode 3: OP = (A - sigma B)^{-1} B is symmetric in the B inner
 // product, the kernel runs on OP with that inner product (largest |mu|),
 // lambda = sigma + 1 / mu.  B is not factorized and may be semidefinite.
-// Convergence / kept pairs / termination are the kernel's (T-1, T-7, T-8,
-// T-9); no end-of-run residual test, no polish, no purification.
+// Convergence / kept pairs / termination are the kernel's;
+// no end-of-run residual test, no polish, no purification.
 // When a B inner product turns out negative or not finite the kernel stops
-// and the request is served by the Krylov-Schur route as before.
+// and the request is served by the Krylov-Schur route.
 // Requests outside the conditions (not symmetric, shift_invert_arnoldi named,
 // scalar types the kernel does not accept) keep the Krylov-Schur route.
 // used_method / status strings and the meaning of max_iter (total number of
 // applications of OP, the one for the start vector included) are unchanged.
+// The p5a_ names below: internal use only; not meant to be called by users.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 static bool p5a_symmetric_pair_(const spmats<_T,_Index>& A,
@@ -1976,7 +1967,7 @@ static bool p5a_gsi_lanczos_core_(const spmats<_T,_Index>& self,
     return true;
 }
 
-// method / used_method / status of a P5a result, as the Krylov-Schur route
+// method / used_method / status of a result of this route, as the Krylov-Schur route
 // writes them for the same request
 template <typename _T, typename _Index>
 static void p5a_finish_(eig_result<_T>& result,
@@ -2050,21 +2041,20 @@ static bool p5a_gsi_direct_(const spmats<_T,_Index>& self,
 }
 
 // ---------------------------------------------------------------------------
-// E-A1: shared shift-invert back halves and sparse_lu dispatch helpers.
+// Shared shift-invert back halves and sparse_lu dispatch helpers.
 //
-// The *_drive_ helpers are byte-preserving mechanical extractions of the
-// legacy back halves of shift_invert_lanczos_eigs_ / shift_invert_arnoldi_
+// The *_drive_ helpers are the
+// back halves of shift_invert_lanczos_eigs_ / shift_invert_arnoldi_
 // eigs_ / generalized_shift_invert_arnoldi_eigs_ (Krylov driver call ->
 // lambda = sigma + 1/mu inversion -> result assembly -> residuals).  Both
-// the legacy ILU(0)+GMRES branch and the E-A1 sparse_lu branch call them,
-// so the post-processing stays single-source (B-10: the extraction does not
-// change any of the inversion / residual / selection semantics).
+// the ILU(0)+GMRES branch and the sparse_lu branch call them,
+// so the post-processing stays single-source.
 //
-// The *_sparse_lu_ helpers implement the E-A1 default path: build a
+// The *_sparse_lu_ helpers implement the default path: build a
 // vcp::tsparse::lu_shift_invert_operator (factorize (A - sigma*B) once,
 // direct-solve per apply), check factorization_ok() immediately, and on
 // failure return status="factorization_failed" with the sparse_lu
-// diagnostics (D-4 / B-9: no silent fallback to ILU+GMRES).  They are
+// diagnostics (no silent fallback to ILU+GMRES).  They are
 // SFINAE-split on the signedness of _Index because sparse LU requires a
 // signed Index (same precedent as dispatch_sparse_lu_ in spmats_lss.hpp);
 // for unsigned _Index a controlled factorization_failed result directs the
@@ -2072,8 +2062,8 @@ static bool p5a_gsi_direct_(const spmats<_T,_Index>& self,
 // ---------------------------------------------------------------------------
 
 // --- back half #1: standard shift-invert Lanczos --------------------------
-// EIG-T1 T-2a: the T-1 kernel on (A - sigma I)^{-1}; no lambda-space gate,
-// no end-of-run demotion, no polish, no Krylov-Schur delegation (T-9b).
+// The thick-restart kernel on (A - sigma I)^{-1}; no lambda-space gate,
+// no end-of-run demotion, no polish, no Krylov-Schur delegation.
 template <typename _T, typename _Index, class Apply>
 static eig_result<_T> shift_invert_lanczos_drive_(const spmats<_T,_Index>& self,
                                                     const std::size_t k,
@@ -2097,11 +2087,11 @@ static eig_result<_T> shift_invert_arnoldi_drive_(const spmats<_T,_Index>& self,
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
     spmats<_T,_Index> A = self.as_csr();
     const std::size_t n = static_cast<std::size_t>(self.rowsize());
-    // EIG-8 T-1 (e): μ 面 opt-in の λ 形式 lock ゲート(標準問題)。
-    // 契約 C-1 の改訂 scale 受理式そのもの(共有ヘルパ
-    // eigenpair_residual_norm_value_ / c1_revised_scale_ — e-1)。
-    // A·x は mv に 1:1 計上 + lambda_gate_products 別建て(e-2)。
-    // certified-≤(interval は不確定を失敗側へ)。
+    // Opt-in lambda-form lock gate of the mu side (standard problem).
+    // The acceptance criterion uses the shared helpers
+    // eigenpair_residual_norm_value_ / c1_revised_scale_.
+    // A*x is counted 1:1 in mv + counted separately in lambda_gate_products.
+    // certified-<= (for interval, an undecided case goes to the failure side).
     const scalar_real_type anorm_gate_ks = matrix_inf_norm_value_<_T,_Index>(A);
     struct KsLambdaGate {
         const spmats<_T,_Index>* A;
@@ -2114,15 +2104,14 @@ static eig_result<_T> shift_invert_arnoldi_drive_(const spmats<_T,_Index>& self,
             const scalar_real_type lam = scalar_real_type(1) / mu_re + sigma;
             const scalar_real_type r_abs =
                 eigenpair_residual_norm_value_<_T,_Index>(*A, _T(lam), x);
-            mv += 1;   // λ 判定の A·x 積(B-24: 1:1 計上)
+            mv += 1;   // A*x product of the lambda test (counted 1:1)
             const scalar_real_type scale = vcp::tsparse::c1_revised_scale_(
                 vcp::tsparse_scalar::abs_value(lam), anorm);
             return r_abs <= tol * scale;
         }
     } ks_lambda_gate = { &A, anorm_gate_ks, options.tol, sigma };
     std::size_t ks_lambda_gate_count = 0;
-    // EIG-3 T-3: KS core in mu space (old arnoldi core + max_iter*(k+1)
-    // expansion deleted; options.max_iter = total inner-apply budget)
+    // KS core in mu space (options.max_iter = total inner-apply budget)
     const ks_mu_pkg_<_T> pkg =
         ks_mu_core_drive_<_T>(n, k, options, sigma, apply_si,
                               ks_lambda_gate, true, &ks_lambda_gate_count);
@@ -2130,7 +2119,7 @@ static eig_result<_T> shift_invert_arnoldi_drive_(const spmats<_T,_Index>& self,
     eig_result<_T> result;
     result.requested_count = k;
     result.method = eig_solver_method::shift_invert_arnoldi;
-    result.lambda_gate_products = ks_lambda_gate_count;   // (e-2) 別建て計上
+    result.lambda_gate_products = ks_lambda_gate_count;   // counted separately
     result.used_method = eig_method_to_string_<_T,_Index>(eig_solver_method::shift_invert_arnoldi);
     result.used_orthogonalization = orthogonalization_to_string_<_T,_Index>(options.orthogonalization);
     result.iterations = pkg.iterations;
@@ -2160,14 +2149,15 @@ static eig_result<_T> shift_invert_arnoldi_drive_(const spmats<_T,_Index>& self,
         result.residuals_absolute = eigenpair_residuals_<_T,_Index>(A, result.eigenvalues, result.eigenvectors);
         result.residuals_relative = eigenpair_relative_residuals_<_T,_Index>(A, result.eigenvalues, result.eigenvectors);
     }
-    // EIG-8 R4(裁定 s-2・必須併設): 返却対の複製方向監査(demote-only)。
-    // λ ゲート発火ラン限定(tol regime は無評価 = 挙動不変)。検出時は正直
-    // not_converged へ降格するのみ(間引き・自動修復は C-3 抵触で禁止)。
+    // Duplicate-direction audit of the returned pairs (demote-only).
+    // Only for runs in which the lambda gate fired (not evaluated in the tol
+    // regime). On detection it only demotes to not_converged (no thinning,
+    // no automatic repair).
     if (pkg.converged && ks_lambda_gate_count > 0 &&
         vcp::tsparse::returned_pair_duplicate_direction_found_<_T>(result.eigenvectors)) {
         if (result.failure_reason.empty())
-            result.failure_reason = "duplicate direction among returned pairs "
-                "(ghost-copy audit, EIG-8 R4): honest not_converged";
+            result.failure_reason = "duplicate direction among returned pairs"
+                ": reported as not converged";
         pkg_converged = false;
     } else {
         pkg_converged = pkg.converged;
@@ -2198,10 +2188,10 @@ static eig_result<_T> generalized_shift_invert_drive_(const spmats<_T,_Index>& s
         void operator()(const std::vector<_T>& x, std::vector<_T>& y) const { op->apply(x, y); }
     } apply_fn = { &op };
 
-    // EIG-8 T-1 (e): μ 面 opt-in の λ 形式 lock ゲート(一般化 A x = λ B x)。
-    // 受理は D8-2 の共有ヘルパ(c1_generalized_scale_ — B-48)による
-    // r = ‖Ax − λBx‖ ≤ tol·max(1+|λ|, ‖A‖∞ + |λ|·‖B‖∞)。
-    // A·x と B·x はゲート内で mv に 1:1 計上(B-24)+ 別建て(e-2)。
+    // Opt-in lambda-form lock gate of the mu side (generalized A x = lambda B x).
+    // Acceptance is, by the shared helper c1_generalized_scale_,
+    // r = ||Ax - lambda*B*x|| <= tol*max(1+|lambda|, ||A||_inf + |lambda|*||B||_inf).
+    // A*x and B*x are counted 1:1 in mv inside the gate + counted separately.
     const scalar_real_type anorm_gate_ks = matrix_inf_norm_value_<_T,_Index>(self);
     const scalar_real_type bnorm_gate_ks = matrix_inf_norm_value_<_T,_Index>(B);
     struct KsGenLambdaGate {
@@ -2217,15 +2207,14 @@ static eig_result<_T> generalized_shift_invert_drive_(const spmats<_T,_Index>& s
             const scalar_real_type lam = scalar_real_type(1) / mu_re + sigma;
             const scalar_real_type r_abs =
                 generalized_eigenpair_residual_norm_value_<_T,_Index>(*A, *Bm, _T(lam), x);
-            mv += 2;   // λ 判定の A·x と B·x(B-24: 1:1 計上)
+            mv += 2;   // A*x and B*x of the lambda test (counted 1:1)
             const scalar_real_type scale = vcp::tsparse::c1_generalized_scale_(
                 vcp::tsparse_scalar::abs_value(lam), anorm, bnorm);
-            return r_abs <= tol * scale;   // certified-≤(interval は失敗側へ)
+            return r_abs <= tol * scale;   // certified-<= (interval goes to the failure side)
         }
     } ks_lambda_gate = { &self, &B, anorm_gate_ks, bnorm_gate_ks, options.tol, sigma };
     std::size_t ks_lambda_gate_count = 0;
-    // EIG-3 T-3: KS core in mu space (old arnoldi core + max_iter*(k+1)
-    // expansion deleted; options.max_iter = total inner-apply budget)
+    // KS core in mu space (options.max_iter = total inner-apply budget)
     const ks_mu_pkg_<_T> pkg =
         ks_mu_core_drive_<_T>(n, k, options, sigma, apply_fn,
                               ks_lambda_gate, true, &ks_lambda_gate_count);
@@ -2248,7 +2237,7 @@ static eig_result<_T> generalized_shift_invert_drive_(const spmats<_T,_Index>& s
     result.used_orthogonalization = orthogonalization_to_string_<_T,_Index>(options.orthogonalization);
     result.iterations = pkg.iterations;
     result.matrix_vector_products = pkg.mv_count;
-    result.lambda_gate_products = ks_lambda_gate_count;   // (e-2) 別建て計上
+    result.lambda_gate_products = ks_lambda_gate_count;   // counted separately
     result.linear_solves = op.linear_solves();
     result.inner_iterations = op.inner_iterations();
     result.inner_failure_count = op.inner_failure_count();
@@ -2281,13 +2270,13 @@ static eig_result<_T> generalized_shift_invert_drive_(const spmats<_T,_Index>& s
                 pkg.complex_eigenvalues[i].second));
     }
 
-    // EIG-8 R4(裁定 s-2・必須併設): 返却対の複製方向監査(demote-only、
-    // λ ゲート発火ラン限定 — 標準面 back half #2 と同一規約)。
+    // Duplicate-direction audit of the returned pairs (demote-only, only for
+    // runs in which the lambda gate fired -- the same convention as back half #2 of the standard side).
     if (pkg.converged && ks_lambda_gate_count > 0 &&
         vcp::tsparse::returned_pair_duplicate_direction_found_<_T>(result.eigenvectors)) {
         if (result.failure_reason.empty())
-            result.failure_reason = "duplicate direction among returned pairs "
-                "(ghost-copy audit, EIG-8 R4): honest not_converged";
+            result.failure_reason = "duplicate direction among returned pairs"
+                ": reported as not converged";
         pkg_converged = false;
     } else {
         pkg_converged = pkg.converged;
@@ -2296,7 +2285,7 @@ static eig_result<_T> generalized_shift_invert_drive_(const spmats<_T,_Index>& s
     return result;
 }
 
-// --- E-A1 sparse_lu path: standard shift-invert Lanczos --------------------
+// --- sparse_lu path: standard shift-invert Lanczos --------------------
 template <typename _T, typename _Index>
 static eig_result<_T>
 shift_invert_lanczos_sparse_lu_(const spmats<_T,_Index>& self,
@@ -2327,7 +2316,7 @@ shift_invert_lanczos_sparse_lu_(const spmats<_T,_Index>& self,
         void operator()(const std::vector<_T>& x, std::vector<_T>& y) const { op->apply(x, y); }
     } apply_lu = { &op };
     eig_result<_T> result = shift_invert_lanczos_drive_<_T,_Index>(self, k, options, sigma, apply_lu);
-    // E-A1 E4 diagnostics: IR totals; IR non-convergence is a diagnostic
+    // Diagnostics: IR totals; IR non-convergence is a diagnostic
     // count only (no "inner_solve_failed" status on the sparse_lu path).
     result.linear_solves = op.linear_solves();
     result.inner_iterations = op.inner_iterations();
@@ -2339,7 +2328,7 @@ shift_invert_lanczos_sparse_lu_(const spmats<_T,_Index>& self,
     return result;
 }
 
-// --- E-A1 sparse_lu path: standard shift-invert Arnoldi --------------------
+// --- sparse_lu path: standard shift-invert Arnoldi --------------------
 template <typename _T, typename _Index>
 static eig_result<_T>
 shift_invert_arnoldi_sparse_lu_(const spmats<_T,_Index>& self,
@@ -2378,17 +2367,17 @@ shift_invert_arnoldi_sparse_lu_(const spmats<_T,_Index>& self,
     result.inner_residual_norm = op.inner_residual_norm();
     result.factorization_diagnostics = op.factorization_diagnostics();
     result.factorization_zero_pivots = op.factorization_zero_pivots();
-    // E-A1 E4: direct solve; IR non-convergence does not gate convergence.
+    // Direct solve; IR non-convergence does not gate convergence.
     result.converged = pkg_converged && result.eigenvalues.size() >= k;
     set_eig_diagnostics_<_T,_Index>(result, eig_solver_method::shift_invert_arnoldi, result.used_subspace_dim,
         result.matrix_vector_products, result.breakdown_reason, result.failure_reason);
-    // EIG-T1 P5b: no end-of-run residual gate and no polish (T-9, every scalar type)
+    // No end-of-run residual gate and no polish (every scalar type)
     result.linear_solves = op.linear_solves();
     set_result_counts_<_T,_Index>(result, k);
     return result;
 }
 
-// --- E-A1 sparse_lu path: generalized shift-invert -------------------------
+// --- sparse_lu path: generalized shift-invert -------------------------
 template <typename _T, typename _Index>
 static eig_result<_T>
 generalized_shift_invert_sparse_lu_(const spmats<_T,_Index>& self,
@@ -2399,7 +2388,7 @@ generalized_shift_invert_sparse_lu_(const spmats<_T,_Index>& self,
                                       const eig_solver_method actual_method,
                                       const bool promoted_from_lanczos)
 {
-    // EIG-T1 P5a: symmetric pair + Lanczos-type request -> the T-1 kernel in
+    // Symmetric pair + Lanczos-type request -> the thick-restart kernel in
     // the B inner product on Cholesky / LDL^T / sparse LU (in this order)
     if (p5a_route_<_T,_Index>(self, B, options, promoted_from_lanczos)) {
         eig_result<_T> r5;
@@ -2434,7 +2423,7 @@ generalized_shift_invert_sparse_lu_(const spmats<_T,_Index>& self,
     eig_result<_T> result = generalized_shift_invert_drive_<_T,_Index>(
         self, B, k, options, sigma, actual_method, promoted_from_lanczos,
         op, pkg_converged, has_complex);
-    // E-A1 E4: direct solve; IR non-convergence does not gate convergence.
+    // Direct solve; IR non-convergence does not gate convergence.
     result.converged = pkg_converged && !has_complex && (result.eigenvalues.size() >= k);
     if (has_complex) {
         result.status = "complex_ritz_values";
@@ -2447,7 +2436,7 @@ generalized_shift_invert_sparse_lu_(const spmats<_T,_Index>& self,
         if (promoted_from_lanczos)
             result.used_method = "shift_invert_arnoldi(promoted_from_lanczos)";
     }
-    // EIG-T1 P5b: no end-of-run residual gate and no polish (T-9, every scalar type)
+    // No end-of-run residual gate and no polish (every scalar type)
     result.linear_solves = op.linear_solves();
     set_result_counts_<_T,_Index>(result, k);
     return result;
@@ -2463,9 +2452,9 @@ static eig_result<_T> shift_invert_lanczos_eigs_(const spmats<_T,_Index>& self,
                                                    const typename vcp::tsparse_scalar::real_type<_T>::type& sigma)
 {
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
-    // E-A1 D-1: solver dispatch.  Default = sparse_lu direct solve; the
-    // legacy ILU(0)+GMRES implementation below is the ilu0_gmres opt-in
-    // compatibility path and is unchanged (B-8).
+    // Solver dispatch.  Default = sparse_lu direct solve; the
+    // ILU(0)+GMRES implementation below is the ilu0_gmres opt-in
+    // compatibility path.
     if (options.shift_invert_solver == eig_shift_invert_solver::sparse_lu) {
         return shift_invert_lanczos_sparse_lu_<_T,_Index>(self, k, options, sigma);
     }
@@ -2544,9 +2533,8 @@ static eig_result<_T> shift_invert_lanczos_eigs_(const spmats<_T,_Index>& self,
     } apply_si = { &A, &ilu, inner_max, inner_tol, sigma, &linear_solve_count,
         &inner_failure_count, &inner_iteration_count, &inner_residual_norm };
 
-    // E-A1: back half (driver -> lambda inversion -> result assembly)
-    // mechanically extracted to shift_invert_lanczos_drive_; the legacy-path
-    // computation and results are unchanged (shared with the sparse_lu path).
+    // Back half (driver -> lambda inversion -> result assembly):
+    // shift_invert_lanczos_drive_ (shared with the sparse_lu path).
     eig_result<_T> result = shift_invert_lanczos_drive_<_T,_Index>(self, k, options, sigma, apply_si);
     result.linear_solves = linear_solve_count;
     result.inner_iterations = inner_iteration_count;
@@ -2569,6 +2557,7 @@ static eig_result<_T> shift_invert_lanczos_eigs_(const spmats<_T,_Index>& self,
 // ---------------------------------------------------------------------------
 // lanczos_eigs_new_
 // ---------------------------------------------------------------------------
+// Internal use only; not meant to be called by users.
 template <typename _T, typename _Index>
 static eig_result<_T> lanczos_eigs_new_(const spmats<_T,_Index>& self,
                                           const std::size_t k,
@@ -2577,7 +2566,7 @@ static eig_result<_T> lanczos_eigs_new_(const spmats<_T,_Index>& self,
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
     const scalar_real_type shift_val = options.shift;
 
-    // EIG-T1 (G-1 ruling E): no Lanczos-type route for interval scalars
+    // No Lanczos-type route for interval scalars
     if (!t2_supported_<_T>::value) {
         const eig_solver_method m_e =
             (options.method == eig_solver_method::shift_invert_lanczos)
@@ -2590,7 +2579,7 @@ static eig_result<_T> lanczos_eigs_new_(const spmats<_T,_Index>& self,
     if (options.method == eig_solver_method::shift_invert_lanczos) {
         return shift_invert_lanczos_eigs_<_T,_Index>(self, k, options, shift_val);
     }
-    // EIG-T1 T-2c: the T-1 kernel on A (method / used_method stay "lanczos")
+    // The thick-restart kernel on A (method / used_method stay "lanczos")
     return t2_lanczos_plain_<_T,_Index>(self, k, options,
         typename std::integral_constant<bool, t2_supported_<_T>::value>::type());
 }
@@ -2605,9 +2594,9 @@ static eig_result<_T> shift_invert_arnoldi_eigs_(const spmats<_T,_Index>& self,
                                                    const typename vcp::tsparse_scalar::real_type<_T>::type& sigma)
 {
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
-    // E-A1 D-1: solver dispatch.  Default = sparse_lu direct solve; the
-    // legacy ILU(0)+GMRES implementation below is the ilu0_gmres opt-in
-    // compatibility path and is unchanged (B-8).
+    // Solver dispatch.  Default = sparse_lu direct solve; the
+    // ILU(0)+GMRES implementation below is the ilu0_gmres opt-in
+    // compatibility path.
     if (options.shift_invert_solver == eig_shift_invert_solver::sparse_lu) {
         return shift_invert_arnoldi_sparse_lu_<_T,_Index>(self, k, options, sigma);
     }
@@ -2682,9 +2671,8 @@ static eig_result<_T> shift_invert_arnoldi_eigs_(const spmats<_T,_Index>& self,
         }
     } apply_si = { &A, &ilu, inner_max, inner_tol, sigma, &linear_solve_count,
         &inner_failure_count, &inner_iteration_count, &inner_residual_norm };
-    // E-A1: back half (driver -> lambda inversion -> result assembly ->
-    // residuals) mechanically extracted to shift_invert_arnoldi_drive_; the
-    // legacy-path computation and results are unchanged (shared with the
+    // Back half (driver -> lambda inversion -> result assembly ->
+    // residuals): shift_invert_arnoldi_drive_ (shared with the
     // sparse_lu path).  sdim is available as result.used_subspace_dim.
     bool pkg_converged = false;
     eig_result<_T> result = shift_invert_arnoldi_drive_<_T,_Index>(self, k, options, sigma, apply_si, pkg_converged);
@@ -2704,7 +2692,7 @@ static eig_result<_T> shift_invert_arnoldi_eigs_(const spmats<_T,_Index>& self,
         set_eig_diagnostics_<_T,_Index>(result, eig_solver_method::shift_invert_arnoldi, result.used_subspace_dim,
             result.matrix_vector_products, result.breakdown_reason, result.failure_reason);
     }
-    // EIG-T1 P5b: no end-of-run residual gate and no polish (T-9, every scalar type)
+    // No end-of-run residual gate and no polish (every scalar type)
     result.linear_solves = linear_solve_count;
     set_result_counts_<_T,_Index>(result, k);
     return result;
@@ -2713,14 +2701,10 @@ static eig_result<_T> shift_invert_arnoldi_eigs_(const spmats<_T,_Index>& self,
 // ---------------------------------------------------------------------------
 // arnoldi_eigs_new_
 //
-// EIG-3 T-2 (D3-1): the public `arnoldi` enum now dispatches to the rebuilt
-// Krylov-Schur driver (tsparse_krylov_schur.hpp, EIG-2 real Schur core).
-// The old Ritz-restart arnoldi implementation (zero convergence record,
-// D-3 value dedup, D-5 unbudgeted restarts) is replaced, not preserved.
+// The public `arnoldi` enum dispatches to the
+// Krylov-Schur driver (tsparse_krylov_schur.hpp, real Schur core).
 // Budget: options.max_iter is passed through as the TOTAL matrix-vector
-// product budget (D-6 unification; the old max_iter*(k+1) restart expansion
-// is deleted).  Declared behavior change: timeouts/lies -> OK or honest
-// not_converged.
+// product budget.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 static eig_result<_T> arnoldi_ks_drive_(const spmats<_T,_Index>& /*self*/,
@@ -2760,6 +2744,7 @@ static eig_result<_T> arnoldi_ks_drive_(const spmats<_T,_Index>& self,
     return result;
 }
 
+// Internal use only; not meant to be called by users.
 template <typename _T, typename _Index>
 static eig_result<_T> arnoldi_eigs_new_(const spmats<_T,_Index>& self,
                                           const std::size_t k,
@@ -2773,12 +2758,12 @@ static eig_result<_T> arnoldi_eigs_new_(const spmats<_T,_Index>& self,
 }
 
 // ---------------------------------------------------------------------------
-// EIG-4 T-1: explicit thick_restart_lanczos / krylov_schur wrappers.
+// Explicit thick_restart_lanczos / krylov_schur wrappers.
 //
-// Low-level explicit selection (D4-1): the TRL wrapper does NOT reject
-// nonsymmetric input up front (same convention as the v1 `trl` cases) --
-// misuse is demoted to an honest failure by the TRL end-of-run exact C-1
-// check (D-12 line).  The driver-internal used_method strings
+// Low-level explicit selection: the TRL wrapper does NOT reject
+// nonsymmetric input up front --
+// misuse is demoted to a failure by the TRL end-of-run exact
+// check.  The driver-internal used_method strings
 // ("thick_restart_lanczos_experimental" / "krylov_schur") are left unchanged
 // for direct-driver callers; only the dispatch-level result is renamed.
 // ---------------------------------------------------------------------------
@@ -2790,14 +2775,14 @@ static eig_result<_T> trl_drive_(const spmats<_T,_Index>& /*self*/,
 {
     // Fence for the scalar types outside trl_is_real_floating, the trait this
     // real route is selected by (trl_eigs_new_).  The kernel's own
-    // static_assert is trl_is_supported_scalar_ (EIG-T2: real point scalars
+    // static_assert is trl_is_supported_scalar_ (real point scalars
     // with a numeric_limits specialization and their std::complex).
     // What actually arrives here: scalars without a numeric_limits
     // specialization (kv::interval).  float / double / long double / kv::dd /
-    // kv::mpfr take the true overload (EIG-T1 T-1f).  Complex scalars never
+    // kv::mpfr take the true overload.  Complex scalars never
     // arrive: policy_eigs_with_info sends them to
     // complex_standard_eigs_with_info_ first, which refuses an explicit
-    // method=thick_restart_lanczos itself.  Honest explicit refusal (C-5);
+    // method=thick_restart_lanczos itself.  Explicit refusal;
     // the auto_select routing never reaches this (it sends such scalars to
     // the KS side), only explicit method=thick_restart_lanczos.
     eig_result<_T> result;
@@ -2835,6 +2820,7 @@ static eig_result<_T> trl_drive_(const spmats<_T,_Index>& self,
     return result;
 }
 
+// Internal use only; not meant to be called by users.
 template <typename _T, typename _Index>
 static eig_result<_T> trl_eigs_new_(const spmats<_T,_Index>& self,
                                     const std::size_t k,
@@ -2858,10 +2844,10 @@ static eig_result<_T> ks_explicit_eigs_(const spmats<_T,_Index>& self,
 }
 
 // ---------------------------------------------------------------------------
-// EIG-4 T-3: dense return path with complex-pair opt-in (real scalars only;
-// reached only when options.allow_complex_pairs == true -- B-27).
+// Dense return path with complex-pair opt-in (real scalars only;
+// reached only when options.allow_complex_pairs == true).
 // Selection is pair-aware slot filling (keep-together: a straddled pair
-// returns k+1 values -- R-6).  converged carries the full-spectrum verdict of
+// returns k+1 values).  converged carries the full-spectrum verdict of
 // real_schur_eig_dense_pairs (legacy dense acceptance scale).
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
@@ -2974,16 +2960,16 @@ static eig_result<_T> dense_pairs_eig_(const std::vector<std::vector<_T> >& dens
 }
 
 // ---------------------------------------------------------------------------
-// EIG-4 T-2: auto_select dense branch.
+// auto_select dense branch.
 //
 // The jacobi / real-Schur split uses the SAME certainly check as the auto
-// symmetric routing (B-28; approved R-5) -- NOT the tol-fuzzy
-// is_dense_symmetric of the explicit dense_fallback_explicit path (which is
-// untouched, B-26).  The symmetric branch applies the jacobi rotation-budget
-// floor max(max_iter, eig_auto_jacobi_budget_factor*n^2) (G-1.1 c-1): the
-// dense route is mv-free (outside B-1), and the floor realizes the D4-2
-// intent that the dense region answers deterministically; adversarial
-// spectra beyond the floor end in an HONEST not_converged.
+// symmetric routing -- NOT the tol-fuzzy
+// is_dense_symmetric of the explicit dense_fallback_explicit path.
+// The symmetric branch applies the jacobi rotation-budget
+// floor max(max_iter, eig_auto_jacobi_budget_factor*n^2): the
+// dense route is mv-free, and the floor lets
+// the dense region answer deterministically; adversarial
+// spectra beyond the floor are reported as not converged.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 static eig_result<_T> auto_dense_eigs_(const spmats<_T,_Index>& A,
@@ -3003,7 +2989,7 @@ static eig_result<_T> auto_dense_eigs_(const spmats<_T,_Index>& A,
             vcp::tsparse_dense_linalg::jacobi_eig_dense(dense, budget, options.tol),
             eig_solver_method::dense_fallback_explicit);
     } else {
-        // EIG-4 T-3 (additive, B-27): opt-in complex pairs (real scalars)
+        // Opt-in complex pairs (real scalars)
         if (options.allow_complex_pairs && !spmatrix_is_complex<_T>::value) {
             return dense_pairs_eig_<_T,_Index>(dense, k, options);
         }
@@ -3013,12 +2999,11 @@ static eig_result<_T> auto_dense_eigs_(const spmats<_T,_Index>& A,
     result.method = eig_solver_method::dense_fallback_explicit;
     result.used_method = eig_method_to_string_<_T,_Index>(eig_solver_method::dense_fallback_explicit);
     result.used_dense_fallback = true;
-    // aligned selection (9b): the auto default must return value/vector pairs
-    // that actually correspond (the legacy helper's guard skips the vector
-    // trim -- kept byte-identical on explicit paths per B-26, issue filed)
+    // aligned selection: the auto default must return value/vector pairs
+    // that actually correspond
     select_eigenpairs_aligned_<_T,_Index>(result, k, options.target, options.shift);
-    // EIG-4: exact end-of-run residuals of the RETURNED pairs against the
-    // sparse A (diagnostics; EIG-T1 P5b: they do not demote the verdict of
+    // Exact end-of-run residuals of the RETURNED pairs against the
+    // sparse A (diagnostics; they do not demote the verdict of
     // the dense solver, for any scalar type)
     if (!result.eigenvectors.empty()
         && result.eigenvectors.size() == result.eigenvalues.size()) {
@@ -3030,19 +3015,17 @@ static eig_result<_T> auto_dense_eigs_(const spmats<_T,_Index>& A,
 }
 
 // ---------------------------------------------------------------------------
-// EIG-4 T-2 (D4-2): auto_select routing.  ADDITIVE dispatch only (B-26):
-// every branch re-enters an existing path or a new wrapper; no pre-existing
-// branch is rewritten.  used_method wraps the routed diagnostic as
-// "auto_select(<routed>)" for mechanical routing verification (v2 suite).
+// auto_select routing.  Every branch re-enters another path of this file;
+// used_method wraps the routed diagnostic as
+// "auto_select(<routed>)".
 //
-//   1. use_shift == true                  -> legacy default shift path
-//      (method := shift_invert_lanczos, E-A1 LU; identical to the old
-//      lanczos-default + use_shift behavior)
+//   1. use_shift == true                  -> default shift path
+//      (method := shift_invert_lanczos, sparse LU)
 //   2. n <= eig_auto_dense_threshold and dense conversion permitted
 //                                          -> dense (jacobi / real Schur by
-//                                             the B-28 certainly check)
+//                                             the certainly check)
 //   3. certainly symmetric (hint or check) -> thick_restart_lanczos
-//   4. otherwise (incl. uncertifiable)     -> krylov_schur (B-28: KS is
+//   4. otherwise (incl. uncertifiable)     -> krylov_schur (KS is
 //                                             correct for symmetric input too)
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
@@ -3055,12 +3038,12 @@ static eig_result<_T> auto_select_eigs_(const spmats<_T,_Index>& A,
     if (options.use_shift) {
         eig_options<_T> active = options;
         active.method = eig_solver_method::shift_invert_lanczos;
-        // EIG-T1 T-9b: without the end-of-run residual check and the
-        // Krylov-Schur delegation behind it, the symmetric driver must only
+        // There is no end-of-run residual check and no
+        // Krylov-Schur delegation behind it, so the symmetric driver must only
         // receive symmetric input (as dsaupd / dnaupd are chosen in ARPACK).
         // The same symmetry decision as the no-shift routing below; a matrix
         // that is not certainly symmetric goes to shift_invert_arnoldi.
-        // (G-1 ruling E) scalars without a Lanczos-type route also go to the
+        // Scalars without a Lanczos-type route also go to the
         // Krylov-Schur side: auto never routes to a refusal because of the type.
         {
             bool sym_si;
@@ -3099,12 +3082,13 @@ static eig_result<_T> auto_select_eigs_(const spmats<_T,_Index>& A,
     else if (options.structure == matrix_structure_hint::general)  sym = false;
     else sym = is_certainly_symmetric_<_T,_Index>(A);
 
-    // B-28 と同方向の保守則: TRL の実の経路が対応しないスカラー型
-    // (trl_is_real_floating が false = numeric_limits の特殊化が無い型、
-    // kv::interval)は対称でも KS 側に倒す(KS は対称入力でも正しく、
-    // 汎用スカラーで動く。auto が型を理由に拒否結果へルートすることは
-    // ない)。float / double / long double / kv::dd / kv::mpfr は
-    // trl_is_real_floating が true で、対称なら核(TRL)に行く(EIG-T1 T-1f)。
+    // Conservative rule: a scalar type that the real path of TRL does not
+    // support (trl_is_real_floating is false = a type with no specialization
+    // of numeric_limits, kv::interval) falls to the KS side even when
+    // symmetric (KS is correct for symmetric input too and works with
+    // generic scalars; auto never routes to a rejection result because of
+    // the type). float / double / long double / kv::dd / kv::mpfr have
+    // trl_is_real_floating true and go to the kernel (TRL) when symmetric.
     const bool trl_ok =
         vcp::tsparse_experimental::trl_is_real_floating<_T>::value;
 
@@ -3141,12 +3125,12 @@ static eig_result<_T> generalized_shift_invert_arnoldi_eigs_(const spmats<_T,_In
         actual_method = eig_solver_method::shift_invert_arnoldi;
     }
 
-    // E-A1 D-1: solver dispatch.  Default = sparse_lu direct solve; the
-    // legacy ILU(0)+GMRES implementation below is the ilu0_gmres opt-in
-    // compatibility path and is unchanged (B-8; the inner_max_iter /
-    // inner_tol / inner_restart computations moved INTO the legacy branch
-    // with values and expressions unchanged, because the sparse_lu path
-    // does not read them -- D-2).
+    // Solver dispatch.  Default = sparse_lu direct solve; the
+    // ILU(0)+GMRES implementation below is the ilu0_gmres opt-in
+    // compatibility path (the inner_max_iter /
+    // inner_tol / inner_restart computations are inside that branch
+    // because the sparse_lu path
+    // does not read them).
     if (options.shift_invert_solver == eig_shift_invert_solver::sparse_lu) {
         return generalized_shift_invert_sparse_lu_<_T,_Index>(
             self, B, k, options, sigma, actual_method, promoted_from_lanczos);
@@ -3178,9 +3162,10 @@ static eig_result<_T> generalized_shift_invert_arnoldi_eigs_(const spmats<_T,_In
         return result;
     }
 
-    // EIG-T1 P5a: symmetric pair + Lanczos-type request -> the T-1 kernel in
-    // the B inner product; the inner solver (ILU(0) + GMRES) is unchanged
+    // Symmetric pair + Lanczos-type request -> the thick-restart kernel in
+    // the B inner product; the inner solver is ILU(0) + GMRES
     if (p5a_route_<_T,_Index>(self, B, options, promoted_from_lanczos)) {
+        // apply_p5: internal use only; not meant to be called by users.
         struct ApplyP5 {
             GSIOperator* op;
             void operator()(const std::vector<_T>& x, std::vector<_T>& y) const { op->apply(x, y); }
@@ -3211,10 +3196,9 @@ static eig_result<_T> generalized_shift_invert_arnoldi_eigs_(const spmats<_T,_In
         }
     }
 
-    // E-A1: back half (apply wrapper -> driver -> lambda inversion -> result
-    // assembly -> residuals) mechanically extracted to
-    // generalized_shift_invert_drive_; the legacy-path computation and
-    // results are unchanged (shared with the sparse_lu path).
+    // Back half (apply wrapper -> driver -> lambda inversion -> result
+    // assembly -> residuals):
+    // generalized_shift_invert_drive_ (shared with the sparse_lu path).
     bool pkg_converged = false;
     bool has_complex = false;
     eig_result<_T> result = generalized_shift_invert_drive_<_T,_Index>(
@@ -3240,7 +3224,7 @@ static eig_result<_T> generalized_shift_invert_arnoldi_eigs_(const spmats<_T,_In
         if (promoted_from_lanczos)
             result.used_method = "shift_invert_arnoldi(promoted_from_lanczos)";
     }
-    // EIG-T1 P5b: no end-of-run residual gate and no polish (T-9, every scalar type)
+    // No end-of-run residual gate and no polish (every scalar type)
     result.linear_solves = gsi_op.linear_solves();
     set_result_counts_<_T,_Index>(result, k);
     return result;
@@ -3286,13 +3270,13 @@ static eig_result<_T> b_inner_lanczos_generalized_eigs_impl_(const spmats<_T,_In
         return result;
     }
 
-    // EIG-T1 T-2d: sparse Cholesky of B and the T-1 kernel on
+    // Sparse Cholesky of B and the thick-restart kernel on
     // L^{-1} P A P^T L^{-T} (used_method stays "b_inner_lanczos").
     if (t2_generalized_chol_<_T,_Index>(self, B, k, options, result,
             typename std::integral_constant<bool, t2_supported_<_T>::value>::type())) {
         return result;
     }
-    // EIG-T1 (G-1 ruling E): no generalized no-shift route for interval scalars
+    // No generalized no-shift route for interval scalars
     eig_result<_T> r_e = t2_unsupported_scalar_<_T,_Index>(k, eig_solver_method::lanczos, "b_inner_lanczos");
     r_e.used_generalized_operator = true;
     return r_e;
@@ -3323,7 +3307,7 @@ static eig_result<_T> shift_invert_lanczos_eigs_with_prec_(
     const Preconditioner& M)
 {
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
-    // EIG-T1 (G-1 ruling E): no Lanczos-type route for interval scalars
+    // No Lanczos-type route for interval scalars
     if (!t2_supported_<_T>::value) {
         eig_result<_T> r_e = t2_unsupported_scalar_<_T,_Index>(k,
             eig_solver_method::shift_invert_lanczos, "shift_invert_lanczos+user_preconditioner");
@@ -3362,7 +3346,7 @@ static eig_result<_T> shift_invert_lanczos_eigs_with_prec_(
 
     const std::size_t inner_max = std::min(n, std::size_t(100));
     const scalar_real_type inner_tol = options.tol / scalar_real_type(10);
-    // 相対(初回前処理後残差 β₀ 基準)。係数 1/10 の根拠は SPU-M1 設計書の実測。
+    // Relative (with respect to the first preconditioned residual beta_0).
     std::size_t linear_solve_count = 0;
     std::size_t inner_failure_count = 0;
     std::size_t inner_iteration_count = 0;
@@ -3416,8 +3400,8 @@ static eig_result<_T> shift_invert_lanczos_eigs_with_prec_(
                    &inner_iteration_count, &inner_residual_norm,
                    &prec_failure_reason };
 
-    // EIG-T1 T-2b: the T-1 kernel on the preconditioned inner solve (same
-    // core as T-2a)
+    // The thick-restart kernel on the preconditioned inner solve (same
+    // core as without a preconditioner)
     eig_result<_T> result = t2_si_lanczos_core_<_T,_Index>(self, k, options, sigma, apply_si,
         typename std::integral_constant<bool, t2_supported_<_T>::value>::type());
     result.used_method = "shift_invert_lanczos+user_preconditioner";
@@ -3438,7 +3422,7 @@ static eig_result<_T> shift_invert_lanczos_eigs_with_prec_(
         result.inner_failure_reason = result.failure_reason;
         result.message = result.failure_reason;
     }
-    // 内側の消費(求解の回数・反復数・残差・失敗の数)を共有カウンタから同期する
+    // Synchronize the inner consumption (number of solves, number of iterations, residual, number of failures) from the shared counters
     result.linear_solves = linear_solve_count;
     result.inner_iterations = inner_iteration_count;
     result.inner_residual_norm = inner_residual_norm;
@@ -3492,7 +3476,7 @@ static eig_result<_T> shift_invert_arnoldi_eigs_with_prec_(
 
     const std::size_t inner_max = std::min(n, std::size_t(100));
     const scalar_real_type inner_tol = options.tol / scalar_real_type(10);
-    // 相対(初回前処理後残差 β₀ 基準)。係数 1/10 の根拠は SPU-M1 設計書の実測。
+    // Relative (with respect to the first preconditioned residual beta_0).
     std::size_t linear_solve_count = 0;
     std::size_t inner_failure_count = 0;
     std::size_t inner_iteration_count = 0;
@@ -3546,8 +3530,8 @@ static eig_result<_T> shift_invert_arnoldi_eigs_with_prec_(
                    &inner_iteration_count, &inner_residual_norm,
                    &prec_failure_reason };
 
-    // EIG-8 T-1 (e): μ 面 opt-in の λ 形式 lock ゲート(標準問題。
-    // shift_invert_arnoldi_drive_ と同一式 — 共有ヘルパ e-1、mv 1:1 e-2)。
+    // Opt-in lambda-form lock gate of the mu side (standard problem;
+    // the same formula as shift_invert_arnoldi_drive_).
     const scalar_real_type anorm_gate_ks = matrix_inf_norm_value_<_T,_Index>(A);
     struct KsLambdaGateP {
         const spmats<_T,_Index>* A;
@@ -3567,8 +3551,7 @@ static eig_result<_T> shift_invert_arnoldi_eigs_with_prec_(
         }
     } ks_lambda_gate = { &A, anorm_gate_ks, options.tol, sigma };
     std::size_t ks_lambda_gate_count = 0;
-    // EIG-3 T-3: KS core in mu space (old arnoldi core + max_iter*(k+1)
-    // expansion deleted; options.max_iter = total inner-apply budget)
+    // KS core in mu space (options.max_iter = total inner-apply budget)
     const ks_mu_pkg_<_T> pkg =
         ks_mu_core_drive_<_T>(n, k, options, sigma, apply_si,
                               ks_lambda_gate, true, &ks_lambda_gate_count);
@@ -3581,7 +3564,7 @@ static eig_result<_T> shift_invert_arnoldi_eigs_with_prec_(
     result.used_orthogonalization = orthogonalization_to_string_<_T,_Index>(options.orthogonalization);
     result.iterations = pkg.iterations;
     result.matrix_vector_products = pkg.mv_count;
-    result.lambda_gate_products = ks_lambda_gate_count;   // (e-2) 別建て計上
+    result.lambda_gate_products = ks_lambda_gate_count;   // counted separately
     result.linear_solves = linear_solve_count;
     result.inner_iterations = inner_iteration_count;
     result.inner_failure_count = inner_failure_count;
@@ -3621,14 +3604,14 @@ static eig_result<_T> shift_invert_arnoldi_eigs_with_prec_(
         result.residuals_relative = eigenpair_relative_residuals_<_T,_Index>(A, result.eigenvalues, result.eigenvectors);
     }
     result.converged = pkg.converged && result.eigenvalues.size() >= k;
-    // EIG-8 R4(裁定 s-2・必須併設): 返却対の複製方向監査(demote-only、
-    // λ ゲート発火ラン限定)。
+    // Duplicate-direction audit of the returned pairs (demote-only,
+    // only for runs in which the lambda gate fired).
     if (result.converged && ks_lambda_gate_count > 0 &&
         vcp::tsparse::returned_pair_duplicate_direction_found_<_T>(result.eigenvectors)) {
         result.converged = false;
         if (result.failure_reason.empty())
-            result.failure_reason = "duplicate direction among returned pairs "
-                "(ghost-copy audit, EIG-8 R4): honest not_converged";
+            result.failure_reason = "duplicate direction among returned pairs"
+                ": reported as not converged";
     }
     if (result.converged) {
         result.status = "converged";
@@ -3638,7 +3621,7 @@ static eig_result<_T> shift_invert_arnoldi_eigs_with_prec_(
         if (result.failure_reason.empty()) result.failure_reason = "Arnoldi shift-invert did not converge";
         result.message = result.failure_reason;
     }
-    // EIG-T1 P5b: no end-of-run residual gate and no polish (T-9, every scalar type)
+    // No end-of-run residual gate and no polish (every scalar type)
     result.linear_solves = linear_solve_count;
     set_result_counts_<_T,_Index>(result, k);
     return result;
@@ -3699,7 +3682,7 @@ static eig_result<_T> generalized_shift_invert_arnoldi_eigs_with_prec_(
 
     const std::size_t inner_max = std::min(n, std::size_t(100));
     const scalar_real_type inner_tol = options.tol / scalar_real_type(10);
-    // 相対(初回前処理後残差 β₀ 基準)。係数 1/10 の根拠は SPU-M1 設計書の実測。
+    // Relative (with respect to the first preconditioned residual beta_0).
     const std::size_t inner_restart = std::min(n, std::size_t(30));
     std::size_t linear_solve_count = 0;
     std::size_t inner_failure_count = 0;
@@ -3758,8 +3741,8 @@ static eig_result<_T> generalized_shift_invert_arnoldi_eigs_with_prec_(
                     &inner_iteration_count, &inner_residual_norm,
                     &prec_failure_reason };
 
-    // EIG-T1 P5a: symmetric pair + Lanczos-type request -> the T-1 kernel in
-    // the B inner product; the inner solver (preconditioned GMRES) is unchanged
+    // Symmetric pair + Lanczos-type request -> the thick-restart kernel in
+    // the B inner product; the inner solver is preconditioned GMRES
     if (p5a_route_<_T,_Index>(self, B, options, promoted_from_lanczos)) {
         eig_result<_T> r5;
         if (p5a_gsi_lanczos_core_<_T,_Index>(self, B, k, options, sigma, apply_gsi, r5,
@@ -3790,8 +3773,8 @@ static eig_result<_T> generalized_shift_invert_arnoldi_eigs_with_prec_(
         }
     }
 
-    // EIG-8 T-1 (e): μ 面 opt-in の λ 形式 lock ゲート(一般化。
-    // generalized_shift_invert_drive_ と同一式 — D8-2 共有ヘルパ、B-48)。
+    // Opt-in lambda-form lock gate of the mu side (generalized;
+    // the same formula as generalized_shift_invert_drive_).
     const scalar_real_type anorm_gate_ks = matrix_inf_norm_value_<_T,_Index>(self);
     const scalar_real_type bnorm_gate_ks = matrix_inf_norm_value_<_T,_Index>(B);
     struct KsGenLambdaGateP {
@@ -3807,15 +3790,14 @@ static eig_result<_T> generalized_shift_invert_arnoldi_eigs_with_prec_(
             const scalar_real_type lam = scalar_real_type(1) / mu_re + sigma;
             const scalar_real_type r_abs =
                 generalized_eigenpair_residual_norm_value_<_T,_Index>(*A, *Bm, _T(lam), x);
-            mv += 2;   // λ 判定の A·x と B·x(B-24: 1:1 計上)
+            mv += 2;   // A*x and B*x of the lambda test (counted 1:1)
             const scalar_real_type scale = vcp::tsparse::c1_generalized_scale_(
                 vcp::tsparse_scalar::abs_value(lam), anorm, bnorm);
             return r_abs <= tol * scale;
         }
     } ks_lambda_gate = { &self, &B, anorm_gate_ks, bnorm_gate_ks, options.tol, sigma };
     std::size_t ks_lambda_gate_count = 0;
-    // EIG-3 T-3: KS core in mu space (old arnoldi core + max_iter*(k+1)
-    // expansion deleted; options.max_iter = total inner-apply budget)
+    // KS core in mu space (options.max_iter = total inner-apply budget)
     const ks_mu_pkg_<_T> pkg =
         ks_mu_core_drive_<_T>(n, k, options, sigma, apply_gsi,
                               ks_lambda_gate, true, &ks_lambda_gate_count);
@@ -3835,7 +3817,7 @@ static eig_result<_T> generalized_shift_invert_arnoldi_eigs_with_prec_(
     result.used_orthogonalization = orthogonalization_to_string_<_T,_Index>(options.orthogonalization);
     result.iterations = pkg.iterations;
     result.matrix_vector_products = pkg.mv_count;
-    result.lambda_gate_products = ks_lambda_gate_count;   // (e-2) 別建て計上
+    result.lambda_gate_products = ks_lambda_gate_count;   // counted separately
     result.linear_solves = linear_solve_count;
     result.inner_iterations = inner_iteration_count;
     result.inner_failure_count = inner_failure_count;
@@ -3885,14 +3867,14 @@ static eig_result<_T> generalized_shift_invert_arnoldi_eigs_with_prec_(
     const bool has_complex = pkg.has_complex;
     const bool inner_ok = (inner_failure_count == 0);
     result.converged = pkg.converged && !has_complex && (result.eigenvalues.size() >= k) && inner_ok;
-    // EIG-8 R4(裁定 s-2・必須併設): 返却対の複製方向監査(demote-only、
-    // λ ゲート発火ラン限定)。
+    // Duplicate-direction audit of the returned pairs (demote-only,
+    // only for runs in which the lambda gate fired).
     if (result.converged && ks_lambda_gate_count > 0 &&
         vcp::tsparse::returned_pair_duplicate_direction_found_<_T>(result.eigenvectors)) {
         result.converged = false;
         if (result.failure_reason.empty())
-            result.failure_reason = "duplicate direction among returned pairs "
-                "(ghost-copy audit, EIG-8 R4): honest not_converged";
+            result.failure_reason = "duplicate direction among returned pairs"
+                ": reported as not converged";
     }
 
     if (has_complex) {
@@ -3905,7 +3887,7 @@ static eig_result<_T> generalized_shift_invert_arnoldi_eigs_with_prec_(
             result.matrix_vector_products, result.breakdown_reason, result.failure_reason);
         result.used_method = used_method_str;
     }
-    // EIG-T1 P5b: no end-of-run residual gate and no polish (T-9, every scalar type)
+    // No end-of-run residual gate and no polish (every scalar type)
     result.linear_solves = linear_solve_count;
     set_result_counts_<_T,_Index>(result, k);
     return result;
@@ -3942,13 +3924,13 @@ static eig_result<_T> make_empty_eigs_success_(const spmats<_T,_Index>&,
 }
 
 // ---------------------------------------------------------------------------
-// make_internal_error_eigs_result_  (SLU-GT1 D6)
+// make_internal_error_eigs_result_
 //
 // Result for the last-resort exception net of the policy_*_with_info
 // boundaries.  Reached only if a std::exception (kv domain error, bad_alloc,
-// ...) escapes the algorithm body: with the certified gates (D1/D3) in place
+// ...) escapes the algorithm body: with the certified gates in place
 // this should not happen, so firing indicates a gate leak (investigate).
-// Numerical singularity is NOT reported here -- the D3 gates report it as
+// Numerical singularity is NOT reported here -- the certified gates report it as
 // numerical_singularity / zero_pivot BEFORE any throw can occur.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
@@ -3966,11 +3948,11 @@ static eig_result<_T> make_internal_error_eigs_result_(const std::size_t k,
 }
 
 // ---------------------------------------------------------------------------
-// EIG-T1 T-7c: entry normalization helpers.
+// Entry normalization helpers.
 //
 // The point entries (standard / generalized, with or without a user
 // preconditioner; real point scalars only -- the complex Hermitian route
-// applies the same scaling inside hermitian_trl_route_, EIG-T2) solve A / s
+// applies the same scaling inside hermitian_trl_route_) solve A / s
 // with s a power of two
 // near ||A||_inf and map the result back, so that every path behind the
 // entry (thick-restart, Krylov-Schur, dense, shift-invert) works on a matrix
@@ -4066,11 +4048,11 @@ static void t7c_unscale_result_(eig_result<_T>& r,
 }
 
 // ---------------------------------------------------------------------------
-// EIG-T2 D-3: hermitian_lanczos_eigs_impl_ (complex Hermitian, standard, no
+// hermitian_lanczos_eigs_impl_ (complex Hermitian, standard, no
 // shift) on the thick-restart kernel.  The steps are those of the real
 // symmetric route (policy_eigs_with_info -> lanczos_eigs_new_ ->
 // t2_lanczos_plain_), in the same order:
-//   1. T-7c: solve A / s with s = 2^round(log2 ||A||_inf), shift / s
+//   1. entry normalization: solve A / s with s = 2^round(log2 ||A||_inf), shift / s
 //   2. the kernel without its end-of-run applications, on the operator A / s,
 //      with the caller's options (max_iter = total number of applications;
 //      tol, subspace_dim, target, shift, seed, history)
@@ -4121,7 +4103,7 @@ static eig_result<_T> hermitian_trl_route_(const spmats<_T,_Index>& self,
     typedef typename vcp::tsparse_scalar::real_type<_T>::type R;
     spmats<_T,_Index> A = self.as_csr();
     const std::size_t n = static_cast<std::size_t>(self.rowsize());
-    // 1. T-7c (as the real entry; a power of two does not round)
+    // 1. entry normalization (as the real entry; a power of two does not round)
     const R s7 = t7c_pow2_scale_<R>(matrix_inf_norm_value_<_T,_Index>(A));
     eig_options<_T> o7 = options;
     if (s7 != R(1)) {
@@ -4129,7 +4111,7 @@ static eig_result<_T> hermitian_trl_route_(const spmats<_T,_Index>& self,
         for (std::size_t i = 0; i < v.size(); i++) v[i] = v[i] / s7;
         o7.shift = options.shift / s7;
     }
-    // 2. the kernel (Hermitian inner product, EIG-T2 D-1)
+    // 2. the kernel (Hermitian inner product)
     struct apply_fn {
         const spmats<_T,_Index>* mat;
         void operator()(const std::vector<_T>& x, std::vector<_T>& y) const { y = mat->mul_vec(x); }
@@ -4174,15 +4156,15 @@ eig_result<_T> policy_eigs_with_info(const spmats<_T,_Index>& A,
                                       const std::size_t k,
                                       const eig_options<_T>& options)
 {
-    // SLU-GT1 D6 net: vcp::error (validation/misuse) is rethrown unchanged;
+    // Exception net: vcp::error (validation/misuse) is rethrown unchanged;
     // any other std::exception maps to status "internal_error" (see
-    // make_internal_error_eigs_result_).  Body indentation kept as-is.
+    // make_internal_error_eigs_result_).
     try {
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
     if (k == 0) return make_empty_eigs_success_<_T,_Index>(A, options);
     if (spmatrix_is_complex<_T>::value)
         return complex_standard_eigs_with_info_<_T,_Index>(A, k, options);
-    // EIG-T1 T-7c: solve A / s (s = 2^round(log2 ||A||_inf)), shift sigma / s,
+    // Entry normalization: solve A / s (s = 2^round(log2 ||A||_inf)), shift sigma / s,
     // and map back.  The call below re-enters this function with a matrix
     // whose scale is exactly 1, so it does not normalize again.
     if (t7c_enabled_<_T>::value) {
@@ -4202,8 +4184,7 @@ eig_result<_T> policy_eigs_with_info(const spmats<_T,_Index>& A,
     if (active.max_iter == 0 || active.tol <= scalar_real_type(0)) {
         vcp::throw_error<vcp::invalid_argument>("spmats::eigs: invalid iteration option");
     }
-    // EIG-4 T-1/T-2: additive dispatch branches (B-26 -- the pre-existing
-    // branches below are untouched).  auto_select is the new default (D4-2).
+    // Dispatch by method.  auto_select is the default.
     if (active.method == eig_solver_method::auto_select)
         return auto_select_eigs_<_T,_Index>(A, k, active);
     if (active.method == eig_solver_method::thick_restart_lanczos)
@@ -4226,9 +4207,9 @@ eig_result<_T> policy_eigs_with_info(const spmats<_T,_Index>& A,
         vcp::throw_error<vcp::dimension_error>("spmats::eig: matrix must be square");
     check_dense_allowed_<_T,_Index>(A, active, "spmats::eig");
     std::vector<std::vector<_T> > dense = to_dense_impl_<_T,_Index>(A);
-    // EIG-4 T-3 (additive, B-27): opt-in complex pairs on the explicit dense
-    // path (real scalars, nonsymmetric spectra only -- the legacy branch
-    // below is untouched when the opt-in is off).
+    // Opt-in complex pairs on the explicit dense
+    // path (real scalars, nonsymmetric spectra only -- the branch
+    // below runs when the opt-in is off).
     if (active.allow_complex_pairs && !spmatrix_is_complex<_T>::value
         && !vcp::tsparse_dense_linalg::is_dense_symmetric(dense, active.tol * scalar_real_type(10))) {
         return dense_pairs_eig_<_T,_Index>(dense, k, active);
@@ -4254,13 +4235,13 @@ eig_result<_T> policy_eigs_with_info(const spmats<_T,_Index>& A,
                                       const eig_options<_T>& options,
                                       const Preconditioner& M)
 {
-    // SLU-GT1 D6 net (same convention as the no-preconditioner overload).
+    // Exception net (same convention as the no-preconditioner overload).
     try {
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
     if (k == 0) { (void)M; return make_empty_eigs_success_<_T,_Index>(A, options); }
     if (spmatrix_is_complex<_T>::value)
         return complex_preconditioned_eigs_unsupported_<_T,_Index>(k, options);
-    // EIG-T1 T-7c: as in the overload without preconditioner.  M is passed
+    // Entry normalization: as in the overload without preconditioner.  M is passed
     // unchanged: the inner systems (A - sigma I) / s y = x have the same
     // residuals and the same Krylov spaces as the unscaled ones.
     if (t7c_enabled_<_T>::value) {
@@ -4282,9 +4263,9 @@ eig_result<_T> policy_eigs_with_info(const spmats<_T,_Index>& A,
             "spmats::eigs_with_info(with preconditioner): invalid iteration option");
     }
     const scalar_real_type sigma = active.shift;
-    // EIG-4 T-2: auto_select + use_shift on the preconditioner overload
-    // follows the legacy default (lanczos) shift-invert path (additive OR
-    // clauses only; the non-shift auto_select falls into the existing
+    // auto_select + use_shift on the preconditioner overload
+    // follows the lanczos shift-invert path (the
+    // non-shift auto_select falls into the
     // unsupported_preconditioner branch below).
     const bool is_shift_invert =
         (active.method == eig_solver_method::shift_invert_lanczos)
@@ -4315,14 +4296,14 @@ eig_result<_T> policy_eigs_with_info(const spmats<_T,_Index>& A,
         (active.method == eig_solver_method::shift_invert_lanczos)
         || (active.use_shift && active.method == eig_solver_method::lanczos)
         || (active.use_shift && active.method == eig_solver_method::auto_select);
-    // EIG-T1 T-9b: auto_select hands the symmetric driver symmetric input only
+    // auto_select hands the symmetric driver symmetric input only
     // (same decision as auto_select_eigs_).
     if (active.use_shift && active.method == eig_solver_method::auto_select) {
         if (active.structure == matrix_structure_hint::general) use_lanczos = false;
         else if (active.structure != matrix_structure_hint::symmetric)
             use_lanczos = is_certainly_symmetric_<_T,_Index>(A);
     }
-    // (G-1 ruling E) auto_select: scalars without a Lanczos-type route go to the Krylov-Schur side
+    // auto_select: scalars without a Lanczos-type route go to the Krylov-Schur side
     if (!t2_supported_<_T>::value
         && active.use_shift && active.method == eig_solver_method::auto_select) use_lanczos = false;
 
@@ -4331,7 +4312,7 @@ eig_result<_T> policy_eigs_with_info(const spmats<_T,_Index>& A,
         result = shift_invert_lanczos_eigs_with_prec_<_T,_Index>(A, k, active, sigma, M);
     else
         result = shift_invert_arnoldi_eigs_with_prec_<_T,_Index>(A, k, active, sigma, M);
-    // EIG-4 T-2: routing diagnostic for the auto branch (additive)
+    // Routing diagnostic for the auto branch
     if (options.method == eig_solver_method::auto_select) {
         result.method = eig_solver_method::auto_select;
         result.used_method = "auto_select(" + result.used_method + ")";
@@ -4354,12 +4335,11 @@ eig_result<_T> policy_generalized_eigs_with_info(const spmats<_T,_Index>& A,
                                                    const std::size_t k,
                                                    const eig_options<_T>& options_in)
 {
-    // SLU-GT1 D6 net (same convention as policy_eigs_with_info).
+    // Exception net (same convention as policy_eigs_with_info).
     try {
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
-    // EIG-4 T-2 (R-4, 設計 §4「一般化 不変」): 一般化 eigs の auto_select は
-    // 入口で旧既定(lanczos)へ正規化し、挙動・診断文字列とも旧既定と同一に
-    // する。以下の本体は options 名の付け替えのみで無変更(B-26)。
+    // auto_select of the generalized eigs is
+    // normalized to lanczos at the entry.
     eig_options<_T> options_norm = options_in;
     if (options_norm.method == eig_solver_method::auto_select)
         options_norm.method = eig_solver_method::lanczos;
@@ -4368,7 +4348,7 @@ eig_result<_T> policy_generalized_eigs_with_info(const spmats<_T,_Index>& A,
     if (spmatrix_is_complex<_T>::value)
         return complex_generalized_eigs_unsupported_<_T,_Index>(k, options);
     validate_generalized_eig_input_<_T,_Index>(A, B, "spmats::eigs(A,B)");
-    // EIG-T1 T-7c: solve (A / sA, B / sB) with sA a power of two and sB a
+    // Entry normalization: solve (A / sA, B / sB) with sA a power of two and sB a
     // power of four; eigenvalues x sA / sB, shift x sB / sA.  Vectors of the
     // B-normalized route (used_method "b_inner_lanczos") x 1 / sqrt(sB), so
     // that x^T B x = 1 still holds; absolute residuals follow.
@@ -4477,11 +4457,11 @@ eig_result<_T> policy_generalized_eigs_with_info(const spmats<_T,_Index>& A,
                                                    const eig_options<_T>& options_in,
                                                    const Preconditioner& M)
 {
-    // SLU-GT1 D6 net (same convention as policy_eigs_with_info).
+    // Exception net (same convention as policy_eigs_with_info).
     try {
     typedef typename vcp::tsparse_scalar::real_type<_T>::type scalar_real_type;
-    // EIG-4 T-2 (R-4): 一般化の auto_select = 旧既定(lanczos)正規化(上の
-    // 無前処理 overload と同一規則。本体無変更)。
+    // auto_select of the generalized problem is normalized to lanczos (the
+    // same rule as the overload without a preconditioner above).
     eig_options<_T> options_norm = options_in;
     if (options_norm.method == eig_solver_method::auto_select)
         options_norm.method = eig_solver_method::lanczos;
@@ -4490,7 +4470,7 @@ eig_result<_T> policy_generalized_eigs_with_info(const spmats<_T,_Index>& A,
     if (spmatrix_is_complex<_T>::value)
         return complex_generalized_eigs_unsupported_<_T,_Index>(k, options);
     validate_generalized_eig_input_<_T,_Index>(A, B, "spmats::eigs_with_info(A,B,with preconditioner)");
-    // EIG-T1 T-7c: as in the overload without preconditioner (M unchanged:
+    // Entry normalization: as in the overload without preconditioner (M unchanged:
     // (A - sigma B) / sA has the same inner residuals and Krylov spaces).
     if (t7c_enabled_<_T>::value) {
         scalar_real_type rootB7(1);
@@ -4546,7 +4526,7 @@ eig_result<_T> policy_generalized_eigs_with_info(const spmats<_T,_Index>& A,
         result.failure_reason =
             "preconditioner overload for generalized eigs is supported only"
             " for shift-invert methods; B-inner Lanczos and non-shift paths"
-            " do not support external preconditioners in Phase 6";
+            " do not support external preconditioners";
         result.message = result.failure_reason;
         result.method = options.method;
         result.used_method = eig_method_to_string_<_T,_Index>(options.method);
@@ -4578,7 +4558,7 @@ eig_result<_T> policy_generalized_eigs_with_info(const spmats<_T,_Index>& A,
 // spmats<_T,_Index> member function definitions for policy_eigs_with_info
 // and policy_generalized_eigs_with_info.
 //
-// NVI pattern (see sandbox/docs/design/spmats_finalize_policy.md §3):
+// NVI pattern:
 // the non-Preconditioner overloads are non-virtual outers that finalize
 // their spmats arguments and then delegate to a virtual _impl. Must never
 // be overridden themselves -- override the _impl instead. The
@@ -4597,7 +4577,7 @@ eig_result<_T> spmats<_T,_Index>::policy_eigs_with_info(
     std::size_t k,
     const eig_options<_T>& opt) const
 {
-    const spmats<_T,_Index>& A = *this;   // WFIX-2: subject is *this
+    const spmats<_T,_Index>& A = *this;   // subject is *this
     if (!A.is_finalized()) A.finalize();
     return normalize_eig_result_counts_<_T>(policy_eigs_with_info_impl(k, opt));
 }
@@ -4607,7 +4587,7 @@ eig_result<_T> spmats<_T,_Index>::policy_eigs_with_info_impl(
     std::size_t k,
     const eig_options<_T>& opt) const
 {
-    const spmats<_T,_Index>& A = *this;   // WFIX-2: subject is *this
+    const spmats<_T,_Index>& A = *this;   // subject is *this
     return vcp::policy_eigs_with_info<_T,_Index>(A, k, opt);
 }
 
@@ -4618,7 +4598,7 @@ eig_result<_T> spmats<_T,_Index>::policy_eigs_with_info(
     const eig_options<_T>& opt,
     const Prec& M) const
 {
-    const spmats<_T,_Index>& A = *this;   // WFIX-2: subject is *this
+    const spmats<_T,_Index>& A = *this;   // subject is *this
     if (!A.is_finalized()) A.finalize();
     return normalize_eig_result_counts_<_T>(vcp::policy_eigs_with_info<_T,_Index,Prec>(A, k, opt, M));
 }
@@ -4629,7 +4609,7 @@ eig_result<_T> spmats<_T,_Index>::policy_generalized_eigs_with_info(
     std::size_t k,
     const eig_options<_T>& opt) const
 {
-    const spmats<_T,_Index>& A = *this;   // WFIX-2: subject is *this
+    const spmats<_T,_Index>& A = *this;   // subject is *this
     if (!A.is_finalized()) A.finalize();
     if (!B.is_finalized()) B.finalize();
     return normalize_eig_result_counts_<_T>(policy_generalized_eigs_with_info_impl(B, k, opt));
@@ -4641,7 +4621,7 @@ eig_result<_T> spmats<_T,_Index>::policy_generalized_eigs_with_info_impl(
     std::size_t k,
     const eig_options<_T>& opt) const
 {
-    const spmats<_T,_Index>& A = *this;   // WFIX-2: subject is *this
+    const spmats<_T,_Index>& A = *this;   // subject is *this
     return vcp::policy_generalized_eigs_with_info<_T,_Index>(A, B, k, opt);
 }
 
@@ -4653,7 +4633,7 @@ eig_result<_T> spmats<_T,_Index>::policy_generalized_eigs_with_info(
     const eig_options<_T>& opt,
     const Prec& M) const
 {
-    const spmats<_T,_Index>& A = *this;   // WFIX-2: subject is *this
+    const spmats<_T,_Index>& A = *this;   // subject is *this
     if (!A.is_finalized()) A.finalize();
     if (!B.is_finalized()) B.finalize();
     return normalize_eig_result_counts_<_T>(vcp::policy_generalized_eigs_with_info<_T,_Index,Prec>(A, B, k, opt, M));
@@ -4668,8 +4648,7 @@ eig_result<_T> spmats<_T,_Index>::policy_generalized_eigs_with_info(
 // too: they finalize their spmats arguments and delegate to a virtual _impl,
 // even though their _impl bodies only call back into policy_eigs_with_info /
 // policy_generalized_eigs_with_info (already finalize-safe on their own).
-// This keeps all four eigs entry points independently safe and overridable,
-// per spmats_finalize_policy.md §3.
+// This keeps all four eigs entry points independently safe and overridable.
 // ===========================================================================
 
 template <typename _T, typename _Index>
@@ -4677,7 +4656,7 @@ std::vector<_T> spmats<_T,_Index>::policy_eigs(
     std::size_t k,
     const eig_options<_T>& opt) const
 {
-    const spmats<_T,_Index>& A = *this;   // WFIX-2: subject is *this
+    const spmats<_T,_Index>& A = *this;   // subject is *this
     if (!A.is_finalized()) A.finalize();
     return policy_eigs_impl(k, opt);
 }
@@ -4687,7 +4666,7 @@ std::vector<_T> spmats<_T,_Index>::policy_eigs_impl(
     std::size_t k,
     const eig_options<_T>& opt) const
 {
-    const spmats<_T,_Index>& A = *this;   // WFIX-2: subject is *this
+    const spmats<_T,_Index>& A = *this;   // subject is *this
     eig_result<_T> result = policy_eigs_with_info(k, opt);
     if (!result.converged)
         vcp::throw_error<vcp::state_error>("spmats::policy_eigs: eigensolver did not converge");
@@ -4718,7 +4697,7 @@ std::vector<_T> spmats<_T,_Index>::policy_generalized_eigs(
     const spmats<_T,_Index>& B,
     std::size_t k, const eig_options<_T>& opt) const
 {
-    const spmats<_T,_Index>& A = *this;   // WFIX-2: subject is *this
+    const spmats<_T,_Index>& A = *this;   // subject is *this
     if (!A.is_finalized()) A.finalize();
     if (!B.is_finalized()) B.finalize();
     return policy_generalized_eigs_impl(B, k, opt);
@@ -4729,7 +4708,7 @@ std::vector<_T> spmats<_T,_Index>::policy_generalized_eigs_impl(
     const spmats<_T,_Index>& B,
     std::size_t k, const eig_options<_T>& opt) const
 {
-    const spmats<_T,_Index>& A = *this;   // WFIX-2: subject is *this
+    const spmats<_T,_Index>& A = *this;   // subject is *this
     eig_result<_T> result = policy_generalized_eigs_with_info(B, k, opt);
     if (!result.converged)
         vcp::throw_error<vcp::state_error>("spmats::policy_generalized_eigs: eigensolver did not converge");
@@ -4746,7 +4725,7 @@ std::vector<_T> spmats<_T,_Index>::policy_generalized_eigs(
     const spmats<_T,_Index>& B,
     std::size_t k, const eig_options<_T>& opt, const Prec& M) const
 {
-    const spmats<_T,_Index>& A = *this;   // WFIX-2: subject is *this
+    const spmats<_T,_Index>& A = *this;   // subject is *this
     // policy_generalized_eigs_with_info(B,k,opt,M) below already
     // auto-finalizes *this and B.
     eig_result<_T> result = policy_generalized_eigs_with_info(B, k, opt, M);

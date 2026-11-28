@@ -47,30 +47,30 @@
 #ifndef VBLAS_RDLAPACK_HPP
 #define VBLAS_RDLAPACK_HPP
 
-// rdlapack: 丸めモード指定付き double LAPACK (reference LAPACK 3.12.1 の移植)
+// rdlapack: double LAPACK with a specified rounding mode (port of reference LAPACK 3.12.1)
 //
-// - FP 演算を含む routine は LAPACK 名の先頭に r を付け，引数の末尾に
-//   rounding_mode を追加する (1: 上向き, -1: 下向き, それ以外: 最近点)．
-//   例: dgesv -> rdgesv(n, nrhs, A, lda, ipiv, B, ldb, rounding_mode)
-// - 全ての浮動小数点演算 (四則演算と平方根, BLAS 部分も scalar 部分も) が
-//   指定した同一の丸めモードで実行され，終了時に呼び出し前の丸めモードへ
-//   復元される (BLAS 部分は rdblas が OpenMP の全 worker thread についても保証)．
-// - これは「全演算を同一丸めモードで計算する」だけであり，
-//   精度保証付き数値計算 (区間演算による厳密な誤差評価) ではないことに注意．
-// - 行列は column-major，index は 0-based (例外: rdsytrf 系の ipiv は
-//   LAPACK と同じ 1-based 符号付き，rdgebal/rdgehrd 系の ilo/ihi は 1-based)．
-// - LAPACK の INFO は返り値 (int)．引数 error は vcp::invalid_argument を投げる．
-// - WORK/LWORK 引数は持たず，作業領域は内部で確保する．
+// - Routines that contain FP operations have r prepended to the LAPACK name and
+//   rounding_mode appended as the last argument (1: upward, -1: downward, otherwise: to nearest).
+//   Example: dgesv -> rdgesv(n, nrhs, A, lda, ipiv, B, ldb, rounding_mode)
+// - All floating-point operations (the four arithmetic operations and square roots, in both the BLAS part and the scalar part) are
+//   executed in the same specified rounding mode, and on exit the rounding mode in effect before the call is
+//   restored (for the BLAS part, rdblas guarantees this for all OpenMP worker threads as well).
+// - Note that this only "computes all operations in the same rounding mode";
+//   it is not verified numerical computation (rigorous error bounds by interval arithmetic).
+// - Matrices are column-major and indices are 0-based (exceptions: ipiv of the rdsytrf family is
+//   1-based and signed as in LAPACK, and ilo/ihi of the rdgebal/rdgehrd family are 1-based).
+// - The LAPACK INFO is the return value (int). Argument errors throw vcp::invalid_argument.
+// - There are no WORK/LWORK arguments; workspace is allocated internally.
 //
-// 提供 routine (駆動 routine):
-//   rdgesv  rdposv  rdsysv  rdgbsv  rdpbsv      (連立一次方程式)
-//   rdgels                                      (最小二乗)
-//   rdgetri rdpotri rdtrtri                     (逆行列)
-//   rdsyev  rdsygv                              (対称固有値)
-//   rdsyevd rdsygvd                             (対称固有値, 分割統治法)
-//   rdgeev                                      (非対称固有値)
-//   rdgesvd                                     (特異値分解)
-// 各分解・補助 routine は各 header を参照．
+// Provided routines (driver routines):
+//   rdgesv  rdposv  rdsysv  rdgbsv  rdpbsv      (systems of linear equations)
+//   rdgels                                      (least squares)
+//   rdgetri rdpotri rdtrtri                     (inverse matrix)
+//   rdsyev  rdsygv                              (symmetric eigenvalues)
+//   rdsyevd rdsygvd                             (symmetric eigenvalues, divide and conquer)
+//   rdgeev                                      (nonsymmetric eigenvalues)
+//   rdgesvd                                     (singular value decomposition)
+// For the factorization and auxiliary routines, see each header.
 
 #include "rdlapack_common.hpp"
 #include "rdlapack_aux.hpp"

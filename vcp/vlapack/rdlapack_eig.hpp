@@ -47,11 +47,11 @@
 #ifndef VBLAS_RDLAPACK_EIG_HPP
 #define VBLAS_RDLAPACK_EIG_HPP
 
-// 対称固有値問題 (丸めモード指定付き)．
-// reference LAPACK 3.12.1 の dsytd2/dlatrd/dsytrd/dorgtr/dormtr/dsterf/
-// dsteqr/dsyev を移植．
-// dsterf/dsteqr は Fortran の goto 構造を保つため 1-based の局所 index で
-// 記述している (配列 access は [idx-1])．
+// Symmetric eigenvalue problem (with a specified rounding mode).
+// Ported from dsytd2/dlatrd/dsytrd/dorgtr/dormtr/dsterf/
+// dsteqr/dsyev of reference LAPACK 3.12.1.
+// dsterf/dsteqr are written with 1-based local indices to keep the Fortran goto structure
+// (array access is [idx-1]).
 
 #include "rdlapack_qr.hpp"
 
@@ -59,7 +59,7 @@
 
 namespace vcp {
 
-// 対称行列の三重対角化 (unblocked)
+// Tridiagonal reduction of a symmetric matrix (unblocked)
 inline int rdsytd2(const char uplo, const int n, double* A, const int lda,
 	double* d, double* e, double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -116,7 +116,7 @@ inline int rdsytd2(const char uplo, const int n, double* A, const int lda,
 	return 0;
 }
 
-// 三重対角化の先頭/末尾 nb 段 (blocked 用の panel 計算)
+// Leading/trailing nb steps of the tridiagonal reduction (panel computation for the blocked version)
 inline void rdlatrd(const char uplo, const int n, const int nb, double* A, const int lda,
 	double* e, double* tau, double* W, const int ldw, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -183,7 +183,7 @@ inline void rdlatrd(const char uplo, const int n, const int nb, double* A, const
 	}
 }
 
-// 対称行列の三重対角化 (blocked)
+// Tridiagonal reduction of a symmetric matrix (blocked)
 inline int rdsytrd(const char uplo, const int n, double* A, const int lda,
 	double* d, double* e, double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -243,7 +243,7 @@ inline int rdsytrd(const char uplo, const int n, double* A, const int lda,
 	return 0;
 }
 
-// rdsytrd の Q の生成
+// Generate Q of rdsytrd
 inline int rdorgtr(const char uplo, const int n, double* A, const int lda,
 	const double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -290,7 +290,7 @@ inline int rdorgtr(const char uplo, const int n, double* A, const int lda,
 	return 0;
 }
 
-// rdsytrd の Q の適用
+// Apply Q of rdsytrd
 inline int rdormtr(const char side, const char uplo, const char trans, const int m, const int n,
 	const double* A, const int lda, const double* tau, double* C, const int ldc, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -317,8 +317,8 @@ inline int rdormtr(const char side, const char uplo, const char trans, const int
 	return 0;
 }
 
-// 対称三重対角行列の全固有値 (Pal-Walker-Kahan QL/QR, 固有 vector なし)
-// d, e は 1-based の Fortran 流 index で記述 (access は [idx-1])
+// All eigenvalues of a symmetric tridiagonal matrix (Pal-Walker-Kahan QL/QR, no eigenvectors)
+// d, e are written with 1-based Fortran-style indices (access is [idx-1])
 inline int rdsterf(const int n, double* d, double* e, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (n < 0) {
@@ -391,7 +391,7 @@ L10:
 		l = lendsv;
 	}
 	if (lend >= l) {
-		// QL 反復 (下から上)
+		// QL iteration (from bottom to top)
 	L50:
 		{
 			int m = lend;
@@ -466,7 +466,7 @@ L10:
 		}
 	}
 	else {
-		// QR 反復 (上から下)
+		// QR iteration (from top to bottom)
 	L100:
 		{
 			int m = lend;
@@ -557,9 +557,9 @@ L150:
 	return info;
 }
 
-// 対称三重対角行列の固有値・固有 vector (implicit QL/QR)
-// compz: 'N' 固有値のみ, 'V' Z に三重対角化の Q を渡して元行列の固有 vector,
-//        'I' Z を単位行列で初期化して三重対角行列の固有 vector
+// Eigenvalues and eigenvectors of a symmetric tridiagonal matrix (implicit QL/QR)
+// compz: 'N' eigenvalues only, 'V' pass Q of the tridiagonal reduction in Z to get the eigenvectors of the original matrix,
+//        'I' initialize Z to the identity matrix to get the eigenvectors of the tridiagonal matrix
 inline int rdsteqr(const char compz, const int n, double* d, double* e,
 	double* Z, const int ldz, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -661,7 +661,7 @@ L10:
 		l = lendsv;
 	}
 	if (lend > l) {
-		// QL 反復 (下から上)
+		// QL iteration (from bottom to top)
 	L40:
 		{
 			int m = lend;
@@ -745,7 +745,7 @@ L10:
 		}
 	}
 	else {
-		// QR 反復 (上から下)
+		// QR iteration (from top to bottom)
 	L90:
 		{
 			int m = lend;
@@ -849,7 +849,7 @@ L140:
 	return info;
 
 L160:
-	// 固有値を昇順に sort (vector 付きは選択 sort で Z の列も入れ替え)
+	// Sort the eigenvalues in ascending order (with vectors, a selection sort that also swaps the columns of Z)
 	if (icompz == 0) {
 		dlasrt('I', n, d);
 	}
@@ -874,9 +874,9 @@ L160:
 	return info;
 }
 
-// 対称行列の固有値・固有 vector (driver)
-// jobz: 'N' 固有値のみ, 'V' 固有 vector も計算 (A に上書き)
-// w: 固有値 (昇順, n 個)
+// Eigenvalues and eigenvectors of a symmetric matrix (driver)
+// jobz: 'N' eigenvalues only, 'V' also compute eigenvectors (overwriting A)
+// w: eigenvalues (ascending order, n values)
 inline int rdsyev(const char jobz, const char uplo, const int n, double* A, const int lda,
 	double* w, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;

@@ -32,7 +32,7 @@
 #ifndef VBLAS_RDBLAS_OMP_HPP
 #define VBLAS_RDBLAS_OMP_HPP
 
-// --- rdblas-layer OpenMP guard (IOP-1 B, same form as vcp/tblas/tblas_common.hpp) ---
+// --- rdblas-layer OpenMP guard (same form as vcp/tblas/tblas_common.hpp) ---
 // VCP_NOMP              : global kill switch (implies VCP_RDBLAS_NOMP)
 // VCP_TBLAS_NOMP        : tblas-layer kill switch (implies VCP_RDBLAS_NOMP: tblas / tlapack
 //                         for double call rdblas)

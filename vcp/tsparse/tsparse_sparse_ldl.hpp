@@ -5,23 +5,23 @@
 
 // LDL -- sparse symmetric LDL^T factorization (approximate layer).
 //
-// Convention (design v2 SS1.1, SS5.4, MATLAB sparse ldl orientation):
+// Convention (MATLAB sparse ldl orientation):
 //     P^T * A * P = L * D * L^T,      A(p,p) = L * D * L^T (vector form),
 // with perm p new->old ( (P^T A P)(i,j) = A(p[i], p[j]) ) and P(p[k],k) = 1.
 // L is unit lower triangular (unit diagonal stored explicitly); D is a
 // 1x1 / 2x2 block diagonal produced by certified Bunch-Kaufman symmetric
-// pivoting (design v2 SS1.3).
+// pivoting.
 //
 // Input is assumed symmetric and only the LOWER triangle (diagonal included)
-// is read by the numeric factorization (design v2 SS1.2); the upper triangle
+// is read by the numeric factorization; the upper triangle
 // is referenced only by the optional symmetry check.
 //
 // Scalar contract: identical to the module scalar contract of
-// tsparse_scalar.hpp (SLU-GT1 D8) -- arithmetic, certainly comparisons and
+// tsparse_scalar.hpp -- arithmetic, certainly comparisons and
 // ADL-resolved abs/sqrt only; no type-dependent branching.  For scalars
 // whose comparisons cannot certify a pivot decision (e.g. kv::interval<TT>
 // with zero-straddling entries) the factorization stops with the controlled
-// status inconclusive_pivot_test (P1 third branch); numerical success is not
+// status inconclusive_pivot_test; numerical success is not
 // guaranteed and not claimed.
 
 #pragma once
@@ -39,59 +39,58 @@
 
 #include <vcp/error.hpp>
 #include <vcp/tsparse/tsparse_scalar.hpp>
-// Dense block kernels of the supernodal numeric phase (SLDL-SP SP-1).  The
+// Dense block kernels of the supernodal numeric phase.  The
 // include MUST stay here, at file scope: the detail impls below are injected
 // from INSIDE namespace vcp and tblas.hpp opens namespace vcp itself.
 #include <vcp/tblas/tblas.hpp>
 
 // pivot_decision {acceptable, reject, inconclusive} is reused from the SLU
-// header (design v2 SS1.3: include-only reuse; SLU itself is not modified).
+// header (include-only reuse).
 // The pattern-only ordering functions (sparse_lu_rcm_ordering /
-// sparse_lu_amd_ordering / sparse_lu_nested_dissection_ordering, LDL-1) also
+// sparse_lu_amd_ordering / sparse_lu_nested_dissection_ordering) also
 // live in the impl injected by this header.
 #include <vcp/tsparse/tsparse_sparse_lu.hpp>
 
 namespace vcp {
 
 // ===========================================================================
-// enums / options / status / result (design v2 SS4.1-4.2)
+// enums / options / status / result
 // ===========================================================================
 
 enum class sparse_ldl_method {
     auto_select,
     baseline_dynamic,
-    supernodal      // SLDL-SP (Phase B / B1): left-looking supernodal panels
+    supernodal      // left-looking supernodal panels
     // still open: multifrontal
 };
 
-// SLDL-SP design v1 SS3.3: the pivot strategy is ORTHOGONAL to the method.
-//   bk   : dynamic Bunch-Kaufman (1x1 / 2x2, symmetric exchanges) -- default,
-//          i.e. the pre-SLDL-SP behaviour of both baseline and supernodal.
+// The pivot strategy is ORTHOGONAL to the method.
+//   bk   : dynamic Bunch-Kaufman (1x1 / 2x2, symmetric exchanges) -- default.
 //   none : static, exchange-free.  Diagonal 1x1 pivots in their natural
 //          order; a certified zero pivot is skipped and counted (the
 //          zero-eigenvalue counting use case); a pivot that can be certified
 //          neither zero nor nonzero stops with inconclusive_pivot_test.
 // none exists for both methods: baseline x none is the scalar reference
-// system that supernodal x none is verified against (design v1 SS6-2).
+// system that supernodal x none is verified against.
 enum class sparse_ldl_pivoting {
     bk,
     none
 };
 
-// SLDL-SP design v1 D-3: which dense kernel computes the symmetric diagonal
+// Which dense kernel computes the symmetric diagonal
 // block update C -= W * L1^T of a supernode panel.  auto_select is resolved
 // by the library and always reported in diag_kernel_used.
 enum class sparse_ldl_diag_kernel {
-    auto_select,   // resolved to gemmtr in v1 (SP-3 calibrates the default)
+    auto_select,   // resolved to gemm
     gemmtr,        // tgemmtr: triangular part only, half the flops
     gemm           // tgemm: full block, the faster double kernel
 };
 
-// SLDL-AM design v1.1 SS2: relaxed amalgamation of the supernodal SYMBOLIC
-// partition.  off (the default until ruling AM-D2) keeps the fundamental
-// partition and is byte-identical to the pre-SLDL-AM behaviour: the merge
+// Relaxed amalgamation of the supernodal SYMBOLIC
+// partition.  off (the default) keeps the fundamental
+// partition: the merge
 // pass is not even entered.  relaxed merges adjacent parent-child supernode
-// pairs under the staged rule of SS2 (constants below); the merged panels
+// pairs under the staged rule (constants below); the merged panels
 // carry EXPLICIT ZEROS that are exact 0.0 through the numeric phase and are
 // dropped by the output emission, so L/D patterns and nnz_L are unchanged --
 // only the summation order (and hence ulps) of true-pattern values moves.
@@ -114,20 +113,20 @@ enum class sparse_ldl_ordering {
     rcm,
     amd,
     nested_dissection,
-    // ORD-1 (pure addition, ruling D-1): multilevel nested dissection
+    // Multilevel nested dissection
     // (dependency-free, METIS-class target; tsparse_order_ndml_impl.hpp).
     // The existing nested_dissection is kept unchanged for reproducibility.
     nested_dissection_ml
     // colamd is intentionally absent at the type level (A^T A graph is for
-    // nonsymmetric LU; design v2 SS3).
+    // nonsymmetric LU).
 };
 
 enum class sparse_ldl_status {
     success,
     structural_singularity,   // structurally empty row/column (assembly-bug hint)
     zero_pivot,               // certified zero pivot(s); factorization completed
-    inconclusive_pivot_test,  // pivot decision could not be certified; stopped (P1)
-    pivot_out_of_panel,       // SLDL-SP D-1: the supernodal panel needed a
+    inconclusive_pivot_test,  // pivot decision could not be certified; stopped
+    pivot_out_of_panel,       // the supernodal panel needed a
                               // symmetric exchange with a column OUTSIDE the
                               // panel.  The BK test is never weakened and no
                               // silent fallback is taken: the factorization
@@ -137,7 +136,7 @@ enum class sparse_ldl_status {
     not_symmetric,            // symmetry of the input could not be certified
     invalid_options,          // colamd/pivot_threshold!=0/unimplemented method etc.
     invalid_input,            // n<0, malformed CSC, ...
-    internal_error,           // implementation bug / unexpected state (P3 net)
+    internal_error,           // implementation bug / unexpected state (final catch net)
     static_pivot_breakdown    // pivoting = none: certified zero pivot with a
                               // certified nonzero entry below it in the same
                               // (updated) column.  Skipping that column would
@@ -170,29 +169,27 @@ struct sparse_ldl_options {
     typedef typename vcp::tsparse_scalar::real_type<T>::type real_type;
 
     sparse_ldl_method   method;    // auto_select -> baseline_dynamic
-    sparse_ldl_pivoting pivoting;  // default bk (the pre-SLDL-SP behaviour)
-    // Type gate of the supernodal blocked kernels (design v1 SS3.2): dense
+    sparse_ldl_pivoting pivoting;  // default bk
+    // Type gate of the supernodal blocked kernels: dense
     // block operations are used only for std::is_floating_point scalars AND
     // only when the descendant supernode is at least this wide; every other
-    // case runs the scalar mirror.  The default is provisional and is
-    // calibrated in SP-3.
+    // case runs the scalar mirror.  The default is provisional.
     int ldl_min_block_size;
     sparse_ldl_diag_kernel diag_kernel;
-    // SLDL-AM: relaxed amalgamation switch + staged-rule constants (design
-    // v1.1 SS2, ruling AM-D1).  A merged candidate of width w, panel rows m
-    // and zero PERCENTAGE z (= 100 * padded zeros / (m*w), integers only --
-    // P4) is merged iff
+    // Relaxed amalgamation switch + staged-rule constants.
+    // A merged candidate of width w, panel rows m
+    // and zero PERCENTAGE z (= 100 * padded zeros / (m*w), integers only)
+    // is merged iff
     //     w <= n0                        (unconditional small-supernode rescue)
     //  or (w <= n1 and z < z0)
     //  or (w <= n2 and z < z1)
     //  or (z < z2).
     // The default constants are the CHOLMOD-equivalent (4,16,48 / 80,10,5).
-    // ldl_amalgamation stays off until ruling AM-D2 (default-ON is a separate
-    // one-line owner-decided commit).
+    // ldl_amalgamation is off by default.
     sparse_ldl_amalgamation ldl_amalgamation;
     int ldl_amalg_n0, ldl_amalg_n1, ldl_amalg_n2;   // stage widths
     int ldl_amalg_z0, ldl_amalg_z1, ldl_amalg_z2;   // integer percentages
-    // ordering contract (design v2 SS0.1 decision 1): auto_select is resolved
+    // ordering contract: auto_select is resolved
     // by the library; the resolution is always reported in the diagnostic
     // ordering_used.  The resolution may change in future versions -- specify
     // an explicit ordering when reproducibility is required.
@@ -200,13 +197,13 @@ struct sparse_ldl_options {
     bool check_symmetry;
     real_type symmetry_tol;        // certified |a_ij - a_ji| <= tol accepts
     real_type zero_pivot_tol;      // 0 = only a certified exact zero
-    real_type pivot_threshold;     // RESERVED (design v2 SS1.3): v0 rejects
+    real_type pivot_threshold;     // RESERVED: this version rejects
                                    // any value not certified equal to 0 with
                                    // invalid_options.
-    // ORD-1 (appended; additive): parameters of ordering =
+    // Parameters of ordering =
     // nested_dissection_ml, read ONLY on that ordering.  A negative value
-    // means "use the library default" (sparse_order_ndml_params, the single
-    // OR-2 calibration source); every other ordering ignores these fields.
+    // means "use the library default" (sparse_order_ndml_params);
+    // every other ordering ignores these fields.
     long long ndml_coarsen_stop;
     int       ndml_fm_passes;
     int       ndml_balance_pct;
@@ -215,9 +212,8 @@ struct sparse_ldl_options {
     sparse_ldl_options()
         : method(sparse_ldl_method::auto_select),
           pivoting(sparse_ldl_pivoting::bk),
-          // provisional default (implementation guide SS2-2): the LU value 16
-          // is a syrk-shaped threshold and is deliberately NOT inherited;
-          // SP-3 calibrates this on four machines.
+          // provisional default: the LU value 16
+          // is a syrk-shaped threshold and is deliberately NOT inherited.
           ldl_min_block_size(32),
           diag_kernel(sparse_ldl_diag_kernel::auto_select),
           ldl_amalgamation(sparse_ldl_amalgamation::off),
@@ -225,7 +221,7 @@ struct sparse_ldl_options {
           ldl_amalg_z0(80), ldl_amalg_z1(10), ldl_amalg_z2(5),
           ordering(sparse_ldl_ordering::auto_select),
           check_symmetry(true),
-          // same default policy as policy_is_symmetric (B-4: via the D4
+          // same default policy as policy_is_symmetric (via the decimal_power_negative
           // customization point, not numeric_limits).
           symmetry_tol(vcp::tsparse_scalar::decimal_power_negative<real_type>(12u)),
           zero_pivot_tol(real_type(0)),
@@ -244,15 +240,15 @@ struct sparse_ldl_result {
     std::vector<T>     L_val;
 
     // D: internal representation (the boundary layer converts to spmatrix;
-    // value 0 entries are kept here, design v2 SS4.2).
+    // value 0 entries are kept here).
     std::vector<T>     D_diag;     // d_kk
     std::vector<T>     D_sub;      // (k+1,k) element of a 2x2 block
     std::vector<char>  D_block2;   // D_block2[k]=1 <=> k leads a 2x2 block
 
-    std::vector<Index> perm;       // new->old (design v2 SS5.4)
+    std::vector<Index> perm;       // new->old
 
     // Diagnostics: integers only; validity is judged from status and the
-    // Index sentinels below, never from numeric sentinels (P4).
+    // Index sentinels below, never from numeric sentinels.
     Index n_pivots_1x1, n_pivots_2x2;   // executed pivots (zero-skips excluded)
     Index first_zero_pivot;             // -1 = none
     Index inconclusive_at;              // interrupted column; -1 = none
@@ -260,36 +256,35 @@ struct sparse_ldl_result {
     Index nnz_L;
     sparse_ldl_ordering ordering_used;  // auto_select resolution, always recorded
     sparse_ldl_method   method_used;
-    // LDL-2: true when baseline_dynamic delegated the numeric work to the
+    // True when baseline_dynamic delegated the numeric work to the
     // dense fallback kernel (small n).  method_used stays baseline_dynamic.
     bool dense_delegated;
 
-    // ---- SLDL-SP diagnostics (design v1 SS4; integers and enums only, P4).
+    // ---- Supernodal diagnostics (integers and enums only).
     sparse_ldl_pivoting    pivot_mode_used;
     sparse_ldl_kernel_used diag_kernel_used;   // not_applicable outside supernodal
     Index n_supernodes;          // supernodes of the symbolic partition
     Index max_supernode_width;
-    Index n_boundary_splits;     // 2x2 pivots that split a supernode (D-4)
+    Index n_boundary_splits;     // 2x2 pivots that split a supernode
     Index nnz_L_static;          // entries of the static (exchange-free) factor
     // Certified zero pivots that were skipped and counted.  Maintained by the
     // static mode and by the supernodal kernel in both pivot modes.  The
-    // FROZEN baseline x bk path does not maintain it -- its code path is
-    // unchanged by contract (implementation guide SS0) -- so read
+    // baseline x bk path does not maintain it, so read
     // first_zero_pivot / status there instead of this counter.
     Index n_zero_skips;
     Index out_of_panel_at;       // column that needed an out-of-panel exchange; -1 = none
     long long gemm_call_count;   // dense block calls issued by the numeric phase
     long long gemm_time_ns;      // time spent in them; valid only when
                                  // gemm_call_count > 0 (never measured for
-                                 // non-floating scalars -- R-6)
-    // Growth diagnostic (D-5): floor(log2(max|d| / max|a_ii|)), clipped to
-    // +-1024.  growth_valid is the ONLY validity criterion (P4: no numeric
+                                 // non-floating scalars)
+    // Growth diagnostic: floor(log2(max|d| / max|a_ii|)), clipped to
+    // +-1024.  growth_valid is the ONLY validity criterion (no numeric
     // sentinel); it stays false when the input diagonal is not certified
     // nonzero or when the mode does not track growth.
     int  growth_log2;
     bool growth_valid;
 
-    // ---- SLDL-AM diagnostics (design v1.1 SS2.1 / SS5-7; integers only, P4).
+    // ---- Amalgamation diagnostics (integers only).
     // Filled from the symbolic analysis by the numeric driver for the
     // supernodal method; they keep their defaults on the baseline paths.
     sparse_ldl_amalgamation amalgamation_used;
@@ -297,21 +292,21 @@ struct sparse_ldl_result {
     long long n_padded_zeros;             // explicit zeros of the padded pattern
     long long mean_supernode_width_x100;  // 100*n / n_supernodes (integer)
     // Exact flop estimates Sum_snode h*w*(w+h) (h = below-diagonal rows,
-    // w = width), as 128-bit values split into (hi,lo) 64-bit halves
-    // (SS2.1: the >64-bit pair).  flops_true is the sum over the FUNDAMENTAL
+    // w = width), as 128-bit values split into (hi,lo) 64-bit halves.
+    // flops_true is the sum over the FUNDAMENTAL
     // partition (= the relax=off work); flops_padded is the sum over the
     // partition the numeric phase actually runs (merged when relax=on, equal
     // to flops_true when off).  flop_pad_ratio = flops_padded / flops_true.
     unsigned long long flops_padded_lo, flops_padded_hi;
     unsigned long long flops_true_lo,   flops_true_hi;
 
-    // ---- SLDL-R1 diagnostics (ruling R-A = A1, 2026-08-05; pure addition).
+    // ---- Driver fallback diagnostics.
     // The ONE-SHOT driver records here when the supernodal numeric phase
     // stopped with pivot_out_of_panel and the factorization was re-run with
     // method = baseline_dynamic on the same symbolic analysis.  The silent-
-    // fallback prohibition (SLDL-SP D-1) is kept: a fallback is always
+    // fallback prohibition is kept: a fallback is always
     // visible in these two fields, and the supernodal numeric core itself
-    // still stops honestly.  supernodal_fell_back stays false on every
+    // still stops.  supernodal_fell_back stays false on every
     // non-fallback path; fallback_from is meaningful only when it is true.
     bool supernodal_fell_back;
     sparse_ldl_status fallback_from;
@@ -346,18 +341,18 @@ struct sparse_ldl_result {
 };
 
 // ---------------------------------------------------------------------------
-// symbolic phase (SLDL-SP SP-0): ordering, pattern, etree, postorder, column
+// symbolic phase: ordering, pattern, etree, postorder, column
 // counts, fundamental supernodes, workspace sizes.  T-independent.
 // ---------------------------------------------------------------------------
 #include <vcp/tsparse/detail/tsparse_sparse_ldl_symbolic_impl.hpp>
 
 // ===========================================================================
-// numeric phase (SLDL-SP SP-0): workspace, kernels, and the symbolic-driven
+// numeric phase: workspace, kernels, and the symbolic-driven
 // numeric entry
 // ===========================================================================
 
-// Reusable numeric scratch (design v1 SS4 / B2 boundary requirement 3).  The
-// buffers are owned by the caller so that a B2-style shift loop can factor
+// Reusable numeric scratch.  The
+// buffers are owned by the caller so that a shift loop can factor
 // A - sigma*B repeatedly without reallocating.  The baseline kernels keep
 // their own internal state and ignore this object; it is used and sized by
 // the supernodal kernel.
@@ -379,24 +374,24 @@ struct sparse_ldl_numeric_workspace {
 };
 
 // ---------------------------------------------------------------------------
-// dense fallback certified BK kernel (LDL-0; frozen regression reference)
+// dense fallback certified BK kernel
 // ---------------------------------------------------------------------------
 #include <vcp/tsparse/detail/tsparse_sparse_ldl_dense_impl.hpp>
 
 // ---------------------------------------------------------------------------
-// sparse dynamic left-looking certified BK kernel (LDL-2) + the static
-// (pivoting = none) entry branch added by SLDL-SP SP-1
+// sparse dynamic left-looking certified BK kernel + the static
+// (pivoting = none) entry branch
 // ---------------------------------------------------------------------------
 #include <vcp/tsparse/detail/tsparse_sparse_ldl_sparse_impl.hpp>
 
 // ---------------------------------------------------------------------------
-// left-looking supernodal numeric kernel (SLDL-SP SP-1)
+// left-looking supernodal numeric kernel
 // ---------------------------------------------------------------------------
 #include <vcp/tsparse/detail/tsparse_sparse_ldl_supernodal_impl.hpp>
 
 // ---------------------------------------------------------------------------
 // sparse_ldl_factorize_numeric_with_info -- numeric phase driven by a symbolic
-// result (design v1 SS4: the one-shot API is a DELEGATION to this pair, never
+// result (the one-shot API is a DELEGATION to this pair, never
 // an independent implementation).
 //
 // Preconditions (checked, reported through res.status):
@@ -426,22 +421,22 @@ void sparse_ldl_factorize_numeric_with_info(
     const std::size_t un = static_cast<std::size_t>(n);
     res.pivot_mode_used = opt.pivoting;
 
-    // ---- supernodal (SLDL-SP SP-1): needs the full symbolic analysis.
+    // ---- supernodal: needs the full symbolic analysis.
     if (res.method_used == sparse_ldl_method::supernodal) {
         if (sym.level != sparse_ldl_symbolic_level::full) {
             res.status = sparse_ldl_status::internal_error;
             return;
         }
-        // ---- SLDL-AM bridge (design v2 SS3-4 / SS2.0).  The B2 shift
+        // ---- Amalgamation bridge.  The shift
         // handle builds its symbolic analysis with default (off)
-        // amalgamation options -- its setup code is frozen and copies only
+        // amalgamation options -- its setup code copies only
         // ordering and level -- so an explicit relax=on request must be
         // honoured HERE: the relaxed analysis (postorder relabelling BEFORE
         // fundamental detection, then the merge pass) is recomputed locally
         // by the same deterministic sparse_ldl_symbolic_analyze the one-shot
         // entry runs, on the same CSC pattern and resolved ordering.  Both
         // sides therefore hand the kernel identical arrays, which is what
-        // makes acceptance 4 (factor_at == one-shot, byte identity) hold.
+        // makes factor_at == one-shot (byte identity) hold.
         // Cost note: this path pays one full symbolic analysis (ordering
         // included) per numeric call; it exists only for the off-built-
         // analysis + relax=on combination.  The off path below remains a
@@ -458,7 +453,7 @@ void sparse_ldl_factorize_numeric_with_info(
             sopt2.amalg_z0 = opt.ldl_amalg_z0;
             sopt2.amalg_z1 = opt.ldl_amalg_z1;
             sopt2.amalg_z2 = opt.ldl_amalg_z2;
-            // ORD-1: keep the ndml parameters aligned with the one-shot
+            // Keep the ndml parameters aligned with the one-shot
             // analysis so the recomputed ordering is identical.
             sopt2.ndml_coarsen_stop = opt.ndml_coarsen_stop;
             sopt2.ndml_fm_passes    = opt.ndml_fm_passes;
@@ -486,7 +481,7 @@ void sparse_ldl_factorize_numeric_with_info(
         if (opt.ldl_amalgamation == sparse_ldl_amalgamation::off &&
             sym.amalgamation_used == sparse_ldl_amalgamation::relaxed) {
             // A merged analysis cannot be un-merged (the fundamental
-            // partition is gone); honest death instead of a silently
+            // partition is gone); internal_error instead of a silently
             // different structure.
             res.status = sparse_ldl_status::internal_error;
             return;
@@ -503,15 +498,14 @@ void sparse_ldl_factorize_numeric_with_info(
         return;
     }
 
-    // ---- baseline_dynamic: the frozen path.
-    // The dense fallback kernel is FROZEN (LDL-0 design decision D-3) and
+    // ---- baseline_dynamic.
+    // The dense fallback kernel
     // implements the dynamic BK rules only, so the small-n delegation applies
     // to pivoting = bk alone; the static mode always runs the sparse kernel,
-    // which reports dense_delegated = false honestly.  bk therefore keeps its
-    // byte-identical behaviour at every n.
+    // which reports dense_delegated = false.
     if (un <= 64u && opt.pivoting == sparse_ldl_pivoting::bk) {
         // CSC -> dense scatter of the lower triangle (strictly upper entries
-        // are ignored, design v2 SS1.2) under P0: element (i,j) lands at
+        // are ignored) under P0: element (i,j) lands at
         // (pinv[i], pinv[j]) of P0^T A P0, on the lower side.
         std::vector<T> work(un * un, T(0));
         for (std::size_t c = 0; c < un; ++c) {
@@ -526,7 +520,7 @@ void sparse_ldl_factorize_numeric_with_info(
             }
         }
         // BK exchanges are composed into perm in place, so seeding with P0
-        // yields the final perm = P0 o P_BK (new->old, design v2 SS5.4).
+        // yields the final perm = P0 o P_BK (new->old).
         res.perm = sym.perm0;
         res.dense_delegated = true;
         sparse_ldl_dense_bk_factorize(n, work, res.perm, opt, res);
@@ -537,12 +531,12 @@ void sparse_ldl_factorize_numeric_with_info(
 }
 
 // ===========================================================================
-// entry: sparse_ldl_factorize_with_info (design v2 SS4.3)
+// entry: sparse_ldl_factorize_with_info
 // ===========================================================================
 
 namespace sparse_ldl_detail {
 
-// Input validation (LDL-0 Phase 2 step 1).  Returns true when the CSC triple
+// Input validation.  Returns true when the CSC triple
 // is well-formed; malformed input maps to invalid_input at the entry.
 template <class T, class Index>
 bool sparse_ldl_validate_csc_(
@@ -572,10 +566,10 @@ bool sparse_ldl_validate_csc_(
     return true;
 }
 
-// Symmetry check (LDL-0 Phase 2 step 3; D-2: transpose-pattern construction
+// Symmetry check (transpose-pattern construction
 // + per-column two-pointer merge, O(n + nnz)).  The whole input (upper
 // triangle included) is compared against its transpose.  Acceptance is the
-// certified side (P1): the input is declared symmetric only when
+// certified side: the input is declared symmetric only when
 // |a_ij - a_ji| <= symmetry_tol is certified for every pair (one-sided
 // entries compare against 0); both a certified mismatch and an uncertifiable
 // comparison fall to not_symmetric.
@@ -637,11 +631,11 @@ bool sparse_ldl_symmetry_certified_(
 } // namespace sparse_ldl_detail
 
 // ---------------------------------------------------------------------------
-// sparse_ldl_factorize_with_info -- non-throwing entry (P3: runtime failure
+// sparse_ldl_factorize_with_info -- non-throwing entry (runtime failure
 // is returned as a status; the final catch net below maps an escaped
 // exception to internal_error, and its firing is treated as a defect).
 //
-// Processing order (fixed, LDL-0 Phase 2): input check -> options check ->
+// Processing order (fixed): input check -> options check ->
 // symmetry check -> structural-singularity check -> numeric factorization.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
@@ -678,8 +672,7 @@ sparse_ldl_factorize_with_info(
         case sparse_ldl_method::baseline_dynamic:
         case sparse_ldl_method::supernodal:
             // auto_select resolution is centralised in resolve_auto_method
-            // (design v1 SS4); v1 keeps auto -> baseline_dynamic (switching
-            // it is the separate SP-D1 track).
+            // (auto -> baseline_dynamic).
             res.method_used = sparse_ldl_detail::resolve_auto_method(opt.method);
             break;
         default:
@@ -726,14 +719,14 @@ sparse_ldl_factorize_with_info(
 
         switch (opt.ordering) {
         case sparse_ldl_ordering::auto_select:
-            // Contract (design v2 SS0.1 decision 1 / SS3): auto_select is
+            // Contract: auto_select is
             // resolved BY THE LIBRARY; this version resolves it to
             // nested_dissection_ml.  The resolution is always reported in
             // ordering_used and may change in future versions -- specify an
             // explicit ordering when reproducibility is required.
-            // D-4 裁定 2026-08-01: 4 機実測 3D ldl 3.1-3.4x / chol 8.5-10.1x /
-            // lu 2.9-3.5x、fill・メモリ半減。2D one-shot は順序コストで劣後するが
-            // 主用途(handle 経由 σ 走査)では setup 償却で全次元純益。
+            // Measured: 3D ldl 3.1-3.4x / chol 8.5-10.1x /
+            // lu 2.9-3.5x, fill and memory halved. 2D one-shot loses because of the ordering cost, but in the
+            // main use (sigma scan through a handle) the setup is amortized and it is a net gain in all dimensions.
             res.ordering_used = sparse_ldl_ordering::nested_dissection_ml;
             break;
         case sparse_ldl_ordering::natural:
@@ -762,7 +755,7 @@ sparse_ldl_factorize_with_info(
         // entry (i,j) occupies row/col i and row/col j.  Strictly upper
         // stored entries are ignored by the factorization and therefore do
         // not count here either.  No factorization is attempted (priority
-        // over zero_pivot, design v2 SS4.1).
+        // over zero_pivot).
         {
             std::vector<char> occupied(un, char(0));
             for (std::size_t c = 0; c < un; ++c) {
@@ -776,7 +769,7 @@ sparse_ldl_factorize_with_info(
             }
             for (std::size_t i = 0; i < un; ++i) {
                 if (occupied[i] == char(0)) {
-                    // "最初の該当列を診断に" (LDL-0 Phase 2 step 4): reported
+                    // The first empty row/column is reported
                     // in the dedicated integer diagnostic structural_empty_at
                     // (overloading first_zero_pivot / inconclusive_at would
                     // misreport their meaning).
@@ -787,7 +780,7 @@ sparse_ldl_factorize_with_info(
             }
         }
 
-        // ---- 5. symbolic phase (SLDL-SP SP-0): the pattern-only
+        // ---- 5. symbolic phase: the pattern-only
         // pre-permutation P0 (perm0[new] = old) and -- at analysis level
         // full -- the etree / column counts / supernode structure.  The
         // ordering functions themselves are the existing SLU ones, reused by
@@ -796,12 +789,12 @@ sparse_ldl_factorize_with_info(
         sopt.ordering = opt.ordering;
         // baseline_dynamic exchanges rows and columns dynamically, so the
         // static structure has no meaning for it: analysing only the ordering
-        // keeps the frozen path free of the O(nnz_L) symbolic cost.  The
+        // keeps this path free of the O(nnz_L) symbolic cost.  The
         // supernodal method needs the full analysis.
         sopt.level = (res.method_used == sparse_ldl_method::supernodal)
                    ? sparse_ldl_symbolic_level::full
                    : sparse_ldl_symbolic_level::ordering_only;
-        // SLDL-AM: the one-shot entry merges at the SYMBOLIC side; the
+        // The one-shot entry merges at the SYMBOLIC side; the
         // numeric driver's bridge then sees a matching analysis and passes
         // it through unchanged (effective only at level full).
         sopt.amalgamation = opt.ldl_amalgamation;
@@ -811,7 +804,7 @@ sparse_ldl_factorize_with_info(
         sopt.amalg_z0 = opt.ldl_amalg_z0;
         sopt.amalg_z1 = opt.ldl_amalg_z1;
         sopt.amalg_z2 = opt.ldl_amalg_z2;
-        // ORD-1: nested_dissection_ml parameters (ignored by every other
+        // nested_dissection_ml parameters (ignored by every other
         // ordering; negative = library default).
         sopt.ndml_coarsen_stop = opt.ndml_coarsen_stop;
         sopt.ndml_fm_passes    = opt.ndml_fm_passes;
@@ -834,12 +827,12 @@ sparse_ldl_factorize_with_info(
             return res;
         }
 
-        // ---- 6. numeric phase (LDL-2 kernels), by delegation.
+        // ---- 6. numeric phase, by delegation.
         sparse_ldl_numeric_workspace<T, Index> ws;
         sparse_ldl_factorize_numeric_with_info(
             n, col_ptr, row_ind, val, sym, opt, ws, res);
 
-        // ---- 7. SLDL-R1 (ruling R-A = A1, 2026-08-05): recorded driver
+        // ---- 7. recorded driver
         // fallback.  This is the single point where the supernodal numeric
         // status reaches the one-shot caller; when it is pivot_out_of_panel
         // (a coverage hole of the panel-local BK exchange, not a defect of
@@ -847,7 +840,7 @@ sparse_ldl_factorize_with_info(
         // analysis with method = baseline_dynamic, whose exchanges work at
         // any distance.  The fallback is fully recorded (supernodal_fell_back
         // / fallback_from) -- never silent -- and a failing fallback returns
-        // its own status honestly.  The handle path (spmats_ldl_shift) calls
+        // its own status.  The handle path (spmats_ldl_shift) calls
         // sparse_ldl_factorize_numeric_with_info directly and is unchanged.
         if (res.status == sparse_ldl_status::pivot_out_of_panel &&
             res.method_used == sparse_ldl_method::supernodal) {
@@ -864,7 +857,7 @@ sparse_ldl_factorize_with_info(
         return res;
 
     } catch (const std::exception&) {
-        // P3 final protection net: reaching here means a certified gate was
+        // Final protection net: reaching here means a certified gate was
         // missed somewhere upstream; treated as a defect, not a normal path.
         res.status = sparse_ldl_status::internal_error;
         return res;

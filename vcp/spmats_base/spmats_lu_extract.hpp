@@ -4,10 +4,10 @@
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 //
 // spmats_lu_extract.hpp
-// Policy-layer types for the LU factor extraction (LUX-1) and the factor
-// consuming layer (LUX-2): lu_extract_options / lu_extract_result /
-// lu_apply_result (design lux_design_v0 SS2/SS2a; frozen decisions P-5,
-// P-6, P-10).  This file is included by spmats.hpp BEFORE the spmats class
+// Policy-layer types for the LU factor extraction and the factor
+// consuming layer: lu_extract_options / lu_extract_result /
+// lu_apply_result.
+// This file is included by spmats.hpp BEFORE the spmats class
 // body (the types appear in policy method signatures).  The out-of-line
 // policy method definitions live in
 // spmats_base/spmats_lu_extract_impl.hpp (included after the class body,
@@ -21,9 +21,9 @@
 
 namespace vcp {
 
-// P-5: lu_extract_options<T> wraps the SLU options in a single member.
+// lu_extract_options<T> wraps the SLU options in a single member.
 // equilibration == true is rejected at the policy entry with
-// unsupported_options (the SSC convention P.A.Q = L.U has no scaling; the
+// unsupported_options (the convention P.A.Q = L.U has no scaling; the
 // SLU default is equilibration == false, so default usage never trips this).
 template <class T>
 struct lu_extract_options {
@@ -32,7 +32,7 @@ struct lu_extract_options {
     lu_extract_options() : slu() {}
 };
 
-// P-6: lu_extract_result<T,Index>: status + integer diagnostics and the
+// lu_extract_result<T,Index>: status + integer diagnostics and the
 // method/ordering usage record only (L / U / p / q are out parameters of
 // policy_lu_with_info).  Field validity follows status; nnz_L / nnz_U are
 // meaningful only on success.
@@ -58,13 +58,13 @@ struct lu_extract_result {
 };
 
 // ---------------------------------------------------------------------------
-// factor consuming layer (LUX-2, design lux_design_v0 SS2a)
+// factor consuming layer
 // ---------------------------------------------------------------------------
 
-// P-10: lu_apply_result -- status-only result type of the factor consumers
+// lu_apply_result -- status-only result type of the factor consumers
 // (policy_lu_solve_with_info / policy_lu_inverse_row_with_info).  Division
-// by the U diagonal follows the certified three-branch gate (GT1 P1, same
-// standard form as LDL SS3.1 with tol = 0): certified nonzero -> divide /
+// by the U diagonal follows the certified three-branch gate (same
+// standard form as LDL with tol = 0): certified nonzero -> divide /
 // certified zero (or structurally missing diagonal) -> singular_factor /
 // undecidable -> inconclusive_division.  For totally ordered scalars the
 // inconclusive branch is unreachable.
@@ -72,7 +72,7 @@ enum class lu_apply_status {
     success,
     dimension_mismatch,      // factor / permutation / rhs / index sizes inconsistent
     singular_factor,         // certified zero (or missing) U diagonal
-    inconclusive_division,   // U diagonal nonzero-ness could not be certified (P1)
+    inconclusive_division,   // U diagonal nonzero-ness could not be certified
     invalid_input,           // structural contract violated (e.g. L not unit lower,
                              // p/q not permutations, U not upper triangular)
     internal_error

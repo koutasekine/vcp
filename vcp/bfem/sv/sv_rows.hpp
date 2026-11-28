@@ -1,8 +1,7 @@
 // vcp/bfem/sv/sv_rows.hpp
-// Phase 5d (Scott-Vogelius parts): constraint row candidates, exact
+// Scott-Vogelius parts: constraint row candidates, exact
 // independization, and the public sv_pressure_constraints class with the
-// sv_stability_hint observation API (V2 generation half; external design
-// sections 2, 4.2-4.4, internal design section 3).
+// sv_stability_hint observation API.
 //
 // Row generation (normative):
 //  - 2D singular vertex v, fan T_0..T_{m-1}: one row
@@ -20,18 +19,18 @@
 //  - independization: candidates are sorted by the canonical key
 //    (kind, entity id, fan component, trace position) and selected GREEDILY;
 //    the independence test is the exact rational rank of rational_la over
-//    the compressed support columns (internal design section 3-2). The
+//    the compressed support columns. The
 //    output is always an independent set of the ORIGINAL integer rows, and
-//    is invariant under any permutation of the candidate input (S-SV-5).
+//    is invariant under any permutation of the candidate input.
 //
-// SV-1 (non-rejection): sv_pressure_constraints never refuses an input mesh;
+// Non-rejection: sv_pressure_constraints never refuses an input mesh;
 // sv_stability_hint reports the known sufficient stability conditions as an
 // OBSERVATION (enum + reason string), with the mesh provenance supplied by
-// the caller (v0.2, B-2 -- deciding "Alfeld or not" from a raw mesh is
+// the caller (deciding "Alfeld or not" from a raw mesh is
 // unsound, so the knowledge of having called alfeld_refine is passed in).
 //
-// No division operator appears in this file (G-SV-1); the exact rank runs
-// inside the frozen rational_la.
+// No division operator appears in this file; the exact rank runs
+// inside rational_la.
 
 #ifndef VCP_BFEM_SV_SV_ROWS_HPP
 #define VCP_BFEM_SV_SV_ROWS_HPP
@@ -58,7 +57,7 @@ namespace vcp {
 namespace bfem {
 
 // ---------------------------------------------------------------------------
-// sv_stability_hint (SV-1, B-2): observation only, no claim of stability
+// sv_stability_hint: observation only, no claim of stability
 // ---------------------------------------------------------------------------
 enum sv_mesh_provenance {
     sv_provenance_general,       // nothing is known about the mesh origin
@@ -108,7 +107,7 @@ inline void sv_normalize_row(sv_constraint& r) {
     }
 }
 
-// exact independence of integer rows through the frozen rational_la rank
+// exact independence of integer rows through the rational_la rank
 // over the compressed union of supports
 inline bool sv_extends_rank(const std::vector<const sv_constraint*>& acc,
                             const sv_constraint& cand) {
@@ -135,7 +134,7 @@ inline bool sv_extends_rank(const std::vector<const sv_constraint*>& acc,
 }
 
 // canonical-order greedy selection of an independent subset; the result does
-// not depend on the input permutation (S-SV-5)
+// not depend on the input permutation
 inline std::vector<sv_candidate> sv_independize(std::vector<sv_candidate> cand) {
     std::sort(cand.begin(), cand.end(), sv_candidate_less);
     std::vector<sv_candidate> out;
@@ -290,7 +289,7 @@ struct sv_backend<3> {
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// sv_pressure_constraints<D, T> (V2)
+// sv_pressure_constraints<D, T>
 // ---------------------------------------------------------------------------
 template <int D, typename T>
 class sv_pressure_constraints {
@@ -326,7 +325,7 @@ public:
     const std::vector<int>& singular_vertices() const { return singular_vertices_; }
     const std::vector<int>& singular_edges() const { return singular_edges_; }
 
-    // SV-1 / B-2: known sufficient stability conditions as an observation
+    // known sufficient stability conditions as an observation
     sv_stability_hint hint(sv_mesh_provenance p) const {
         sv_stability_hint h;
         if (p == sv_provenance_alfeld) {

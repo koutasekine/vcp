@@ -1,9 +1,6 @@
 // vcp/bfem/c1/c1_dofmap.hpp
-// Phase 6 (2D C1 Argyris family): global numbering and the signed
-// local-to-global map (identity + sign; C1-4 -- no matrix-weighted scatter).
-//
-// Conforms to: C1 external design v0.2 (section 2, "global identification
-// sign rule") and C1 internal design v0.2 (section 5).
+// 2D C1 Argyris family: global numbering and the signed
+// local-to-global map (identity + sign; no matrix-weighted scatter).
 //
 // Global numbering (normative):
 //   vertex block: vertex v owns [6v, 6v+6) in the component order
@@ -15,13 +12,13 @@
 //     R_{-90}(canonical edge vector) (parameter (j+1)/(m-3), j = 0..m-5);
 //   interior block: element order, canonical interior lattice order.
 //
-// local -> global (C1-4): vertex and interior identity (+1); edge trace:
+// local -> global: vertex and interior identity (+1); edge trace:
 // index reversal only when the local direction is not canonical (+1); edge
 // normal derivative: index reversal AND sign = (fwd ? +1 : -1) (nu_local =
-// R_{-90}(local edge vector) = +-nu_global, the RT Q1 rule transplanted).
+// R_{-90}(local edge vector) = +-nu_global, the RT sign rule transplanted).
 // Index reversal is folded into l2g; signs live in a separate +-1 array;
-// the map drives the FROZEN Y2 general (signed) kernels via
-// general_family_tag (S-C1-5: no new scatter skeleton exists).
+// the map drives the general (signed) kernels of dofmap.hpp via
+// general_family_tag (no new scatter skeleton exists).
 
 #ifndef VCP_BFEM_C1_C1_DOFMAP_HPP
 #define VCP_BFEM_C1_C1_DOFMAP_HPP
@@ -31,7 +28,7 @@
 #include <stdexcept>
 #include <cassert>
 
-#include <vcp/bfem/dofmap.hpp>           // mesh_topology2 + Y2 kernels
+#include <vcp/bfem/dofmap.hpp>           // mesh_topology2 + kernels of dofmap.hpp
 #include <vcp/bfem/c1/c1_tables.hpp>     // local dof index helpers
 
 namespace vcp {

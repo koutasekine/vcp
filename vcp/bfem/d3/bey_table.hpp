@@ -1,18 +1,13 @@
 // vcp/bfem/d3/bey_table.hpp
-// Phase 5a (3D common infrastructure): Bey red refinement of the reference
-// tetrahedron (F3D-7) -- the 8-child vertex table with the FIXED diagonal,
+// 3D common infrastructure: Bey red refinement of the reference
+// tetrahedron -- the 8-child vertex table with the FIXED diagonal,
 // and the D = 3 overload of range_refined.
 //
-// Conforms to: 3D common external design v0.1 (section 7),
-//              3D common internal design v0.1 (section 6) and
-//              L1 internal design v0.4 (section 11.4, W3D-5 correction).
-//
-// FIXED diagonal (normative, W3D-5): the interior octahedron (vertices
+// FIXED diagonal (normative): the interior octahedron (vertices
 // m01, m02, m03, m12, m13, m23) is cut along the CONVENTIONAL diagonal
 // m01 - m23, statically. There is deliberately NO "shortest diagonal"
 // selection logic anywhere in this header: range_refined subdivides the
-// REFERENCE simplex, where a physical-shape-based choice is meaningless
-// (the v0.3 "shortest diagonal" rule was retracted; see L1 internal v0.4).
+// REFERENCE simplex, where a physical-shape-based choice is meaningless.
 //
 // Children (barycentric coordinates of the parent, entries in {0, 1/2, 1};
 // h = 1/2 enters once through rational_to<T> -- enclose-once):
@@ -25,8 +20,8 @@
 //                    C6 = (m01, m13, m12, m23)      (m02, m03, m13, m12) is
 //                    C7 = (m01, m12, m02, m23)      the equatorial cycle
 //
-// refine.hpp (2D, frozen) is NOT modified: the refinement algorithm is
-// restrict_to-based and D independent; only this vertex table is new, and
+// The refinement algorithm of refine.hpp (2D) is restrict_to-based and
+// D independent; only this vertex table is specific to D = 3, and
 // the D = 3 range_refined below is a parallel overload of the D = 2 one.
 
 #ifndef VCP_BFEM_D3_BEY_TABLE_HPP
@@ -98,8 +93,8 @@ void range_refined_rec_3d(
 
 } // namespace detail
 
-// D = 3 overload of range_refined (F10 lifted by the Bey table; the D = 2
-// overload in refine.hpp is untouched). depth == 0 equals range(u).
+// D = 3 overload of range_refined (lifted by the Bey table; the D = 2
+// overload is in refine.hpp). depth == 0 equals range(u).
 template <typename T>
 range_pair<T> range_refined(const bpoly<3, T>& u, int depth) {
     if (depth < 0)

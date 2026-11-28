@@ -43,7 +43,7 @@
 //
 // The cross-section is a square with a square hole -- a POLYGON WITH A HOLE
 // (polygon_domain::holes), extruded along z.  Its re-entrant features are the
-// four edges of the hole, parallel to z, so no Fichera-type mesh (MG-4) is
+// four edges of the hole, parallel to z, so no Fichera-type mesh is
 // needed.
 //
 // What matches [LNO] and what does not:
@@ -68,13 +68,11 @@
 // This file prints the L2 quantities for comparison.
 //
 // The body force f = (15(1-y)^2, 0, 10 z^2) depends on the COORDINATES, not
-// on a finite element function.  It is assembled through the PF-1 unified
+// on a finite element function.  It is assembled through the unified
 // load API: each component is a vcp::bfem::poly_field<3,T> built with
 // add_term, and the load vector is one vfe_space::load(fvec, m) call
 // (component-major).  The restriction of f to every element is exact
-// (poly_field::restrict_to, Bernstein degree products), so this is
-// mathematically the same load vector as the former workaround (coordinate
-// functions by dofmap traversal + load(poly1, uh, m)), which PF-1 removed.
+// (poly_field::restrict_to, Bernstein degree products).
 //
 // Build (headers only):
 //     g++ -O2 -std=c++11 -I<path to vcp root> test_spnewton_NavierStokes_3dSV_LNO.cpp
@@ -168,7 +166,7 @@ struct NAVIERSTOKES3DSVLNO : public vcp::SpNewton< _T, _PM, _SP > {
         return Vh->function_from_coeffs(m, U_full);
     }
 
-    // p_h expanded back to the full broken space (GRF-2): undo the two
+    // p_h expanded back to the full broken space: undo the two
     // pressure reductions in reverse order (pin, then the SV constraint
     // rows -- expand is exact, see linear_reduction.hpp header note)
     pressure_function current_pressure() {
@@ -328,7 +326,7 @@ private:
     }
 
     vector_type body_force_LNO() {
-        // PF-1 unified load API: f = ( 15(1-y)^2, 0, 10 z^2 ) as coordinate
+        // Unified load API: f = ( 15(1-y)^2, 0, 10 z^2 ) as coordinate
         // polynomials, one poly_field per component, one load call on the
         // velocity space (component-major layout inside vfe_space::load).
         vcp::bfem::poly_field< 3, _T > f1;           // 15(1-y)^2
@@ -398,7 +396,7 @@ int main(void) {
     std::cout << "|| grad uh || (LNO: 0.4543) : " << N.velocity_h1_seminorm() << std::endl;
     std::cout << "max | uh coeff |          : " << max(abs(N.U_full))(0) << std::endl;
 
-    // graphics output (GRF-2): velocity (x,y,z,ux,uy,uz) and pressure
+    // graphics output: velocity (x,y,z,ux,uy,uz) and pressure
     // (x,y,z,p) samples on the SAME Alfeld mesh + tetrahedron connectivity
     // (0-based; MATLAB tetramesh needs cells + 1).  The pressure is
     // discontinuous P^(m-1): shared faces appear once per element ON

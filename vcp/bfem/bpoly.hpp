@@ -1,9 +1,6 @@
 // vcp/bfem/bpoly.hpp
 // Layer 1: local polynomial algebra bpoly<D,T> (F1-F5, F7, F8).
 //
-// Conforms to: L1 external design v0.3 (sections 3.1, 4, 5, 7) and
-//              L1 internal design v0.3 (sections 2, 3, 4, 6).
-//
 // Every algorithm here is "L0 table reads + ring operations of T".
 // No floating point literal, no division, no numerical integration.
 
@@ -35,7 +32,7 @@ namespace detail {
 // access key for the internal prepare/coefficient plumbing (bpoly_core)
 struct bpoly_access;
 
-// B-4: L1-owned static cache of derivative_map<D> keyed by degree
+// L1-owned static cache of derivative_map<D> keyed by degree
 // (same magic static + mutex + std::map pattern as the L0 registry).
 template <int D>
 class deriv_cache {
@@ -93,7 +90,7 @@ public:
     }
 
     // ---- observers ----
-    int degree() const { return deg_; }              // stored degree (U6)
+    int degree() const { return deg_; }              // stored degree
     int size() const { return static_cast<int>(c_.size()); }
     const T& coeff(int rank) const {
         assert(rank >= 0 && rank < size());
@@ -105,7 +102,7 @@ public:
     }
     const std::vector<T>& coeffs() const { return c_; }
 
-    // ---- in-place (degree preserving only, U1) ----
+    // ---- in-place (degree preserving only) ----
     bpoly& operator+=(const bpoly& v) {
         if (v.deg_ != deg_)
             vcp::throw_error<vcp::invalid_argument>("bfem::bpoly::operator+=: degree mismatch");
@@ -141,8 +138,8 @@ private:
 
 namespace detail {
 
-// bpoly_core plumbing: prepare(dst, n, zero_fill) with the reuse contract of
-// internal design 4.1 (resize only when the size changes; zero by assignment,
+// bpoly_core plumbing: prepare(dst, n, zero_fill) with the reuse contract
+// (resize only when the size changes; zero by assignment,
 // never by reconstruction, so mantissa memory of mpfr-like T is reused).
 struct bpoly_access {
     template <int D, typename T>
@@ -166,7 +163,7 @@ struct bpoly_access {
 // ---------------------------------------------------------------------------
 // F1: add / sub. Result degree max(n, m); the lower-degree side is lifted by
 // the L0 elevation scatter in one pass (no intermediate bpoly). Identity
-// elevation is skipped by degree comparison (U3; no L0 flag API involved).
+// elevation is skipped by degree comparison (no L0 flag API involved).
 // Aliasing dst == u or dst == v is forbidden (debug assert).
 // ---------------------------------------------------------------------------
 template <int D, typename T>
@@ -222,7 +219,7 @@ void sub_into(bpoly<D, T>& dst, const bpoly<D, T>& u, const bpoly<D, T>& v) {
             }
         }
     } else {
-        // store -v while copying (one pass, internal design 3.1), then add u
+        // store -v while copying (one pass), then add u
         detail::bpoly_access::prepare(dst, v.degree(), false);
         std::vector<T>& d = detail::bpoly_access::vec(dst);
         const std::vector<T>& a = detail::bpoly_access::vec(u);
@@ -245,7 +242,7 @@ void sub_into(bpoly<D, T>& dst, const bpoly<D, T>& u, const bpoly<D, T>& v) {
 // ---------------------------------------------------------------------------
 // F2: mul. Result degree a + b. The hot loop contains only the precomputed
 // target lookup + coefficient multiplication (no rank computation, no
-// allocation): structural check S-L1-1. Exactly 2 T-multiplications per
+// allocation). Exactly 2 T-multiplications per
 // coefficient pair (2 * N_a * N_b in total).
 // ---------------------------------------------------------------------------
 template <int D, typename T>
@@ -281,7 +278,7 @@ void scale_into(bpoly<D, T>& dst, const bpoly<D, T>& u, const T& s) {
 
 // ---------------------------------------------------------------------------
 // F4: elevate. Precondition m >= u.degree(); m == degree copies (identity by
-// degree comparison, U3 -- the L0 table is not touched in that case).
+// degree comparison -- the L0 table is not touched in that case).
 // ---------------------------------------------------------------------------
 template <int D, typename T>
 void elevate_into(bpoly<D, T>& dst, const bpoly<D, T>& u, int m) {
@@ -337,7 +334,7 @@ void dlambda_into(bpoly<D, T>& dst, const bpoly<D, T>& u, int i) {
 }
 
 // ---------------------------------------------------------------------------
-// pure-function forms (the default style, U1)
+// pure-function forms (the default style)
 // ---------------------------------------------------------------------------
 template <int D, typename T>
 bpoly<D, T> add(const bpoly<D, T>& u, const bpoly<D, T>& v) {
@@ -391,7 +388,7 @@ bpoly<D, T> operator*(const T& s, const bpoly<D, T>& u) { return scale(u, s); }
 // ---------------------------------------------------------------------------
 // F7: reference-element L2 inner product (coefficient of |T|; the physical
 // value is Layer 2's measure multiplication). c_u^T M^{a,b} c_v with the row
-// accumulation of internal design 3.3 (N_a*N_b + N_a multiplications).
+// accumulation (N_a*N_b + N_a multiplications).
 // ---------------------------------------------------------------------------
 template <int D, typename T>
 T inner(const bpoly<D, T>& u, const bpoly<D, T>& v) {
@@ -411,7 +408,7 @@ T inner(const bpoly<D, T>& u, const bpoly<D, T>& v) {
 
 // ---------------------------------------------------------------------------
 // F8: point evaluation (de Casteljau; additions and multiplications only, so
-// interval T yields an enclosure). Off the integral path by design (U8).
+// interval T yields an enclosure). Off the integral path by design.
 // ---------------------------------------------------------------------------
 template <int D, typename T>
 T eval(const bpoly<D, T>& u, const bary_point<D, T>& lam) {

@@ -38,7 +38,7 @@
 // L-shaped cross-section of the 2D sample, extruded along z.  Its re-entrant
 // feature is an EDGE running parallel to z, not a corner.  The Fichera corner
 // (a re-entrant vertex) cannot be produced by vcp::bfem::meshgen3, which only
-// meshes extruded domains -- that is the separate MG-4 track.
+// meshes extruded domains.
 //
 // Everything above the mesh is dimension-generic, so the differences from the
 // 2D sample are exactly three:
@@ -280,7 +280,7 @@ int main(void) {
     // full coefficient vector (large: ~9e5 entries at the default settings)
     // std::cout << uh_full << std::endl;
 
-    // graphics output (GRF-2): (x, y, z, uh) samples + tetrahedron
+    // graphics output: (x, y, z, uh) samples + tetrahedron
     // connectivity (0-based; MATLAB tetramesh needs cells + 1).  The full
     // mesh is large (~8e5 point rows at the default h); pass an element list
     // (output_uh_for_graphics(*N.Vh, u, elems)) to sample a subregion.

@@ -68,7 +68,7 @@ struct arnoldi_result_package {
 template <typename T, class ApplyA>
 struct arnoldi_factorization_result {
 	std::vector<std::vector<T> > V;       // basis V[0..m_actual]
-	std::vector<std::vector<T> > H;       // (m_limit+1) × m_limit Hessenberg
+	std::vector<std::vector<T> > H;       // (m_limit+1) x m_limit Hessenberg
 	std::size_t m_actual;
 	typename tsparse_scalar::real_type<T>::type beta_last;
 	std::size_t mv_count;
@@ -134,7 +134,7 @@ arnoldi_factorization_result<T, ApplyA> build_arnoldi(
 }
 
 // ---------------------------------------------------------------------------
-// Extract Hessenberg square matrix Hm (m × m portion)
+// Extract Hessenberg square matrix Hm (m x m portion)
 // ---------------------------------------------------------------------------
 template <typename T>
 std::vector<std::vector<T> > extract_hm(const std::vector<std::vector<T> >& H, const std::size_t m) {
@@ -157,8 +157,8 @@ std::vector<std::vector<T> > extract_hm(const std::vector<std::vector<T> >& H, c
 //   4. If not converged: restart from the leading Ritz vector
 //   5. Repeat until k eigenvalues converge or max_restarts reached
 //
-// ApplyA: void(const vector<T>& x, vector<T>& y)  →  y = A x
-// ApplyNorm: R(const vector<T>& v)                →  ||v||_B
+// ApplyA: void(const vector<T>& x, vector<T>& y)  ->  y = A x
+// ApplyNorm: R(const vector<T>& v)                ->  ||v||_B
 // ---------------------------------------------------------------------------
 template <typename T, class ApplyA, class ApplyNorm>
 arnoldi_result_package<T> arnoldi_eigs(
@@ -281,7 +281,7 @@ arnoldi_result_package<T> arnoldi_eigs(
 
 				// Skip exact residual check if Arnoldi bound is too large (fast exit)
 				if (arnoldi_bound > tol * R(1000) && !fac.breakdown_reason.empty()) {
-					// Happy breakdown: Krylov subspace invariant → compute exact residual
+					// Happy breakdown: Krylov subspace invariant -> compute exact residual
 				} else if (arnoldi_bound > tol * R(100) && fac.breakdown_reason.empty()) {
 					continue; // definitely not converged
 				}

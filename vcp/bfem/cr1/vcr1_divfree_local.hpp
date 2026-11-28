@@ -1,12 +1,7 @@
 // vcp/bfem/cr1/vcr1_divfree_local.hpp
-// STK-S1 (D-1): a LOCAL basis of the discrete divergence-free subspace of the
+// A LOCAL basis of the discrete divergence-free subspace of the
 // vector Crouzeix-Raviart space, written down element by element as rational
 // expressions of the vertex coordinates (two and three dimensions).
-//
-// Conforms to: sandbox/handoff/stokes_sparse/stokes_sparse_method.md (the
-//              method note, chapters 3 and 4: the mathematics) and
-//              sandbox/docs/design/STK-S1_design_v1.0.md (decision D-1: how
-//              it enters VCP).
 //
 // ---------------------------------------------------------------------------
 // (i) What this header is and is not
@@ -20,7 +15,7 @@
 // Dirichlet-reduced vector CR space (reduced vector dof d * n_r + r, the
 // numbering of vcr1_space.hpp, section (ii)).  vcr1_divfree.hpp builds an
 // EXACT basis of that kernel by an elimination over exact rational vertices;
-// stokes_constants.hpp (CONST-K) builds an interval enclosure of the basis
+// stokes_constants.hpp builds an interval enclosure of the basis
 // [-C1^{-1} C2; I] by a verified dense solve.  Both are DENSE.  This header
 // builds a SPARSE basis Z whose columns have a support fixed by the mesh
 // connectivity alone, without any elimination, and whose values are interval
@@ -33,7 +28,7 @@
 // stokes_divfree_eigen_enclosures_sparse).
 //
 // ---------------------------------------------------------------------------
-// (ii) The functions (method note, chapter 4)
+// (ii) The functions
 // ---------------------------------------------------------------------------
 // A CR function is given by its facet values (the value at the facet
 // barycentre = the facet mean); the divergence integral over an element K is
@@ -57,14 +52,14 @@
 //     through f is +-1; in every tetrahedron around e the two faces through e
 //     carry +1 and -1.
 //   tree edges: the rotational functions of all interior edges are linearly
-//     dependent, one relation per interior vertex (measured by the method
-//     note, chapter 7; not proved there).  The graph whose nodes are the
+//     dependent, one relation per interior vertex (measured, not
+//     proved).  The graph whose nodes are the
 //     interior vertices plus ONE node standing for the whole boundary and
 //     whose edges are the interior edges gets a spanning forest by a
 //     union-find sweep over the edges in ascending edge id; the functions of
 //     the forest edges are left out (tree-cotree).
 //
-// "Interior" is read off the frozen topology tables (mesh_topology2 /
+// "Interior" is read off the topology tables (mesh_topology2 /
 // mesh_topology3) and nothing else: a facet is interior when the Dirichlet
 // reduction keeps it (checked here to be the same as "not in boundary_edges
 // / boundary_faces"), a vertex is interior when no boundary facet contains
@@ -77,7 +72,7 @@
 // interval scalar as they stand.
 //
 // ---------------------------------------------------------------------------
-// (iii) Why the columns are a basis (method note, section 4.3)
+// (iii) Why the columns are a basis
 // ---------------------------------------------------------------------------
 //   [in the kernel]  the flux cancellation above holds for every actual mesh.
 //       In addition the interval product C Z is checked here to contain zero
@@ -88,11 +83,11 @@
 //       local vertex i.
 //   [dimension]      dim V_{0,h} = D n_r - N_T + c with c the number of
 //       connected components of the dual graph (elements joined through
-//       interior facets; method note, chapter 3).  c == 1 is REQUIRED and the
+//       interior facets).  c == 1 is REQUIRED and the
 //       number of columns built must be D n_r - N_T + 1, both as integer
 //       checks; otherwise vcp::verification_error.  The count differs from
 //       the formula by chi(Omega) - 1, so a domain that is not simply
-//       connected is refused here (owner ruling 3 of the STK-S1 design: no
+//       connected is refused here (no
 //       global function is added).
 //   [independence]   NOT checked in this header.  The consumer hands
 //       Z^T blockdiag(M) Z to the verified sparse eigensolver, whose entry
@@ -118,10 +113,10 @@
 // the reciprocal of its largest midpoint magnitude.  A column scaling by a
 // positive number changes neither the span nor any of the three checks.
 // The default of the argument is pow2, the value the Stokes entry passes
-// (STK-S1 G-2 ruling: the better conditioned side by default; not a change of
+// (the better conditioned side by default; not a change of
 // what is certified).
 //
-// Lexical policy (the constants layer's, STK-S1 decision D-6): no decimal
+// Lexical policy (the constants layer's): no decimal
 // literal and no floating point type keyword in the code of this file.
 // No OpenMP pragma.
 
@@ -439,7 +434,7 @@ struct vcr1_local_generator<3> {
 // local basis of section (ii) on the mesh msh, for the vector CR space V of
 // that mesh and the SCALAR Dirichlet reduction red of its boundary facets.
 //
-// Steps (STK-S1 design, D-1):
+// Steps:
 //   1. c = the number of connected components of the dual graph; c != 1 is
 //      vcp::verification_error.
 //   2. the tangential and the rotational functions, section (ii).

@@ -32,15 +32,15 @@
 #ifndef TBLAS_TBLAS_HPP
 #define TBLAS_TBLAS_HPP
 
-// tblas: 要素型 T を template parameter とする BLAS (umbrella header)
+// tblas: BLAS with the element type T as a template parameter (umbrella header)
 //
-// - 関数名は double BLAS の d を t に読み替えたもの (dgemm -> tgemm<T> など，
-//   idamax -> itamax)．引数は reference BLAS と同順 (rounding_mode はない)
-// - 行列は column-major，index は 0-based，scalar は const T& 渡し
-// - 丸めモードは扱わない．丸めモード指定が必要な場合は vblas/rdblas を使うこと
-// - 要素型 T の要件 (R1-R4) と各 routine の対応は docs/kernels/tblas.md 参照
+// - Function names are those of double BLAS with d replaced by t (dgemm -> tgemm<T> and so on,
+//   idamax -> itamax). Arguments are in the same order as reference BLAS (there is no rounding_mode)
+// - Matrices are column-major, indices are 0-based, scalars are passed as const T&
+// - The rounding mode is not handled. Use vblas/rdblas when a specified rounding mode is needed
+// - For the requirements on the element type T (R1-R4) and how each routine relates to them, see docs/kernels/tblas.md
 //
-// 提供 routine:
+// Provided routines:
 //   Level 1: tcopy tswap itamax tscal taxpy tdot tasum tnrm2
 //            trot trotg trotm trotmg
 //   Level 2: tgemv tgbmv tsymv tsbmv tspmv ttrmv ttbmv ttpmv ttrsv ttbsv ttpsv

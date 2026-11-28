@@ -47,16 +47,16 @@
 #ifndef TBLAS_TBLAS_LEVEL3_HPP
 #define TBLAS_TBLAS_LEVEL3_HPP
 
-// Level 3 BLAS (template 版)．行列は column-major．
-// 引数は reference BLAS と同順 (rounding_mode なし)，scalar は const T& 渡し．
+// Level 3 BLAS (template version). Matrices are column-major.
+// Arguments are in the same order as reference BLAS (no rounding_mode), scalars are passed as const T&.
 //
-// 実装方針:
-// - tgemm は reference dgemm と同じ列方向 algorithm (列 j ごとに独立なので並列化)
-// - tsymm / ttrmm は対称・三角格納を full dense に展開して (copy のみ，
-//   unit diag は 1, 三角の外は exact 0) tgemm に帰着する (rdblas と同方式)
-// - tsyrk / tsyr2k / tgemmtr は三角部分のみを dot 形式で直接計算する
-// - ttrsm は vblas/rdblas の leaf solver (列 sweep) の非再帰移植
-// - O(N^3) loop は列方向に独立なものだけ OpenMP 並列化する
+// Implementation policy:
+// - tgemm is the same column-oriented algorithm as reference dgemm (each column j is independent, so it is parallelized)
+// - tsymm / ttrmm expand the symmetric / triangular storage into full dense (copy only,
+//   unit diag is 1, outside the triangle is exact zero) and reduce to tgemm (the same method as rdblas)
+// - tsyrk / tsyr2k / tgemmtr compute only the triangular part directly in dot form
+// - ttrsm is a non-recursive port of the leaf solver (column sweep) of vblas/rdblas
+// - Only the O(N^3) loops that are independent in the column direction are parallelized with OpenMP
 
 #include <algorithm>
 #include <cmath>
@@ -110,7 +110,7 @@ inline void tgemm(
 
 	if (!ta) {
 		// C(:,j) := beta*C(:,j) + sum_l (alpha*opB(l,j)) * A(:,l)
-		{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+		{ // capture exceptions thrown inside the OpenMP region
 		std::atomic<bool> omp_caught(false);
 		std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -147,11 +147,11 @@ inline void tgemm(
 			}
 		}
 		if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-		} // OMP-E1
+		} // end of the exception-capturing block
 	}
 	else {
 		// C(i,j) := alpha * (A(:,i)^T . opB(:,j)) + beta*C(i,j)
-		{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+		{ // capture exceptions thrown inside the OpenMP region
 		std::atomic<bool> omp_caught(false);
 		std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -188,12 +188,12 @@ inline void tgemm(
 			}
 		}
 		if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-		} // OMP-E1
+		} // end of the exception-capturing block
 	}
 }
 
-// C := alpha*A*B + beta*C (side 'L') または C := alpha*B*A + beta*C (side 'R')
-// A は対称行列 (uplo の三角のみ参照)，C: m x n
+// C := alpha*A*B + beta*C (side 'L') or C := alpha*B*A + beta*C (side 'R')
+// A is a symmetric matrix (only the uplo triangle is referenced), C: m x n
 template <typename T>
 inline void tsymm(
 	const char side, const char uplo,
@@ -227,7 +227,7 @@ inline void tsymm(
 		return;
 	}
 
-	// 対称三角格納を full dense に展開 (copy のみ) して tgemm に帰着する
+	// Expand the symmetric triangular storage into full dense (copy only) and reduce to tgemm.
 	std::vector<T> Afull(static_cast<std::size_t>(ka) * ka, T(0));
 	det::expand_symmetric(upper, ka, A, lda, Afull.data());
 	if (lside) {
@@ -238,8 +238,8 @@ inline void tsymm(
 	}
 }
 
-// C := alpha*op(A)*op(A)^T + beta*C (uplo の三角のみ更新)
-// trans 'N': op(A) = A (n x k), trans 'T'/'C': op(A) = A^T (A は k x n)
+// C := alpha*op(A)*op(A)^T + beta*C (only the uplo triangle is updated)
+// trans 'N': op(A) = A (n x k), trans 'T'/'C': op(A) = A^T (A is k x n)
 template <typename T>
 inline void tsyrk(
 	const char uplo, const char trans,
@@ -273,8 +273,8 @@ inline void tsyrk(
 	}
 	const bool zero_beta = (beta == T(0));
 
-	// 三角部分のみ dot 形式: C(i,j) = alpha * sum_l opA(i,l)*opA(j,l) + beta*C(i,j)
-	{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+	// dot form on the triangular part only: C(i,j) = alpha * sum_l opA(i,l)*opA(j,l) + beta*C(i,j)
+	{ // capture exceptions thrown inside the OpenMP region
 	std::atomic<bool> omp_caught(false);
 	std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -313,10 +313,10 @@ inline void tsyrk(
 		}
 	}
 	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-	} // OMP-E1
+	} // end of the exception-capturing block
 }
 
-// C := alpha*op(A)*op(B)^T + alpha*op(B)*op(A)^T + beta*C (uplo の三角のみ更新)
+// C := alpha*op(A)*op(B)^T + alpha*op(B)*op(A)^T + beta*C (only the uplo triangle is updated)
 template <typename T>
 inline void tsyr2k(
 	const char uplo, const char trans,
@@ -351,9 +351,9 @@ inline void tsyr2k(
 	}
 	const bool zero_beta = (beta == T(0));
 
-	// 三角部分のみ dot 形式:
+	// dot form on the triangular part only:
 	// C(i,j) = alpha*sum_l opA(i,l)*opB(j,l) + alpha*sum_l opB(i,l)*opA(j,l) + beta*C(i,j)
-	{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+	{ // capture exceptions thrown inside the OpenMP region
 	std::atomic<bool> omp_caught(false);
 	std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -401,11 +401,11 @@ inline void tsyr2k(
 		}
 	}
 	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-	} // OMP-E1
+	} // end of the exception-capturing block
 }
 
-// B := alpha*op(A)*B (side 'L') または B := alpha*B*op(A) (side 'R')
-// A は三角行列，B: m x n
+// B := alpha*op(A)*B (side 'L') or B := alpha*B*op(A) (side 'R')
+// A is a triangular matrix, B: m x n
 template <typename T>
 inline void ttrmm(
 	const char side, const char uplo, const char transa, const char diag,
@@ -446,9 +446,9 @@ inline void ttrmm(
 		return;
 	}
 
-	// 三角行列を 0 詰め dense に展開し (copy のみ)，temp := op(A)*B (または B*op(A))
-	// を tgemm で計算して B := alpha*temp で書き戻す．
-	// 三角の外は exact な 0 との積和なので結果に影響しない (区間型でも幅は増えない)
+	// Expand the triangular matrix into zero-padded dense (copy only), compute temp := op(A)*B (or B*op(A))
+	// by tgemm, and write back with B := alpha*temp.
+	// Outside the triangle the sums of products are with exact zero, so the result is not affected (the width does not grow even for interval types)
 	const int nb = lside ? m : n;
 	std::vector<T> Adense(static_cast<std::size_t>(nb) * nb, T(0));
 	det::expand_triangular(upper, nounit, nb, A, lda, Adense.data());
@@ -460,7 +460,7 @@ inline void ttrmm(
 		tgemm('N', ntrans ? 'N' : 'T', m, n, n, T(1), B, ldb, Adense.data(), n, T(0), temp.data(), m);
 	}
 	const bool one_alpha = (alpha == T(1));
-	{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+	{ // capture exceptions thrown inside the OpenMP region
 	std::atomic<bool> omp_caught(false);
 	std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -487,11 +487,11 @@ inline void ttrmm(
 		}
 	}
 	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-	} // OMP-E1
+	} // end of the exception-capturing block
 }
 
-// op(A)*X = alpha*B (side 'L') または X*op(A) = alpha*B (side 'R') を解き，
-// B を解 X で上書きする．A は三角行列 (non-unit diag は正則を仮定)，B: m x n
+// Solve op(A)*X = alpha*B (side 'L') or X*op(A) = alpha*B (side 'R'), and
+// overwrite B with the solution X. A is a triangular matrix (assumed nonsingular for non-unit diag), B: m x n
 template <typename T>
 inline void ttrsm(
 	const char side, const char uplo, const char transa, const char diag,
@@ -534,8 +534,8 @@ inline void ttrsm(
 	const bool one_alpha = (alpha == T(1));
 
 	if (lside) {
-		// B の各列を独立に三角 solve する (列ごとに独立なので並列化できる)
-		{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+		// Triangular solve of each column of B independently (the columns are independent, so this can be parallelized)
+		{ // capture exceptions thrown inside the OpenMP region
 		std::atomic<bool> omp_caught(false);
 		std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -581,7 +581,7 @@ inline void ttrsm(
 			}
 			else {
 				if (upper) {
-					// A^T は lower: 前進代入 (dot 形式)
+					// A^T is lower: forward substitution (dot form)
 					for (int jj = 0; jj < m; jj++) {
 						const T* a = A + static_cast<std::size_t>(lda) * jj;
 						T temp = b[jj];
@@ -595,7 +595,7 @@ inline void ttrsm(
 					}
 				}
 				else {
-					// A^T は upper: 後退代入 (dot 形式)
+					// A^T is upper: back substitution (dot form)
 					for (int jj = m - 1; jj >= 0; jj--) {
 						const T* a = A + static_cast<std::size_t>(lda) * jj;
 						T temp = b[jj];
@@ -616,11 +616,11 @@ inline void ttrsm(
 			}
 		}
 		if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-		} // OMP-E1
+		} // end of the exception-capturing block
 	}
 	else {
-		// 列 sweep solve: X_j = (alpha*B_j - sum_{先行 i} X_i * coef(i,j)) / diag(j)
-		// 列の処理順は先行列のみに依存するように選ぶ (列間に依存があるため逐次)
+		// Column-sweep solve: X_j = (alpha*B_j - sum_{preceding i} X_i * coef(i,j)) / diag(j)
+		// The processing order of the columns is chosen so that each column depends only on the preceding columns (sequential, because the columns depend on each other)
 		const bool ascending = (upper == ntrans);
 		for (int jj = 0; jj < n; jj++) {
 			const int j = ascending ? jj : n - 1 - jj;
@@ -633,7 +633,7 @@ inline void ttrsm(
 			const int i0 = ascending ? 0 : j + 1;
 			const int i1 = ascending ? j : n;
 			for (int i = i0; i < i1; i++) {
-				// coef(i,j): op(A)(i,j)，ntrans なら A(i,j)，trans なら A(j,i)
+				// coef(i,j): op(A)(i,j), A(i,j) for ntrans, A(j,i) for trans
 				const T aij = ntrans ? A[i + static_cast<std::size_t>(lda) * j] : A[j + static_cast<std::size_t>(lda) * i];
 				if (aij == T(0)) {
 					continue;
@@ -653,8 +653,8 @@ inline void ttrsm(
 	}
 }
 
-// C の uplo 三角部分のみ := alpha*op(A)*op(B) + beta*C (C: n x n, op(A): n x k,
-// op(B): k x n)．reference BLAS の GEMMTR (LAPACK 3.12.1 で追加) に対応する．
+// Only the uplo triangular part of C := alpha*op(A)*op(B) + beta*C (C: n x n, op(A): n x k,
+// op(B): k x n). Corresponds to GEMMTR of reference BLAS (added in LAPACK 3.12.1).
 template <typename T>
 inline void tgemmtr(
 	const char uplo, const char transa, const char transb,
@@ -694,8 +694,8 @@ inline void tgemmtr(
 	}
 	const bool zero_beta = (beta == T(0));
 
-	// 三角部分のみ dot 形式: C(i,j) = alpha * sum_l opA(i,l)*opB(l,j) + beta*C(i,j)
-	{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+	// dot form on the triangular part only: C(i,j) = alpha * sum_l opA(i,l)*opB(l,j) + beta*C(i,j)
+	{ // capture exceptions thrown inside the OpenMP region
 	std::atomic<bool> omp_caught(false);
 	std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -727,7 +727,7 @@ inline void tgemmtr(
 		}
 	}
 	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-	} // OMP-E1
+	} // end of the exception-capturing block
 }
 
 } // namespace vcp

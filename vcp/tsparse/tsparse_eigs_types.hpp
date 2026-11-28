@@ -55,9 +55,9 @@ namespace vcp {
 		bicgstab,
 		gmres,
 		sparse_lu,
-		// LSS-1 P-1 (D-1): appended LAST -- existing enumerator order/values
-		// are unchanged.  LSS-2 D-1: resolved in policy_lss_with_info_impl
-		// BEFORE the method switch to sparse_lu UNCONDITIONALLY (the former
+		// Appended LAST.  Resolved in policy_lss_with_info_impl
+		// BEFORE the method switch to sparse_lu UNCONDITIONALLY (there is no
+		// symmetric -> conjugate_gradient rule: CG needs SPD,
 		// symmetric -> conjugate_gradient rule was withdrawn: CG needs SPD,
 		// which is not cheaply decidable).  The returned result.method is the
 		// RESOLVED method, never auto_select.
@@ -89,9 +89,7 @@ namespace vcp {
 		preconditioner_type preconditioner;
 		vcp::sparse_lu_options<T> sparse_lu;
 
-		// LSS-1 P-1 (D-1): default method changed conjugate_gradient ->
-		// auto_select.  All other field defaults are unchanged.
-		// LSS-2: default stays auto_select; auto_select now means sparse_lu.
+		// The default method is auto_select, which means sparse_lu.
 		linear_solve_options()
 			: method(linear_solver_method::auto_select), max_iter(1000),
 			  tol(vcp::tsparse_scalar::decimal_power_negative<real_type>(12)),
@@ -100,7 +98,7 @@ namespace vcp {
 	};
 
 	// -----------------------------------------------------------------------
-	// eig_shift_invert_solver (E-A1)
+	// eig_shift_invert_solver
 	//
 	// Inner linear solver used by the shift-invert eigensolver paths
 	// (standard shift_invert_lanczos / shift_invert_arnoldi and the
@@ -136,18 +134,18 @@ namespace vcp {
 		unsigned int random_seed;
 		bool random_start;
 		bool compute_residual_history;
-		// E-A1: inner solver selection for the shift-invert paths
-		// (default: sparse_lu direct solve; D-1).
+		// Inner solver selection for the shift-invert paths
+		// (default: sparse_lu direct solve).
 		eig_shift_invert_solver shift_invert_solver;
-		// E-A1: sparse LU options passed through to the shift-invert LU
+		// Sparse LU options passed through to the shift-invert LU
 		// operator (read only when shift_invert_solver == sparse_lu).
 		// Default construction = auto_select / threshold_partial /
-		// iterative_refinement = true (D-3).
+		// iterative_refinement = true.
 		vcp::sparse_lu_options<T> shift_invert_lu;
-		// EIG-4 T-3 (D4-3, opt-in; B-27): when true, the Krylov-Schur and
+		// Opt-in: when true, the Krylov-Schur and
 		// dense return paths MAY return converged complex-conjugate pairs via
 		// eig_result::eigenvalues_imag / complex_pair_count.  When false
-		// (default) the honest complex-pair refusal (EIG-3 D3-2) is preserved
+		// (default) the complex-pair refusal is preserved
 		// bit-for-bit.
 		bool allow_complex_pairs;
 
@@ -182,7 +180,7 @@ namespace vcp {
 		real_type initial_residual_norm;
 		linear_solver_method method;
 
-		// SLU-GT1 D5: residual fields are initialized to real_type(0), NOT an
+		// Residual fields are initialized to real_type(0), NOT an
 		// infinity sentinel.  `converged` is the ONLY validity witness: when
 		// converged == false the residual_norm / absolute_ / relative_ fields
 		// are undefined values and must not be read.
@@ -196,12 +194,12 @@ namespace vcp {
 	// -----------------------------------------------------------------------
 	// eig_result<T>
 	//
-	// Meaning of converged == true (EIG-0 contract, C-1/C-2/C-4):
-	//   (C-1) every returned eigenpair satisfies the residual acceptance test
+	// Meaning of converged == true:
+	//   (i)   every returned eigenpair satisfies the residual acceptance test
 	//         re-evaluated with the EXACT operator at termination, and
-	//   (C-2) at termination no unconverged Ritz candidate was certainly
+	//   (ii)  at termination no unconverged Ritz candidate was certainly
 	//         visible inside (more target-preferred than) the returned set.
-	//   (C-4) converged == true is NOT a completeness guarantee: Krylov
+	//   (iii) converged == true is NOT a completeness guarantee: Krylov
 	//         subspace methods cannot see eigenspaces orthogonal to the start
 	//         vector, so "the k target-side eigenvalues were all found" cannot
 	//         be certified by any such solver.  Rigorous enclosure /
@@ -213,9 +211,9 @@ namespace vcp {
 		typedef typename vcp::tsparse_scalar::real_type<T>::type real_type;
 		typedef typename eig_value_traits<T>::complex_type eigenvalue_type;
 		std::vector<T> eigenvalues;
-		// EIG-4 T-3 (D4-3, WR/WI): imaginary parts of the returned values.
-		// Empty (default) = all returned values are real (bit-compatible with
-		// the pre-EIG-4 result).  Non-empty = same length as `eigenvalues`;
+		// WR/WI: imaginary parts of the returned values.
+		// Empty (default) = all returned values are real.
+		// Non-empty = same length as `eigenvalues`;
 		// complex-conjugate pairs are ADJACENT with the real_schur_result
 		// convention: entries (i, i+1) carry (re, re) in `eigenvalues` and
 		// (+im, -im) here, and eigenvectors[i] / eigenvectors[i+1] hold the
@@ -254,7 +252,7 @@ namespace vcp {
 		bool used_shift_invert;
 		bool used_generalized_operator;
 		std::size_t used_subspace_dim;
-		// E-A1 E4: the inner_* / factorization_* diagnostics below carry
+		// The inner_* / factorization_* diagnostics below carry
 		// per-solver meanings on the shift-invert paths, depending on
 		// eig_options::shift_invert_solver:
 		//
@@ -282,39 +280,34 @@ namespace vcp {
 		std::string inner_failure_reason;
 		std::string factorization_diagnostics;
 		std::size_t factorization_zero_pivots;
-		// EIG-6 F-2'(G-2B.1 承認。末尾追加・既存フィールド無変更 — EIG-4 の
-		// WR/WI 追加と同じ規律):
-		// (e-2) si_lanczos の λ 形式 lock 併記ゲートが消費した A·x 積の別建て
-		// 計上(matrix_vector_products にも 1:1 で含まれる。ゲート未使用経路では
-		// 常に 0)。
+		// Separate count of the A*x products consumed by the lambda-form lock gate (OR alternative)
+		// of si_lanczos (also included 1:1 in matrix_vector_products. Always 0 on
+		// paths that do not use the gate).
 		std::size_t lambda_gate_products;
-		// (f-3) θ シフト磨きが行った追加 LU 分解回数(E-A1 si_lanczos front の
-		// pack 時磨きのみ。磨き solve は linear_solves に 1:1 計上済み。
-		// 分解は mv 通貨の対象外のため、利用者が観測できるよう正式公開する)。
+		// Number of additional LU factorizations performed by the theta-shift polish (only the
+		// pack-time polish of the si_lanczos front. The polish solves are already counted 1:1 in linear_solves.
+		// Factorizations are outside the mv currency, so the count is made public for the user to observe).
 		std::size_t polish_factorizations;
-		// EIG-7 β(G-0.1 承認・B-44。末尾追加・既存フィールド無変更):
-		// KS 系経路の「確認ソルブ」(pool 完成後の pool 直交ソルブ)内で消費された
-		// リスタート数の**累計**(cap 到達で放棄されたソルブの分も含む)。
-		// 確認機構を持たない経路では常に 0。mv/solve の計上は従来どおり 1:1 で、
-		// 本フィールドは内訳診断のみ。
+		// **Cumulative** number of restarts consumed inside the "confirmation solves" (pool-orthogonal
+		// solves after the pool is complete) of the KS paths (including solves abandoned on reaching the cap).
+		// Always 0 on paths without the confirmation mechanism. The mv/solve counting stays 1:1 as before;
+		// this field is a breakdown diagnostic only.
 		std::size_t confirm_restarts;
-		// EIG-10 案 (b)(G-0.1 承認・(c-1) 改訂。末尾追加・既存フィールド無変更):
-		// si_lanczos back-half の D-17d 委譲(KS μ コアへの残予算 1 回委譲)が
-		// 消費した matrix-vector 積の別建て計上(matrix_vector_products にも
-		// 1:1 で含まれる — B-38)。0 = 委譲不発火(休眠)。委譲を試行したが
-		// 不採用(all-or-nothing で元の正直結果を返却)の場合も消費分を記録する。
+		// Separate count of the matrix-vector products consumed by the delegation of the si_lanczos
+		// back-half (a one-time delegation of the remaining budget to the KS mu core) (also included
+		// 1:1 in matrix_vector_products). 0 = delegation not fired (dormant). When the delegation was tried but
+		// not adopted (all-or-nothing: the original result is returned), the consumed amount is still recorded.
 		std::size_t ks_rescue_products;
-		// VCP-C1 C1-10(末尾追加・既存フィールド無変更 --- EIG-4 / EIG-6 / EIG-7 の
-		// 末尾追加と同じ規律): veigs.m の [lambda, ind_range] に対応する確定番号と、
-		// 要求順位の証明結果。index_lo[i]..index_hi[i] は eigenvalues[i] が含む
-		// 固有値の、全固有値を昇順に並べたときの確定番号の範囲(1 始まり)。長さは
-		// eigenvalues.size() と同じ(クラスターの重複分は同じ範囲を繰り返す)。
-		// 番号を確定しないポリシー・経路(spmats / spumar / spcmodumar)では空。
+		// Certified indices corresponding to [lambda, ind_range] of veigs.m, and the result of
+		// the proof of the requested rank. index_lo[i]..index_hi[i] is the range of the certified indices
+		// (1-based), with all eigenvalues in ascending order, of the eigenvalues contained in eigenvalues[i].
+		// The length equals eigenvalues.size() (the duplicates of a cluster repeat the same range).
+		// Empty for policies and paths that do not certify the indices (spmats / spumar / spcmodumar).
 		std::vector<std::size_t> index_lo, index_hi;
-		// rank_certified: 0 = 未検査(順位を検査しないポリシー・経路、または
-		// target_rank_check = off)/ 1 = 要求した順位(sa / la は端、sm / lm /
-		// target_* は最も近い・最も大きい)であることを証明済み / -1 = 証明できず
-		// (既定 record では返却はそのまま、require ではここに来ない = 無主張)。
+		// rank_certified: 0 = not checked (a policy or path that does not check the rank, or
+		// target_rank_check = off) / 1 = certified to be the requested rank (sa / la: the extreme end; sm / lm /
+		// target_*: the nearest, the largest) / -1 = could not be certified
+		// (with the default record the result is returned as is; with require control does not reach here = no claim).
 		int rank_certified;
 
 		eig_result()
@@ -324,7 +317,7 @@ namespace vcp {
 			  returned_real_count(0), returned_complex_count(0), converged_count(0),
 			  iterations(0), matrix_vector_products(0), linear_solves(0),
 			  residuals_absolute(), residuals_relative(),
-			  // SLU-GT1 D5: initialized to real_type(0); valid only when
+			  // Initialized to real_type(0); valid only when
 			  // `converged` (or an explicit residual computation) sets them.
 			  residual_norm_absolute(real_type(0)),
 			  residual_norm_relative(real_type(0)),

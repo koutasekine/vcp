@@ -1,12 +1,9 @@
 // vcp/bfem/c1/c1_reduce.hpp
-// Phase 6 (2D C1 Argyris family): boundary constraint generation
-// c1_boundary(kind) with the normative corner classification (v0.2, B-3),
-// feeding the rational-coefficient linear_reduction overload (C1-6).
+// 2D C1 Argyris family: boundary constraint generation
+// c1_boundary(kind) with the normative corner classification,
+// feeding the rational-coefficient linear_reduction overload.
 //
-// Conforms to: C1 external design v0.2 (section 7) and
-//              C1 internal design v0.2 (section 7).
-//
-// Corner classification (normative table of external design 7): a boundary
+// Corner classification (normative table): a boundary
 // vertex v with incident LISTED edges is classified by the exact
 // collinearity of the edge tangents (certified sign of the 2 x 2 cross
 // product, the sv_singular family of decisions):
@@ -15,27 +12,27 @@
 //       Hessian:  1 row  t^T H t = 0
 //   2 direction classes ("true corner"):
 //       gradient: 2 rows == grad u = 0             (degenerates to simple
-//                                                   eliminations -- B-3)
+//                                                   eliminations)
 //       Hessian:  2 rows t_i^T H t_i = 0 (i = 1, 2; independent by the
 //                 Veronese image of distinct directions)
 //   >= 3 direction classes: gradient as the corner; Hessian: H = 0 (3
 //       simple rows -- the t^T H t system reaches full rank);
 //   interval-indeterminate collinearity: fail-fast with
-//       c1_indeterminate_corner (SV-4 contract).
+//       c1_indeterminate_corner.
 // clamped (u = du/dnu = 0) adds the edge ND rows, forces grad u = 0 at every
 // listed vertex and extends the straight-boundary Hessian rows to
 // { t^T H t = 0, t^T H nu = 0 } (corners: H = 0). simply-supported shares
 // the ESSENTIAL row set with the homogeneous Dirichlet kind (the moment
-// condition is natural, not essential -- recorded in the usage document).
+// condition is natural, not essential).
 //
 // Coordinates: the classification decides on T through
 // c1_coord_traits<T>::sign (certified; interval indeterminate throws); the
 // row coefficients are EXACT rationals obtained through
-// c1_coord_traits<T>::to_rational (coordinate differences -- the C1-6
-// requirement basis). The trait is specialized here for detail::rational;
+// c1_coord_traits<T>::to_rational (coordinate differences). The trait is
+// specialized here for detail::rational;
 // other scalars opt in on the user/test side (the convert_traits pattern).
 //
-// No division operator appears in this file (G-C1-1); the rational-stage
+// No division operator appears in this file; the rational-stage
 // divisions of the elimination run inside sv/linear_reduction.hpp.
 
 #ifndef VCP_BFEM_C1_C1_REDUCE_HPP
@@ -86,7 +83,7 @@ struct c1_coord_traits<detail::rational> {
 
 enum c1_boundary_kind {
     c1_bc_dirichlet,           // u = 0 (essential rows of the 2nd order case)
-    c1_bc_simply_supported,    // same ESSENTIAL rows as dirichlet (recorded)
+    c1_bc_simply_supported,    // same ESSENTIAL rows as dirichlet
     c1_bc_clamped              // u = 0 and du/dnu = 0
 };
 
@@ -191,7 +188,7 @@ std::vector<sv_constraint_q> c1_boundary(c1_space<D, T, P, SP>& sp, int m,
         detail::c1_push_single(out, dm.vertex_dof(v, 0));
         // gradient rows
         if (kind == c1_bc_clamped || classes >= 2) {
-            // grad u = 0: the simple-elimination degeneration (B-3)
+            // grad u = 0: the simple-elimination degeneration
             detail::c1_push_single(out, dm.vertex_dof(v, 1));
             detail::c1_push_single(out, dm.vertex_dof(v, 2));
         } else {

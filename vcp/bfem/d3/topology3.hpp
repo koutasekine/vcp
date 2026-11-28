@@ -1,12 +1,9 @@
 // vcp/bfem/d3/topology3.hpp
-// Phase 5a (3D common infrastructure): tetrahedral mesh topology (detail) --
+// 3D common infrastructure: tetrahedral mesh topology (detail) --
 // edge/face tables, face orientation permutation sigma + parity, boundary
 // face detection, and THE single implementation point of the face convention.
 //
-// Conforms to: 3D common external design v0.1 (sections 2, 3) and
-//              3D common internal design v0.1 (section 2).
-//
-// Face convention (external design section 2, normative):
+// Face convention (normative):
 //  - canonical face  = ascending global triple (g0 < g1 < g2), faces ordered
 //    lexicographically by that triple;
 //  - local face k    = the face opposite local vertex k; its local vertex
@@ -18,10 +15,10 @@
 //
 // Non-manifold check: a FACE shared by 3+ elements is rejected
 // (vcp::invalid_argument). Edges are intentionally NOT multiplicity-checked:
-// in 3D an edge may be shared by arbitrarily many elements (AX3D-3).
+// in 3D an edge may be shared by arbitrarily many elements.
 //
-// The 2D topology (vcp/bfem/dofmap.hpp) is frozen; this is a parallel
-// D = 3 implementation, no 2D code is touched.
+// This is a D = 3 implementation parallel to the 2D topology
+// (vcp/bfem/dofmap.hpp).
 
 #ifndef VCP_BFEM_D3_TOPOLOGY3_HPP
 #define VCP_BFEM_D3_TOPOLOGY3_HPP
@@ -43,8 +40,8 @@ namespace detail {
 // ---------------------------------------------------------------------------
 // static local tables (normative):
 //  - local edges in the lexicographic order of the local vertex pairs
-//    01, 02, 03, 12, 13, 23 (internal design 2.1)
-//  - local face k = ascending local numbers excluding k (external design 2-2)
+//    01, 02, 03, 12, 13, 23
+//  - local face k = ascending local numbers excluding k
 // ---------------------------------------------------------------------------
 struct tet_local {
     static int edge_vertex(int le, int side) {           // le in [0,6), side in {0,1}
@@ -71,8 +68,8 @@ struct tet_local {
 };
 
 // ---------------------------------------------------------------------------
-// THE single implementation point of the face convention (internal design
-// section 5, S-5A-2): a degree-m 3D multi-index alpha with alpha_k == 0 is
+// THE single implementation point of the face convention:
+// a degree-m 3D multi-index alpha with alpha_k == 0 is
 // mapped to the face multi-index (b0, b1, b2) in the CANONICAL (ascending
 // global) vertex order of the face:
 //   beta_local[i] = alpha[ face_vertex(k, i) ]   (local ascending order)
@@ -178,7 +175,7 @@ private:
             std::size_t j = i;
             while (j < rs.size() && rs[j].vmin == rs[i].vmin && rs[j].vmax == rs[i].vmax) ++j;
             // NOTE: no multiplicity limit here -- in 3D an edge may be shared
-            // by any number of elements (AX3D-3); only FACES carry the
+            // by any number of elements; only FACES carry the
             // non-manifold check (build_faces).
             std::array<int, 2> ev = { { rs[i].vmin, rs[i].vmax } };
             tp.edges.push_back(ev);

@@ -3,12 +3,12 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLDL-SH SH-0 -- shift assembly plan for the A - sigma*B iteration (B2).
+// Shift assembly plan for the A - sigma*B iteration.
 //
 // sparse_ldl_shift_plan<T, Index> precomputes, ONCE per (pattern(A),
 // pattern(B)) pair, everything the sigma loop of ldl_shift_handle needs to
 // assemble the LOWER-triangle CSC values of A - sigma*B in a single O(nnz)
-// pass (design SLDL-SH v1 SS2.1):
+// pass:
 //
 //   - the merged lower-triangle CSC pattern  pattern(A) U pattern(B)
 //     (rows ascending per column, no duplicates).  When B is omitted the
@@ -18,29 +18,29 @@
 //   - index maps mapA / mapB ALIGNED WITH THE INPUT val ARRAYS: entry k of
 //     the input CSC lands at merged position mapA[k] (resp. mapB[k]).
 //     A strictly-upper stored entry maps to -1 and is ignored, mirroring the
-//     factorization's lower-triangle-only read (ldl design v2 SS1.2).
+//     factorization's lower-triangle-only read.
 //   - diag_pos[j] (B omitted only): the merged position of (j, j).
 //
-// build_values(sigma, valA, valB, out) then performs the P2-compliant
+// build_values(sigma, valA, valB, out) then performs the
 // T-generic one-pass assembly
 //
 //     out = 0;  out[mapA[k]] += valA[k];  out[mapB[k]] -= sigma * valB[k];
 //     (B omitted:                         out[diag_pos[j]] -= sigma;)
 //
 // out is (re)sized with assign(), so a caller that reuses the same vector
-// performs NO dynamic allocation from the second call on (STOP-1 ruling A-1).
+// performs NO dynamic allocation from the second call on.
 // Cancellation may leave exact zeros in out; that is intentional -- the
 // numeric kernels accept explicit zeros and the certified-zero drop happens
 // at their output boundary, exactly as in the one-shot path.
 //
 // Unlike the other tsparse_sparse_ldl_*_impl.hpp files this header is NOT
-// injected by tsparse_sparse_ldl.hpp (which is frozen for this track): it is
-// SELF-CONTAINED and is included at file scope by the B2 policy layer
+// injected by tsparse_sparse_ldl.hpp: it is
+// SELF-CONTAINED and is included at file scope by the policy layer
 // (vcp/spmats_base/spmats_ldl_shift.hpp).  Including it directly is fine.
 //
-// Scalar contract: module scalar contract of tsparse_scalar.hpp (SLU-GT1 D8)
+// Scalar contract: module scalar contract of tsparse_scalar.hpp
 // -- the value pass uses T arithmetic only (no comparisons, no abs); the
-// pattern part is T-independent integer code (P4/P6-safe).
+// pattern part is T-independent integer code.
 
 #ifndef VCP_TSPARSE_SPARSE_LDL_SHIFT_PLAN_IMPL_HPP
 #define VCP_TSPARSE_SPARSE_LDL_SHIFT_PLAN_IMPL_HPP
@@ -76,7 +76,7 @@ struct sparse_ldl_shift_plan {
                   "sparse LDL Index must be signed");
 
     // Every field is filled by the constructor and never modified afterwards
-    // (read-only after construction; the B2 handle shares plans as const).
+    // (read-only after construction; the shift handle shares plans as const).
     sparse_ldl_shift_plan_status status;
     Index n;
     bool has_B;
@@ -125,7 +125,7 @@ struct sparse_ldl_shift_plan {
     // build_values -- the sigma-dependent O(nnz) assembly pass (T-generic).
     // Returns false (out contents unspecified) when the plan is not built or
     // an input val array does not match the pattern the plan was built from;
-    // never throws (P3).  valB must be empty when the plan has no B.
+    // never throws.  valB must be empty when the plan has no B.
     // -----------------------------------------------------------------------
     bool build_values(const T& sigma,
                       const std::vector<T>& valA,

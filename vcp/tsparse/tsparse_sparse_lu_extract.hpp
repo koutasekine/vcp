@@ -3,9 +3,9 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// LUX-0: extraction of the L / U / p / q factors from a baseline-CSC sparse
-// LU factorization object, in the COMMON OUTPUT CONVENTION (design
-// lux_design_v0 SSC, shared with spumar):
+// Extraction of the L / U / p / q factors from a baseline-CSC sparse
+// LU factorization object, in the COMMON OUTPUT CONVENTION (shared
+// with spumar):
 //
 //     P . A . Q = L . U
 //     L: unit lower triangular (unit diagonal EXPLICITLY stored, value T(1)),
@@ -14,7 +14,7 @@
 //         (P A Q)(i, j) = A(p[i], q[j]),
 //     permutation matrices:  P(k, p[k]) = 1,  Q(q[k], k) = 1.
 //
-// Mapping from the SLU internal convention (P-1, frozen decision; see
+// Mapping from the sparse LU internal convention (see
 // tsparse_sparse_lu_inverse_row.hpp header for the operator convention):
 //     solve pipeline (equilibration disabled, Dr/Dc empty):
 //         x = Q_op U^{-1} L^{-1} P_op b,
@@ -22,19 +22,18 @@
 //     hence  A^{-1} = Q_op U^{-1} L^{-1} P_op  =>  P_op A Q_op = L U,  and
 //     (P_op A Q_op)(i, j) = A(row_perm[i], col_perm[j]),  therefore
 //         p = row_perm,  q = col_perm   (both copied new->old, unchanged).
-//     The correctness of this mapping is MACHINE-VERIFIED by the A(p,q) = LU
-//     residual gate (G-X0.1); it must never be adjusted by guesswork.
+//     This mapping must never be adjusted by guesswork.
 //
-// Scope (P-3/P-4/P-5 frozen decisions; P-11..P-14 added by LUX-3):
-//   - baseline_csc AND supernodal storage kinds (LUX-3, P-11).  Unknown
+// Scope:
+//   - baseline_csc AND supernodal storage kinds.  Unknown
 //     storage kinds -> unsupported_storage.
-//   - supernodal dispatch mirrors fac.solve() (SLU-8R.5.5.1 priority):
+//   - supernodal dispatch mirrors fac.solve():
 //       * accepted A_eff-origin storage (valid && source_of_truth &&
 //         true_numeric_source && !supernodes.empty(), the same predicate as
 //         can_use_supernodal_storage_solve): flatten the supernodal panels /
-//         U_segments (survey: LUX-3_S0_survey.md SS1.4 mapping).
+//         U_segments.
 //       * transitional storage (true_numeric_source == false): the panel
-//         values are NOT the numeric source (R.5.5.2 in-place may-modify
+//         values are NOT the numeric source (in-place may-modify
 //         contract); extraction falls back to the baseline CSC factors,
 //         exactly like the solve dispatch.  storage_kind_extracted records
 //         which route produced the output.
@@ -48,10 +47,9 @@
 //     the baseline storage are NOT copied (spmats invariant: explicit zeros
 //     are never stored).  The zero-drop test uses the same  v == T(0)  rule
 //     as the spmats validators and the LDL D assembly (certified-zero drop);
-//     it is the single sanctioned T comparison of this layer (P-3 overrides
-//     the general B-2 no-T-comparison rule for exactly this drop).
+//     it is the single sanctioned T comparison of this layer.
 //   - otherwise the extraction performs ONLY index manipulation and value
-//     copies (B-2).  The unit-diagonal constant T(1) of L is the single
+//     copies.  The unit-diagonal constant T(1) of L is the single
 //     sanctioned T construction.
 //
 // Non-throwing contract: every runtime failure is reported through the
@@ -74,13 +72,13 @@
 namespace vcp {
 
 // ===========================================================================
-// Status / result types (design lux_design_v0 SS1)
+// Status / result types
 // ===========================================================================
 
 enum class sparse_lu_extract_status {
     success,
     invalid_factorization,   // fac.valid() == false (the factorization failed)
-    unsupported_storage,     // unknown storage kind (supernodal supported since LUX-3)
+    unsupported_storage,     // unknown storage kind
     unsupported_options,     // equilibrated factor (Dr or Dc non-identity)
     internal_error
 };
@@ -110,11 +108,11 @@ struct sparse_lu_extracted {
     std::vector<Index> U_col_ptr, U_row_ind;
     std::vector<T>     U_val;
 
-    std::vector<Index> p, q;   // SSC new->old convention: A(p,q) = L U
+    std::vector<Index> p, q;   // new->old convention: A(p,q) = L U
 
     Index nnz_L, nnz_U;
 
-    // LUX-3 (P-11): storage kind the factors were actually read from.
+    // Storage kind the factors were actually read from.
     // Meaningful only when status == success.  For a supernodal factor this
     // is `supernodal` when the accepted A_eff-origin storage was flattened,
     // and `baseline_csc` when the transitional CSC fallback route was taken
@@ -171,7 +169,7 @@ bool copy_factor_sorted_(const csc_storage<T, Index>& M,
             } else {
                 if (r > j) return false;          // lower entry in U: malformed
             }
-            if (M.values[sk] == T(0)) continue;   // exact zero: not stored (P-3)
+            if (M.values[sk] == T(0)) continue;   // exact zero: not stored
             pos.push_back(k);
         }
 
@@ -197,12 +195,12 @@ bool copy_factor_sorted_(const csc_storage<T, Index>& M,
 }
 
 // ===========================================================================
-// LUX-3 (P-11..P-14): supernodal storage extraction
+// Supernodal storage extraction
 // ===========================================================================
 
 // Index-level structural validation of a supernodal_lu_storage before
-// flattening (no T arithmetic; mirrors the invariants the SS18.2 native solve
-// relies on and the self-symbolic builder self-checks, SLU-MF2 SS12.5):
+// flattening (no T arithmetic; mirrors the invariants the storage-native solve
+// relies on and the self-symbolic builder self-checks):
 //   - supernodes form a contiguous partition of [0, n)
 //   - row_indices: size >= num_cols, strictly ascending, row_indices[c] ==
 //     first_col + c for the pivot block, all < n
@@ -315,9 +313,9 @@ void copy_or_identity_perm_(const std::vector<Index>& perm,
 
 // Transitional-storage fallback: extract the baseline CSC factors, mirroring
 // the fac.solve() CSC fallback (the panel values of a transitional supernodal
-// storage are NOT the numeric source, R.5.5.2 may-modify contract).  Same
-// gates and steps as the baseline route of sparse_lu_extract_factors (P-4
-// order after the storage dispatch); storage_kind_extracted records the
+// storage are NOT the numeric source, may-modify contract).  Same
+// gates and steps as the baseline route of sparse_lu_extract_factors;
+// storage_kind_extracted records the
 // baseline_csc origin.  May throw (vcp::error from the structural validator);
 // the caller's net maps it to internal_error.
 template <class T, class Index>
@@ -358,8 +356,8 @@ extract_baseline_csc_factors_(const baseline_lu_storage<T, Index>& lu,
     return out;
 }
 
-// Supernodal-storage extraction (LUX-3 core).  Flattens the accepted
-// A_eff-origin supernodal storage into the SSC-convention CSC factors:
+// Supernodal-storage extraction.  Flattens the accepted
+// A_eff-origin supernodal storage into the common-convention CSC factors:
 //   panel diag block col c: rows r < c -> U, r == c -> U diagonal,
 //                           r > c -> L; off-diagonal panel rows -> L;
 //   U_segments (per u_seg_col_ptr) -> U rows < first_col;
@@ -367,11 +365,11 @@ extract_baseline_csc_factors_(const baseline_lu_storage<T, Index>& lu,
 //   alignment padding rows (>= row_count) are never read;
 //   exact zeros (dense-panel fill / relaxed-amalgamation padding /
 //   dense-front-model superset) are dropped by the sanctioned  v == T(0)
-//   rule (P-12 == P-3).  All other work is index manipulation and value
-//   copies (P-14).
+//   rule.  All other work is index manipulation and value
+//   copies.
 // L columns are emitted directly ascending (row_indices is strictly
 // ascending); U columns sort the U_segments part by row index (ascending
-// order there is NOT code-guaranteed; survey SS1.6) with an index-only
+// order there is NOT code-guaranteed) with an index-only
 // comparator, then append the diag-block part (all rows >= first_col).
 // May throw only through std::vector; caller's net maps to internal_error.
 template <class T, class Index>
@@ -418,7 +416,7 @@ extract_supernodal_factors_(const supernodal_lu_storage<T, Index>& st,
             out.L_row_ind.push_back(static_cast<Index>(gc));
             out.L_val.push_back(T(1));
             for (std::size_t r = c + 1u; r < rcnt; ++r) {
-                if (col[r] == T(0)) continue;      // P-12 drop
+                if (col[r] == T(0)) continue;      // exact zero: not stored
                 out.L_row_ind.push_back(d.row_indices[r]);
                 out.L_val.push_back(col[r]);
             }
@@ -436,7 +434,7 @@ extract_supernodal_factors_(const supernodal_lu_storage<T, Index>& st,
                 const std::size_t ke =
                     base + static_cast<std::size_t>(d.u_seg_col_ptr[c + 1u]);
                 for (std::size_t k = kb; k < ke; ++k) {
-                    if (st.U_segments.values[k] == T(0)) continue;   // P-12 drop
+                    if (st.U_segments.values[k] == T(0)) continue;   // exact zero: not stored
                     useg_rows.push_back(st.U_segments.row_ind[k]);
                     useg_vals.push_back(st.U_segments.values[k]);
                 }
@@ -460,7 +458,7 @@ extract_supernodal_factors_(const supernodal_lu_storage<T, Index>& st,
                 out.U_val.push_back(useg_vals[order[i]]);
             }
             for (std::size_t r = 0; r <= c; ++r) {
-                if (col[r] == T(0)) continue;      // P-12 drop
+                if (col[r] == T(0)) continue;      // exact zero: not stored
                 out.U_row_ind.push_back(d.row_indices[r]);
                 out.U_val.push_back(col[r]);
             }
@@ -468,7 +466,7 @@ extract_supernodal_factors_(const supernodal_lu_storage<T, Index>& st,
         }
     }
 
-    copy_or_identity_perm_(st.row_perm, n, out.p);   // P-13 == P-1
+    copy_or_identity_perm_(st.row_perm, n, out.p);
     copy_or_identity_perm_(st.col_perm, n, out.q);
 
     out.nnz_L = static_cast<Index>(out.L_row_ind.size());
@@ -482,8 +480,8 @@ extract_supernodal_factors_(const supernodal_lu_storage<T, Index>& st,
 
 // ===========================================================================
 // sparse_lu_extract_factors
-// Reads a CONSTRUCTED factorization object (the SLU call sites are
-// unchanged; this function only reads) and returns the SSC-convention
+// Reads a CONSTRUCTED factorization object (this function only reads) and
+// returns the common-convention
 // factors.  Non-throwing: all outcomes are status values.
 // ===========================================================================
 template <class T, class Index>
@@ -493,13 +491,13 @@ sparse_lu_extract_factors(const sparse_lu_factorization<T, Index>& fac)
     sparse_lu_extracted<T, Index> out;
 
     try {
-        // ---- entry gates, P-4 priority order ----
+        // ---- entry gates, in priority order ----
         if (!fac.valid()) {
             out.status = sparse_lu_extract_status::invalid_factorization;
             return out;
         }
 
-        // ---- P-11 dispatch (LUX-3): supernodal storage kind ----
+        // ---- dispatch: supernodal storage kind ----
         // Mirrors the fac.solve() dispatch: the accepted A_eff-origin
         // storage (same predicate as can_use_supernodal_storage_solve) is
         // flattened; transitional storage (true_numeric_source == false)
@@ -534,7 +532,7 @@ sparse_lu_extract_factors(const sparse_lu_factorization<T, Index>& fac)
         // internal_error by the net below.
         sparse_lu_detail::validate_baseline_lu_storage_for_solve(lu, n);
 
-        // ---- extraction (P-3) ----
+        // ---- extraction ----
         if (!sparse_lu_extract_detail::copy_factor_sorted_<T, Index>(
                 lu.L, n, /*unit_lower=*/true,
                 out.L_col_ptr, out.L_row_ind, out.L_val)) {
@@ -549,7 +547,7 @@ sparse_lu_extract_factors(const sparse_lu_factorization<T, Index>& fac)
             return out;
         }
 
-        // ---- permutations (P-1): p = row_perm, q = col_perm, new->old;
+        // ---- permutations: p = row_perm, q = col_perm, new->old;
         // empty internal permutation means identity -> materialize it. ----
         const std::size_t un = static_cast<std::size_t>(n);
         if (lu.row_perm.empty()) {

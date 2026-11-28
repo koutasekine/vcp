@@ -5,16 +5,16 @@
 //
 // spumar_base/spumar_arpack.hpp
 // Single reverse-communication driver for ARPACK-NG (dsaupd/dseupd,
-// dnaupd/dneupd) with injected OP / B callbacks (design §3: one loop
+// dnaupd/dneupd) with injected OP / B callbacks (one loop
 // implementation; the standard and generalized delegations differ only in
 // bmat / mode / the injected operators).
 //
 // Determinism: the start vector is caller-supplied (info = 1) with a fixed
-// recipe (EIG-5 harness precedent), so repeated runs are reproducible.
+// recipe, so repeated runs are reproducible.
 //
 // This header is part of the spumar delegation layer: it declares the
 // external ARPACK Fortran symbols.  No vcp core header may include it
-// (dependency isolation, spumar design v1.1 G4 / B-2).
+// (dependency isolation).
 
 #pragma once
 
@@ -61,11 +61,11 @@ namespace spumar_detail {
 
 	// OP callback: y = OP * x.  bx_hint is non-null ONLY in generalized
 	// mode 3 with ido == 1, where ARPACK has already placed B*x at
-	// workd(ipntr(3)) — the operator may consume it instead of re-applying B.
+	// workd(ipntr(3)) -- the operator may consume it instead of re-applying B.
 	typedef std::function<void(const double* x, double* y, const double* bx_hint)> arpack_op_fn;
 	// B callback: y = B * x (bmat='G' only; never called for bmat='I').
 	typedef std::function<void(const double* x, double* y)> arpack_b_fn;
-	// EIG-T1 T-3a: OP callback of mode 2 (OP = B^{-1} A, bmat='G').  x is
+	// OP callback of mode 2 (OP = B^{-1} A, bmat='G').  x is
 	// writable: the symmetric driver requires the caller to overwrite x with
 	// A*x before returning y = B^{-1} A x (dsaupd.f, remark 5); the callback
 	// receives overwrite_x = true exactly then.  Used only when mode == 2.
@@ -78,7 +78,7 @@ namespace spumar_detail {
 		int niter;       // iparam[2]: actual Arnoldi/Lanczos update iterations
 		int nopx;        // iparam[8]: number of OP*x operations
 		int ncv_used;
-		std::vector<int> iparam;              // full snapshot (S-5)
+		std::vector<int> iparam;              // full snapshot
 		// eigenvalues: symmetric -> dr only (ascending, dseupd order);
 		// nonsymmetric -> dr/di adjacent conjugate pairs (dneupd order).
 		std::vector<double> dr, di;
@@ -133,7 +133,7 @@ namespace spumar_detail {
 			     v.data(), &ldv, iparam.data(), ipntr.data(), workd.data(),
 			     workl.data(), &lworkl, &info);
 			if ((ido == -1 || ido == 1) && mode == 2 && op2) {
-				// EIG-T1 T-3a: mode 2 hands x out writable (see arpack_op2_fn)
+				// mode 2 hands x out writable (see arpack_op2_fn)
 				double* x = &workd[static_cast<std::size_t>(ipntr[0] - 1)];
 				double* y = &workd[static_cast<std::size_t>(ipntr[1] - 1)];
 				op2(x, y, op2_overwrite_x);
@@ -178,7 +178,7 @@ namespace spumar_detail {
 		out.nconv = iparam[4];
 		out.niter = iparam[2];
 		out.nopx = iparam[8];
-		// info = 0: success; info = 1: honest non-convergence (nconv values
+		// info = 0: success; info = 1: non-convergence (nconv values
 		// are still extractable).  Other codes: no extraction.
 		if (out.aupd_info != 0 && out.aupd_info != 1) return out;
 		if (out.nconv <= 0) return out;

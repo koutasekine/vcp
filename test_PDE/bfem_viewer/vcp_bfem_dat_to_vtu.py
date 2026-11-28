@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # test_PDE/vcp_bfem_dat_to_vtu.py
 #
-# GRF-3: convert the (points, cells) .dat pair written by
-# vcp::bfem::output_uh_for_graphics (GRF-1) into a ParaView-readable .vtu,
+# Convert the (points, cells) .dat pair written by
+# vcp::bfem::output_uh_for_graphics into a ParaView-readable .vtu,
 # plus a small ParaView Python script that sets up a sensible default view.
 #
 # Dependencies: numpy only (zlib / base64 / struct / re / fractions are in the
@@ -13,7 +13,7 @@
 #
 # For interval or rational input this script is a convenience for LOOKING AT
 # verified output; it is not a verified visualisation.  What is guaranteed:
-#   * the .dat values themselves enclose the exact values (GRF-1 contract),
+#   * the .dat values themselves enclose the exact values (output_uh_for_graphics contract),
 #   * parsing is lossless: interval bounds are printed with 17 significant
 #     digits and round-trip through double exactly; rational values are
 #     converted with OUTWARD rounding so that lower <= exact <= upper,
@@ -30,7 +30,7 @@
 # the value picture is not evidence of anything.
 # ============================================================================
 #
-# Accepted input: ONLY the GRF-1 pair, i.e. a points file with (D + ncomp)
+# Accepted input: ONLY the output_uh_for_graphics pair, i.e. a points file with (D + ncomp)
 # columns and a cells file with (D + 1) columns of 0-based row indices.
 #   points 3 cols + cells 3 cols -> 2D scalar (P^k, C^1)
 #   points 4 cols + cells 4 cols -> 3D scalar (P^k, broken pressure)
@@ -240,7 +240,7 @@ def write_vtu(path, X, cells, cell_type, arrays):
 
 # ---------------------------------------------------------------- merging ----
 #
-# GRF-1 emits shared points once per incident element on purpose.  Merging is
+# output_uh_for_graphics emits shared points once per incident element on purpose.  Merging is
 # safe for a CONTINUOUS field and destroys the information for a
 # DISCONTINUOUS one (the SV pressure jump was measured at 77 % of the field
 # magnitude).  Rather than trusting file names, decide by measurement: group
@@ -265,7 +265,7 @@ def merge_decision(X, V, rtol):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="GRF-1 (points, cells) .dat -> .vtu for ParaView. "
+        description="output_uh_for_graphics (points, cells) .dat -> .vtu for ParaView. "
                     "The rendered picture is NOT verified; see the script header.")
     # cells first: the topology is fixed while the field varies (the SV
     # velocity and pressure share one cells file), and it mirrors "geometry
@@ -295,11 +295,11 @@ def main():
     ncomp = lo.shape[1] - D
     if ncomp < 1:
         sys.exit("points has %d columns but cells implies D = %d: this does not "
-                 "look like GRF-1 output (ldbase graphics output is not "
+                 "look like output_uh_for_graphics output (ldbase graphics output is not "
                  "supported)" % (lo.shape[1], D))
     if C.max() >= len(lo):
         sys.exit("cell indices reach %d but there are only %d point rows: "
-                 "0-based GRF-1 output expected, and the two files must come "
+                 "0-based output_uh_for_graphics output expected, and the two files must come "
                  "from the same run" % (C.max(), len(lo)))
     nsel, div = consistency_check(C, len(lo), D)
 

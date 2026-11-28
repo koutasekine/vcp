@@ -1,15 +1,12 @@
 // vcp/bfem/rt/rt_typed_tables.hpp
 // RT Layer 0: T stage of the two-stage cache -- typed_rt_registry<D, T>.
 //
-// Conforms to: RT-L0 external design v0.3 (section 3) and
-//              RT-L0 internal design v0.3 (section 7).
-//
 // Every entry of every table is the image of the RATIONAL-STAGE value under
 // convert_traits<T> exactly once (enclose-once). All geometry-free
-// contractions already happened at the rational stage (external design
-// 1.3-3); no T arithmetic beyond the conversion occurs here, so for interval
+// contractions already happened at the rational stage;
+// no T arithmetic beyond the conversion occurs here, so for interval
 // T every stored entry is an enclosure of the exact rational value and the
-// endpoints are bit-reproducible (structural check S-RT0-1).
+// endpoints are bit-reproducible.
 //
 // Accessor surface is identical to the rational stage by construction (the
 // table shells are scalar-generic, rt_tables.hpp).
@@ -52,7 +49,7 @@ inline std::vector<T> rt_conv_vec_mat(const rt_mat_tbl<rational>& s) {
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// typed_rt_registry<D, T> (external design section 3: same shape as
+// typed_rt_registry<D, T> (same shape as
 // rt_registry, values of type T). One mutex per (D, T); different T
 // initialize concurrently. References stay valid until program termination.
 // ---------------------------------------------------------------------------
@@ -195,7 +192,7 @@ public:
     }
 
 private:
-    // L4: shared detail::table_cache vessel (one mutex per D x T, unchanged)
+    // shared detail::table_cache vessel (one mutex per D x T)
     struct maps {
         detail::table_cache<int, basis_table> basis;
         detail::table_cache<int, div_table> div;

@@ -3,15 +3,13 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-MF: Multifrontal numeric source for method=supernodal.
+// Multifrontal numeric source for method=supernodal.
 //
 // This file owns the *production* numeric source switch for method=supernodal.
 // It replaces the left-looking A_eff-origin driver
-// (sparse_lu_factorize_supernodal_from_a_eff, SLU-8R.5.5) as the numeric source.
+// (sparse_lu_factorize_supernodal_from_a_eff) as the numeric source.
 // The left-looking driver is retained as a diagnostic (opt-in via
 // sparse_lu_options::supernodal_numeric_diagnostic_leftlooking).
-//
-// Design: sandbox/docs/design/SLU_multifrontal_design.md.
 //
 // Algorithm (multifrontal LU with static pivoting):
 //   - Assembly tree: supernodes are processed in their natural (postorder)
@@ -25,14 +23,14 @@
 //     blocked extend-add of children contribution blocks.
 //   - Dense partial factorization (BLAS-3): block LU of the pivot block, two
 //     trsm (L\A12, A21/U), one gemm (Schur complement A22 -= A21*A12). The gemm
-//     is the dominant flop, which is the design-§17.2-line-894 goal.
+//     is the dominant flop.
 //   - Blocked extend-add: each front emits one dense contribution block (the
 //     Schur complement) routed to the ancestor front that eliminates the
 //     smallest index it touches. Absorption is a block-structured add (NOT a
 //     per-(k,j) scatter), which is the mechanism that removes the left-looking
 //     scatter-bound bottleneck.
 //   - Output: panel_values / U_segments / row_perm / Dr / Dc in the SAME
-//     supernodal_lu_storage contract consumed by §18.2 storage-native solve
+//     supernodal_lu_storage contract consumed by the storage-native solve
 //     (tsparse_sparse_lu_supernodal_solve_impl.hpp). The solve is NOT modified.
 //
 // Static pivoting:
@@ -47,16 +45,16 @@
 //   acceptance gate, so any structural inconsistency degrades to CSC fallback
 //   rather than producing a silent wrong answer.
 //
-// PROHIBITIONS (§25): dense_kernel::getrf is NOT used for pivot search.
+// PROHIBITIONS: dense_kernel::getrf is NOT used for pivot search.
 //
-// Invariants (SLU_multifrontal_design.md §4):
-//   MF-1 non-destructive (baseline_gp / auto_select byte-identical; this driver
-//        runs only inside method=supernodal).
-//   MF-2 baseline_gp backward equivalence + original-system residual.
-//   MF-3 §18.2 solve reuse (output matches the existing storage contract).
-//   MF-4 safe failure preserved.
-//   MF-5 T generic / point arithmetic.
-//   MF-7 tblas/tlapack untouched (adapter only).
+// Invariants:
+//   - non-destructive (baseline_gp / auto_select byte-identical; this driver
+//     runs only inside method=supernodal).
+//   - baseline_gp backward equivalence + original-system residual.
+//   - storage-native solve reuse (output matches the existing storage contract).
+//   - safe failure preserved.
+//   - T generic / point arithmetic.
+//   - tblas/tlapack untouched (adapter only).
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER
 // tsparse_sparse_lu_true_numeric_impl.hpp (it reuses a_eff_lookup and
@@ -206,7 +204,7 @@ Index mf_route_target(
 // ---------------------------------------------------------------------------
 // mf_struct_block<Index>
 //
-// SLU-MF2: a SYMBOLIC contribution block (structure only, no values). rows and
+// A SYMBOLIC contribution block (structure only, no values). rows and
 // cols are global (permuted) indices, sorted ascending. This mirrors the numeric
 // mf_contribution_block but carries the dense Schur-complement *pattern* O_s x Ur_s.
 // ---------------------------------------------------------------------------
@@ -217,7 +215,7 @@ struct mf_struct_block {
 };
 
 // ---------------------------------------------------------------------------
-// build_supernodal_self_symbolic_storage  (SLU-MF2 core)
+// build_supernodal_self_symbolic_storage
 //
 // Builds a supernodal_lu_storage whose row_indices / U_segments / panel
 // allocation contain the *dense multifrontal (relaxed-front) fill*, instead of
@@ -270,7 +268,7 @@ build_supernodal_self_symbolic_storage(
     R.Dr           = templ.Dr;
     R.Dc           = templ.Dc;
     R.supernodes.resize(nsup);
-    // SLU-MF6: export per-front U-right column sets so the in-place driver does
+    // Export per-front U-right column sets so the in-place driver does
     // not rebuild them from the U_segments transpose (the driver's single most
     // expensive symbolic segment). Filled per front below from ucolset (Ur_s).
     R.mf_uright_of.resize(nsup);
@@ -397,7 +395,7 @@ build_supernodal_self_symbolic_storage(
         std::sort(rowset.begin(),  rowset.end());
         std::sort(ucolset.begin(), ucolset.end());
 
-        // SLU-MF6: export the sorted-unique U-right column set for this front so
+        // Export the sorted-unique U-right column set for this front so
         // the in-place driver reuses it instead of rebuilding from U_segments.
         R.mf_uright_of[s] = ucolset;
 
@@ -482,7 +480,7 @@ build_supernodal_self_symbolic_storage(
     R.U_segments.seg_ptr[nsup] =
         static_cast<Index>(R.U_segments.row_ind.size());
 
-    // ---- structural invariant self-check (SLU-MF2 §12.5) ----
+    // ---- structural invariant self-check ----
     for (std::size_t s = 0u; s < nsup; ++s) {
         const supernode_desc<Index>& d = R.supernodes[s];
         const std::size_t rcnt = d.row_indices.size();
@@ -511,13 +509,13 @@ build_supernodal_self_symbolic_storage(
 }
 
 // ---------------------------------------------------------------------------
-// mf_relative_map<Index>  (SLU-MF5 core)
+// mf_relative_map<Index>
 //
 // Precomputed (symbolic) child->parent relative index map for the in-place
 // multifrontal extend-add (push). For a source front s that emits a Schur
 // contribution block O_s x Ur_s routed to parent front t, this stores -- one
-// time, in the symbolic phase -- exactly the rmap/cmap that the MF3 numeric
-// push used to rebuild with std::lower_bound on every front:
+// time, in the symbolic phase -- exactly the rmap/cmap that the numeric
+// push would otherwise rebuild with std::lower_bound on every front:
 //
 //   crel[j]   = parent-local column index of the j-th child U-right column
 //               (== gc - parent.first_col for a parent pivot column, or
@@ -525,7 +523,7 @@ build_supernodal_self_symbolic_storage(
 //   rrel[i]   = parent-local row position (into parent.row_indices) of the
 //               i-th child off-diagonal row.
 //
-// rrel is stored as CONTIGUOUS RUNS instead of a per-row array (§3.3): the
+// rrel is stored as CONTIGUOUS RUNS instead of a per-row array: the
 // child off-diagonal rows are a sorted subset of the parent rows, so rrel is
 // monotone increasing and typically forms a few contiguous segments. Each run
 // (run_src[k], run_dst[k], run_len[k]) means
@@ -537,7 +535,7 @@ build_supernodal_self_symbolic_storage(
 //
 // coverage_ok == false means a child row/col was NOT found in the parent
 // structure (a self-symbolic COVERAGE miss). The numeric driver treats this
-// exactly like the old lower_bound miss: safe failure -> CSC fallback.
+// exactly like a lower_bound miss: safe failure -> CSC fallback.
 // ---------------------------------------------------------------------------
 template <class Index>
 struct mf_relative_map {
@@ -551,10 +549,10 @@ struct mf_relative_map {
 };
 
 // ---------------------------------------------------------------------------
-// mf_build_relative_maps  (SLU-MF5 symbolic precompute)
+// mf_build_relative_maps  (symbolic precompute)
 //
 // Builds relmap[s] for every front s of a self-symbolic storage, mirroring the
-// EXACT routing the MF3/MF5 numeric push performs (tgt = supernode(min(first
+// EXACT routing the in-place numeric push performs (tgt = supernode(min(first
 // off-diagonal row, first U-right column))). Replaces the per-front numeric
 // std::lower_bound with sorted-merge passes done once, here, at symbolic time.
 //
@@ -670,7 +668,7 @@ void mf_build_relative_maps(
 // ===========================================================================
 // sparse_lu_factorize_supernodal_multifrontal  (public, in namespace vcp)
 //
-// SLU-MF primary driver. Same signature / return type as
+// Primary multifrontal driver. Same signature / return type as
 // sparse_lu_factorize_supernodal_from_a_eff so it is a drop-in numeric source.
 // On success: storage.true_numeric_source = true,
 //             storage.numeric_source_kind = a_eff_true_numeric.
@@ -958,7 +956,7 @@ sparse_lu_factorize_supernodal_multifrontal(
         for (std::size_t k = 0u; k < sw && ok; ++k) {
             const T piv = Fp[k + k * ldF];
             const real_type apv = scalar_pol::abs_value(piv);
-            // SLU-GT1 D3 (certified-only): reject the front unless the pivot
+            // Certified-only: reject the front unless the pivot
             // magnitude is certifiably positive (division by piv follows).
             if (!(apv > opt.zero_tolerance)) {
                 ok = false; break;
@@ -1151,10 +1149,10 @@ sparse_lu_factorize_supernodal_multifrontal(
     // ------------------------------------------------------------------
     // Step 2: factorization residual check (reuse the scalable sparse path).
     //
-    // SLU-MF7: opt-in residual gate (opt.supernodal_native_check_residual).
+    // Opt-in residual gate (opt.supernodal_native_check_residual).
     // DEFAULT false = skip (accepted on structural success; avoids the L*U
-    // reconstruction overhead on narrow fronts).  Set true to run the gate
-    // byte-identical to the original: accept only when rel_res or abs_res <= 1e-6,
+    // reconstruction overhead on narrow fronts).  Set true to run the gate:
+    // accept only when rel_res or abs_res <= 1e-6,
     // else fall back to GP.
     // ------------------------------------------------------------------
     if (opt.supernodal_native_check_residual) {
@@ -1178,7 +1176,7 @@ sparse_lu_factorize_supernodal_multifrontal(
         }
         stats.factorization_residual_checked = true;
         // Requirement-set arithmetic sanity threshold (certainly-<=; not a
-        // rigorous error bound).  SLU-GT1 D2.
+        // rigorous error bound).
         const real_type tol = real_type(1e-6);
         stats.factorization_residual_passed = (rel_res <= tol) || (abs_res <= tol);
         if (!stats.factorization_residual_passed) {
@@ -1208,36 +1206,36 @@ sparse_lu_factorize_supernodal_multifrontal(
 }
 
 // ===========================================================================
-// sparse_lu_factorize_supernodal_multifrontal_inplace  (SLU-MF3)
+// sparse_lu_factorize_supernodal_multifrontal_inplace
 //
 // In-place frontal-update variant of the multifrontal driver. Instead of the
-// MF2 "pull" model (each front emits a COMPACT contribution block, buckets it,
+// "pull" model (each front emits a COMPACT contribution block, buckets it,
 // and the parent later replays it with a scatter extend-add), this driver uses
 // a "push" model: each front owns a persistent dense buffer Fbuf[s], and the
 // moment a child finishes its dense factorization it scatters its Schur
 // complement A22 DIRECTLY into its parent's buffer Fbuf[t] (in place), then
 // frees its own buffer.
 //
-// Effect on the MF2 numeric-time breakdown (measured dominant costs):
+// Effect on the pull-model numeric-time breakdown (measured dominant costs):
 //   - cb_emit (Schur copy-out into a fresh compact block): ELIMINATED. The
 //     child reads A22 straight from its own front buffer (strided) and adds it
 //     into the parent -- no intermediate compact buffer, no re-expansion.
 //   - extend_add: now a single direct push-scatter (read child A22, add into
 //     parent), instead of compact-write + compact-read + scatter (~2/3 the
-//     contribution-path memory traffic of MF2).
-//   - forwarding-replay machinery: removed. The self-symbolic structure
+//     contribution-path memory traffic of the pull model).
+//   - forwarding-replay machinery: not needed. The self-symbolic structure
 //     guarantees the routed target front contains every entry of O_s x Ur_s
 //     (build_supernodal_self_symbolic_storage adds them), so a self-symbolic
 //     structure never forwards. If any entry fails to map (non-self-symbolic
 //     input, or structural inconsistency), the driver safely fails (ok=false)
 //     and the caller keeps the CSC fallback.
 //
-// Numerically equivalent to the MF2 driver up to addition ORDER (children
+// Numerically equivalent to the pull-model driver up to addition ORDER (children
 // accumulate into the parent as they finish rather than being replayed at the
 // parent), which is an O(eps) reordering; the post-factorization residual check
 // remains the final acceptance gate. Dense kernels, FLOP, and front shapes are
-// identical to MF2. Output satisfies the same supernodal_lu_storage contract
-// (§18.2 solve unchanged).
+// identical to the pull model. Output satisfies the same supernodal_lu_storage contract
+// (the storage-native solve is unchanged).
 //
 // Same signature / return contract as sparse_lu_factorize_supernodal_multifrontal.
 // ===========================================================================
@@ -1318,8 +1316,8 @@ sparse_lu_factorize_supernodal_multifrontal_inplace(
     // Per-front U-right column set, ncols, and leading dimension. Precomputed so
     // a child can size and address its parent's buffer without re-deriving it.
     //
-    // SLU-MF6: the self-symbolic builder already computes each front's U-right
-    // column set (Ur_s) and now exports it as storage.mf_uright_of. Reuse it by
+    // The self-symbolic builder already computes each front's U-right
+    // column set (Ur_s) and exports it as storage.mf_uright_of. Reuse it by
     // reference -- this removes the driver's single most expensive symbolic
     // segment (the per-front gather + std::sort + std::unique over the U_segments
     // transpose, ~70% of symbolic_ticks). The exported sets are byte-identical to
@@ -1359,7 +1357,7 @@ sparse_lu_factorize_supernodal_multifrontal_inplace(
         ncols_of[s] = sw + uright_of[s].size();
     }
 
-    // SLU-MF5: precompute child->parent relative-index maps (rrel runs + crel)
+    // Precompute child->parent relative-index maps (rrel runs + crel)
     // once, here, so the numeric push is a pure direct add (no std::lower_bound).
     std::vector<sparse_lu_detail::mf_relative_map<Index> > relmap;
     bool relmap_coverage_ok = true;
@@ -1470,13 +1468,13 @@ sparse_lu_factorize_supernodal_multifrontal_inplace(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now() - t_asm0).count());
 
-        // ---- dense partial factorization of the front (identical to MF2) ----
+        // ---- dense partial factorization of the front (identical to the pull-model driver) ----
         const auto t_blk0 = std::chrono::steady_clock::now();
         std::size_t blk_kernel_ticks = 0u;
         for (std::size_t k = 0u; k < sw && ok; ++k) {
             const T piv = Fp[k + k * ldF];
             const real_type apv = scalar_pol::abs_value(piv);
-            // SLU-GT1 D3 (certified-only): see the MF2 block above.
+            // Certified-only: see the pull-model driver above.
             if (!(apv > opt.zero_tolerance)) { ok = false; break; }
             for (std::size_t i = k + 1u; i < sw; ++i)
                 Fp[i + k * ldF] = Fp[i + k * ldF] / piv;
@@ -1599,10 +1597,10 @@ sparse_lu_factorize_supernodal_multifrontal_inplace(
         // (O_s row, U-right col) pair, so the push always lands -- no forwarding.
         if (m_off > 0u && nu > 0u) {
             const auto t_push0 = std::chrono::steady_clock::now();
-            // SLU-MF5: use the symbolic-precomputed relative-index map. The
-            // numeric push is now a pure direct add over contiguous rrel runs --
+            // Use the symbolic-precomputed relative-index map. The
+            // numeric push is a pure direct add over contiguous rrel runs --
             // NO std::lower_bound in this loop. Routing target / coverage match
-            // the MF3 push exactly, so the result is byte-identical.
+            // the std::lower_bound-based push exactly, so the result is byte-identical.
             const sparse_lu_detail::mf_relative_map<Index>& rm = relmap[s];
             const Index tgt = rm.parent;
             if (tgt > static_cast<Index>(s) && static_cast<std::size_t>(tgt) < nsup &&
@@ -1659,7 +1657,7 @@ sparse_lu_factorize_supernodal_multifrontal_inplace(
     stats.supernodes_processed = nsup;
 
     // ---- residual acceptance gate (reuse the scalable sparse path) ----
-    // SLU-MF7: opt-in (opt.supernodal_native_check_residual).  DEFAULT false =
+    // Opt-in (opt.supernodal_native_check_residual).  DEFAULT false =
     // skip (structural acceptance).  Set true for GP-fallback safety net.
     if (opt.supernodal_native_check_residual) {
         real_type abs_res(0), rel_res(0);
@@ -1680,7 +1678,7 @@ sparse_lu_factorize_supernodal_multifrontal_inplace(
         }
         stats.factorization_residual_checked = true;
         // Requirement-set arithmetic sanity threshold (certainly-<=; not a
-        // rigorous error bound).  SLU-GT1 D2.
+        // rigorous error bound).
         const real_type tol = real_type(1e-6);
         stats.factorization_residual_passed = (rel_res <= tol) || (abs_res <= tol);
         if (!stats.factorization_residual_passed) {
@@ -1722,12 +1720,12 @@ sparse_lu_factorize_supernodal_numeric_source(
     const sparse_lu_options<T>&            opt)
 {
     if (opt.supernodal_numeric_diagnostic_leftlooking) {
-        // Diagnostic: retained left-looking A_eff-origin driver (SLU-8R.5.5).
+        // Diagnostic: retained left-looking A_eff-origin driver.
         return sparse_lu_factorize_supernodal_from_a_eff(
             A_csc, csc_lu, storage, opt);
     }
     if (opt.supernodal_inplace_frontal && storage.source_of_truth_storage) {
-        // SLU-MF3: in-place frontal-update driver. Requires a self-symbolic
+        // In-place frontal-update driver. Requires a self-symbolic
         // (source_of_truth) structure so routing is fully contained.
         return sparse_lu_factorize_supernodal_multifrontal_inplace(
             A_csc, csc_lu, storage, opt);

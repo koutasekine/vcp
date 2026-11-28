@@ -1,13 +1,10 @@
 // vcp/bfem/poly_field.hpp
-// PF-1 Layer 1: poly_field<D,T> -- a coordinate-dependent multivariate
+// poly_field<D,T> -- a coordinate-dependent multivariate
 // polynomial f(x) = sum_alpha c_alpha x^alpha (alpha a D-dimensional
 // exponent), together with its exact restriction to a mesh element as a
 // Bernstein polynomial (bpoly<D,T>).
 //
-// Conforms to: PF-1 design v1.0 (sections 2, 3) and
-//             PF-1 implementation directive v1.0 (section 2).
-//
-// Construction of restrict_to (design 3.2): the coordinate function x_d is
+// Construction of restrict_to: the coordinate function x_d is
 // linear on every element, so its degree-1 Bernstein coefficients are the
 // vertex coordinates themselves (linear precision; the canonical rank i of
 // index_map<D>(1) is alpha = e_i, i.e. vertex i -- multi_index.hpp header
@@ -19,7 +16,7 @@
 // coefficients in an exact scalar the result is exact.
 //
 // This header must NOT include fe_space.hpp (the space headers include this
-// one); its dependencies are fixed by the implementation directive section 1.
+// one).
 
 #ifndef VCP_BFEM_POLY_FIELD_HPP
 #define VCP_BFEM_POLY_FIELD_HPP
@@ -40,7 +37,7 @@ namespace bfem {
 namespace detail {
 
 // minimal local enable_if so that only the D-matching add_term overload
-// exists (directive 2: "SFINAE or static_assert, never both signatures");
+// exists;
 // self-contained to keep this header's dependency list closed
 template <bool B, typename U = void> struct pf_enable_if {};
 template <typename U> struct pf_enable_if<true, U> { typedef U type; };
@@ -152,7 +149,7 @@ public:
 
 private:
     // (exponent, coefficient) list in insertion order; merging is a linear
-    // search (directive 2.2: at most a few dozen terms, no map -- determinism
+    // search (at most a few dozen terms, no map -- determinism
     // and dependency reduction)
     std::vector<std::pair<std::array<int, D>, T> > terms_;
 

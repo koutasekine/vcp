@@ -4,8 +4,8 @@
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 //
 // spmats_ldl_impl.hpp
-// Out-of-line policy method definitions for the sparse LDL^T factorization
-// (LDL-3; design v2 SS5).  This file is included inside spmats.hpp AFTER the
+// Out-of-line policy method definitions for the sparse LDL^T factorization.
+// This file is included inside spmats.hpp AFTER the
 // closing brace of spmats<_T,_Index>, alongside spmats_lss.hpp.  The types
 // live in spmats_base/spmats_ldl.hpp (included before the class body).
 
@@ -45,8 +45,8 @@ namespace spmats_ldl_detail {
 		out.ordering_used       = r.ordering_used;
 		out.method_used         = r.method_used;
 		out.dense_delegated     = r.dense_delegated;
-		// SLDL-SP diagnostics conduit (design v1 SS4: wired from the start,
-		// not retrofitted).  Every field is copied verbatim; the policy layer
+		// Diagnostics conduit.
+		// Every field is copied verbatim; the policy layer
 		// adds no interpretation of its own.
 		out.pivot_mode_used     = r.pivot_mode_used;
 		out.diag_kernel_used    = r.diag_kernel_used;
@@ -65,7 +65,7 @@ namespace spmats_ldl_detail {
 	}
 
 	// signed Index path: spmats -> CSC -> sparse_ldl_factorize_with_info ->
-	// L / D spmats construction (design v2 SS5.2) + perm.
+	// L / D spmats construction + perm.
 	template <typename _T, typename _Index>
 	inline ldl_result<_T, _Index>
 	dispatch_sparse_ldl_(
@@ -87,8 +87,8 @@ namespace spmats_ldl_detail {
 
 		ldl_result<_T, _Index> out = make_ldl_result_<_T, _Index>(r);
 
-		// L / D / perm are valid outputs only for success / zero_pivot
-		// (design v2 SS4.2 contract); otherwise the out parameters are
+		// L / D / perm are valid outputs only for success / zero_pivot;
+		// otherwise the out parameters are
 		// left empty.
 		L.resize(_Index(0), _Index(0));
 		D.resize(_Index(0), _Index(0));
@@ -103,8 +103,8 @@ namespace spmats_ldl_detail {
 		L.assign_csc(n, n, r.L_col_ptr, r.L_row_ind, r.L_val);
 
 		// D: symmetric block diagonal from the internal triple; strictly
-		// zero values are structural zeros and are NOT stored (design v2
-		// SS5.2: subdiagonal stored on BOTH sides; certified-zero drop uses
+		// zero values are structural zeros and are NOT stored
+		// (subdiagonal stored on BOTH sides; certified-zero drop uses
 		// the same x == T(0) rule as the kernels).
 		{
 			std::vector<_Index> d_ptr(static_cast<std::size_t>(n) + 1u, _Index(0));
@@ -162,7 +162,7 @@ ldl_result<_T, _Index> spmats<_T, _Index>::policy_ldl_with_info(
 	std::vector<_Index>& perm,
 	const ldl_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	if (!A.is_finalized()) A.finalize();
 	if (A.rowsize() != A.columnsize())
 		vcp::throw_error<vcp::dimension_error>(
@@ -174,8 +174,8 @@ ldl_result<_T, _Index> spmats<_T, _Index>::policy_ldl_with_info(
 // policy_ldl_with_info_impl: virtual algorithm body (default: signed-Index
 // guard -> CSC conversion -> tsparse factorization -> L/D/perm assembly).
 // Runtime failure is a status; misuse (vcp::error) keeps its throwing
-// contract; the final std::exception net maps to internal_error (P3).
-// No scalar-type branching exists on this path (design v2 SS6).
+// contract; the final std::exception net maps to internal_error.
+// No scalar-type branching exists on this path.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 ldl_result<_T, _Index> spmats<_T, _Index>::policy_ldl_with_info_impl(
@@ -184,14 +184,14 @@ ldl_result<_T, _Index> spmats<_T, _Index>::policy_ldl_with_info_impl(
 	std::vector<_Index>& perm,
 	const ldl_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	try {
 		return spmats_ldl_detail::dispatch_sparse_ldl_<_T, _Index>(A, L, D, perm, opt);
 	} catch (const vcp::error&) {
 		// misuse / state errors keep their throwing contract (unchanged)
 		throw;
 	} catch (const std::exception&) {
-		// P3 final protection net: firing means a certified gate was missed.
+		// Final protection net: firing means a certified gate was missed.
 		ldl_result<_T, _Index> out;
 		out.status = sparse_ldl_status::internal_error;
 		return out;
@@ -199,13 +199,13 @@ ldl_result<_T, _Index> spmats<_T, _Index>::policy_ldl_with_info_impl(
 }
 
 // ===========================================================================
-// inertia (LDL-4, design v2 SS7)
+// inertia
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
 // policy_inertia_from_block_diagonal: non-virtual shared D-consumer.
 // Scans a general symmetric 1x1/2x2 block diagonal matrix (BK origin is NOT
-// assumed).  SS7.2 rules:
+// assumed).  Rules:
 //   1. any stored nonzero with |i-j| > 1        -> not_block_diagonal
 //   2. subdiagonal e_k marks a 2x2 block (k,k+1): certified sign counting on
 //      det = d_k d_{k+1} - e_k^2 (unstored diagonals read as 0) and trace
@@ -216,16 +216,16 @@ ldl_result<_T, _Index> spmats<_T, _Index>::policy_ldl_with_info_impl(
 //   6. a stored subdiagonal e_{k+1} right after a 2x2 block (k,k+1), i.e. a
 //      chained subdiagonal (tridiagonal, not block diagonal)
 //                                                -> not_block_diagonal
-//      (VCP-C1 C1-9; storage test like rule 2, the value is not inspected)
+//      (storage test like rule 2, the value is not inspected)
 // Counting (success declaration) happens ONLY on certified comparisons; an
-// undecidable case returns inconclusive_sign with its position (P1).  For
+// undecidable case returns inconclusive_sign with its position.  For
 // totally ordered scalars the inconclusive branch is unreachable.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 inertia_result<_Index> spmats<_T, _Index>::policy_inertia_from_block_diagonal(
 	const scalar_real_type& tol) const
 {
-	const spmats<_T, _Index>& D = *this;   // WFIX-2 (W2-3): the scanned D is *this
+	const spmats<_T, _Index>& D = *this;   // the scanned D is *this
 	using std::abs;
 	typedef scalar_real_type R;
 
@@ -312,7 +312,7 @@ inertia_result<_Index> spmats<_T, _Index>::policy_inertia_from_block_diagonal(
 				out.inconclusive_at = static_cast<_Index>(k);
 				return out;
 			}
-			// rule 6 (VCP-C1 C1-9): a stored e_{k+1} after the block (k,k+1) is a
+			// rule 6: a stored e_{k+1} after the block (k,k+1) is a
 			// chained subdiagonal (tridiagonal D) -- not block diagonal.  Storage
 			// test as in rule 2; the value is not inspected.
 			if (k + 2u < un && ehas[k + 1u] != char(0)) {
@@ -361,7 +361,7 @@ template <typename _T, typename _Index>
 inertia_result<_Index> spmats<_T, _Index>::policy_inertia_with_info(
 	const inertia_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	if (!A.is_finalized()) A.finalize();
 	if (A.rowsize() != A.columnsize())
 		vcp::throw_error<vcp::dimension_error>(
@@ -371,8 +371,8 @@ inertia_result<_Index> spmats<_T, _Index>::policy_inertia_with_info(
 
 // ---------------------------------------------------------------------------
 // policy_inertia_with_info_impl: default = "call policy_ldl_with_info, feed
-// the D it returns to policy_inertia_from_block_diagonal" (design decision
-// 4).  Internal ldl status zero_pivot is NOT a failure (the zero eigenvalues
+// the D it returns to policy_inertia_from_block_diagonal".
+// Internal ldl status zero_pivot is NOT a failure (the zero eigenvalues
 // appear as structural zeros of D and land in n_zero); every other
 // non-success -- inconclusive_pivot_test included -- maps to
 // factorization_failed with the internal status kept in the diagnostics.

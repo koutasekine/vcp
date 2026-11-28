@@ -6,33 +6,33 @@
 // CHOL -- sparse symmetric positive definite LL^T (Cholesky) factorization
 // (approximate layer).
 //
-// Convention (chol design v1 SS0/SS1.1, MATLAB chol(A,'lower','vector')):
+// Convention (MATLAB chol(A,'lower','vector')):
 //     P^T * A * P = L * L^T,      A(p,p) = L * L^T (vector form),
 // with perm p new->old ( (P^T A P)(i,j) = A(p[i], p[j]) ) and P(p[k],k) = 1.
 // L is NON-UNIT lower triangular with positive diagonal (l_kk = sqrt of the
 // certified-positive pivot); there is no D factor.  There is no pivoting, so
-// perm is exactly the ordering output (static; SS5.6 difference table vs LDL).
+// perm is exactly the ordering output (static).
 //
-// Numeric method (D-7/G2): simplicial up-looking in two separated stages --
+// Numeric method: simplicial up-looking in two separated stages --
 // symbolic analysis (etree + ereach on the pattern of the EXPLICITLY
 // CONSTRUCTED permuted lower CSC C = P0^T A P0) determines the structure of
 // L first, then the numeric stage fills the saved pattern (ereach is NOT
-// re-run on the numeric path).  There is no dense fallback (D-11).
+// re-run on the numeric path).  There is no dense fallback.
 //
 // Input is assumed symmetric and only the LOWER triangle (diagonal included)
-// is read by the factorization (design SS1.2); the upper triangle is
+// is read by the factorization; the upper triangle is
 // referenced only by the optional symmetry check.
 //
 // Scalar contract: identical to the module scalar contract of
-// tsparse_scalar.hpp (SLU-GT1 D8) -- arithmetic, certainly comparisons and
+// tsparse_scalar.hpp -- arithmetic, certainly comparisons and
 // ADL-resolved abs/sqrt only; no type-dependent branching.  The pivot gate is
-// the certified three-branch (P1, design SS1.3): certified d > pd_tol ->
+// the certified three-branch: certified d > pd_tol ->
 // sqrt and continue / certified d <= pd_tol -> not_positive_definite /
 // neither certifiable -> inconclusive_pivot_test.  For scalars whose
 // comparisons cannot certify (e.g. kv::interval<TT> with zero-straddling
 // pivots) the controlled stop is the correct behaviour; numerical success is
 // not guaranteed and not claimed.  NaN input falls to the third branch
-// naturally (all comparisons false; no isnan is used, B-3 / design SS1.4).
+// naturally (all comparisons false; no isnan is used).
 
 #pragma once
 
@@ -50,63 +50,58 @@
 
 // The pattern-only ordering functions (sparse_lu_rcm_ordering /
 // sparse_lu_amd_ordering / sparse_lu_nested_dissection_ordering) are reused
-// by include only (design SS5.5/SS7.1); SLU itself is not modified.  They are
+// by include only.  They are
 // the ONLY SLU dependency of this kernel -- the SLU numeric / symbolic-reach
 // / supernodal code paths are never entered.  ordering = natural is the
-// SLU-independent escape route (design SS7.5-2).
+// SLU-independent escape route.
 #include <vcp/tsparse/tsparse_sparse_lu.hpp>
 
 namespace vcp {
 
 // ===========================================================================
-// enums / options / status / result / symbolic (design SS4, SS8)
+// enums / options / status / result / symbolic
 // ===========================================================================
 
 enum class sparse_chol_method {
-    auto_select,          // v1 resolves to simplicial_uplooking
+    auto_select,          // resolves to simplicial_uplooking
     simplicial_uplooking
-    // future (separate design doc): supernodal  (reserved by comment only,
-    // design SS8-2; no enum value is added in v1)
-    // [SPCM D-9 pure addition, 2026-07-17] the reservation above is realized
-    // as a VALUE by the SPCM campaign (spcmodumar design v1.0 SS0.1 D-9):
     // supernodal is recorded in method_used by the external CHOLMOD
     // delegation policy (vcp::spcmodumar) ONLY, based on the backend's
     // L->is_super.  The native kernel NEVER sets it and NEVER accepts it as
     // an input method (an unmapped input method stays invalid_options).
-    // chol design v1 SS4.1 / SS8-2 carry matching correction notes.
     , supernodal
 };
 
 enum class sparse_chol_ordering {
-    auto_select,          // resolved to nested_dissection_ml in this version (D-4,
-                          // 2026-08-01); may change in future versions (always
-                          // reported in ordering_used; LDL decision-1 contract, G3)
+    auto_select,          // resolved to nested_dissection_ml in this version;
+                          // may change in future versions (always
+                          // reported in ordering_used)
     natural,              // identity permutation; calls no ordering function
     rcm,
     amd,
     nested_dissection,
-    // ORD-1 (pure addition, ruling D-1): multilevel nested dissection
+    // Multilevel nested dissection
     // (dependency-free, METIS-class target; tsparse_order_ndml_impl.hpp).
     // The existing nested_dissection is kept unchanged for reproducibility.
     nested_dissection_ml
     // colamd is intentionally absent at the type level (A^T A graph is for
-    // nonsymmetric LU; full parity with sparse_ldl_ordering, G3).
+    // nonsymmetric LU; full parity with sparse_ldl_ordering).
 };
 
 enum class sparse_chol_status {
     success,
     not_positive_definite,    // certified diagonal pivot <= pd_tol; also a
-                              // structurally empty row/column (D-5, folded in
+                              // structurally empty row/column (folded in
                               // and located by structural_empty_at) and a
-                              // certified zero pivot (D-9, strict positive
+                              // certified zero pivot (strict positive
                               // definiteness as in MATLAB chol)
-    inconclusive_pivot_test,  // pivot decision could not be certified (P1)
+    inconclusive_pivot_test,  // pivot decision could not be certified
     not_symmetric,            // symmetry of the input could not be certified
     invalid_options,          // unknown method / ordering enum values
     invalid_input,            // n<0, malformed CSC, ...
-    internal_error            // implementation bug / unexpected state (P3
+    internal_error            // implementation bug / unexpected state (final catch
                               // net), and the ordering bijection-verification
-                              // firewall (design SS7.5-1)
+                              // firewall
 };
 
 inline const char* sparse_chol_status_to_string(sparse_chol_status s) {
@@ -130,7 +125,7 @@ struct sparse_chol_options {
     typedef typename vcp::tsparse_scalar::real_type<T>::type real_type;
 
     sparse_chol_method   method;   // auto_select -> simplicial_uplooking
-    // ordering contract (G3, LDL decision-1 parity): auto_select is resolved
+    // ordering contract: auto_select is resolved
     // by the library; the resolution is always reported in the diagnostic
     // ordering_used.  The resolution may change in future versions -- specify
     // an explicit ordering when reproducibility is required.
@@ -138,11 +133,11 @@ struct sparse_chol_options {
     bool check_symmetry;
     real_type symmetry_tol;        // certified |a_ij - a_ji| <= tol accepts
     real_type pd_tol;              // pivot acceptance: certified d > pd_tol.
-                                   // default 0 = only certified d > 0 (D-9:
+                                   // default 0 = only certified d > 0 (
                                    // a certified zero pivot is rejected)
-    // ORD-1 (appended; additive): parameters of ordering =
+    // Parameters of ordering =
     // nested_dissection_ml, read ONLY on that ordering.  Negative = library
-    // default (sparse_order_ndml_params, the single OR-2 calibration source).
+    // default (sparse_order_ndml_params).
     long long ndml_coarsen_stop;
     int       ndml_fm_passes;
     int       ndml_balance_pct;
@@ -152,7 +147,7 @@ struct sparse_chol_options {
         : method(sparse_chol_method::auto_select),
           ordering(sparse_chol_ordering::auto_select),
           check_symmetry(true),
-          // same default policy as policy_is_symmetric (B-4: via the D4
+          // same default policy as policy_is_symmetric (via the decimal_power_negative
           // customization point, not numeric_limits).
           symmetry_tol(vcp::tsparse_scalar::decimal_power_negative<real_type>(12u)),
           pd_tol(real_type(0)),
@@ -166,19 +161,19 @@ struct sparse_chol_result {
 
     // L: CSC (n x n, lower triangular, diagonal stored explicitly, rows
     // ascending within each column).  Valid ONLY when status is success
-    // (D-3: no partial factor is returned).  The kernel keeps stored entries
-    // whose value cancelled to exact zero (stored count == nnz_L, SS4.3);
+    // (no partial factor is returned).  The kernel keeps stored entries
+    // whose value cancelled to exact zero (stored count == nnz_L);
     // the certified-zero drop happens at the spmats boundary layer only.
     std::vector<Index> L_col_ptr, L_row_ind;
     std::vector<T>     L_val;
 
-    std::vector<Index> perm;   // new->old (= the ordering output; static,
-                               // SS5.6).  Valid only when status is success.
+    std::vector<Index> perm;   // new->old (= the ordering output; static).
+                               // Valid only when status is success.
 
-    // Diagnostics: integers only (P4; no numeric sentinels).
+    // Diagnostics: integers only (no numeric sentinels).
     Index failure_at;            // -1 = none.  MATLAB flag = failure_at + 1
     Index inconclusive_at;       // -1 = none
-    Index structural_empty_at;   // -1 = none (D-5)
+    Index structural_empty_at;   // -1 = none
     Index nnz_L;                 // symbolic count; valid as a symbolic value
                                  // even when the numeric stage stopped
     sparse_chol_ordering ordering_used;  // auto_select resolution, always recorded
@@ -193,10 +188,10 @@ struct sparse_chol_result {
 };
 
 // ---------------------------------------------------------------------------
-// sparse_chol_symbolic (D-7 / SS8): the symbolic analysis output, an
+// sparse_chol_symbolic: the symbolic analysis output, an
 // independent struct so the numeric kernel can consume a symbolic object
 // regardless of how it was produced (supernodal seed).  Required contract
-// fields (design SS2.1): parent, L_col_ptr, L_row_ind, nnz_L.
+// fields: parent, L_col_ptr, L_row_ind, nnz_L.
 // ---------------------------------------------------------------------------
 template <class Index>
 struct sparse_chol_symbolic {
@@ -207,7 +202,7 @@ struct sparse_chol_symbolic {
     Index nnz_L;                    // == L_col_ptr[n]
     bool valid;                     // false = the input pattern violated the
                                     // lower-CSC contract (validity flag, not
-                                    // a numeric sentinel; P4)
+                                    // a numeric sentinel)
 
     sparse_chol_symbolic()
         : n(Index(0)), nnz_L(Index(0)), valid(false) {}
@@ -216,9 +211,9 @@ struct sparse_chol_symbolic {
 namespace sparse_chol_detail {
 
 // ---------------------------------------------------------------------------
-// Input validation (CHOL-0 step 2).  Same specification as
+// Input validation.  Same specification as
 // sparse_ldl_detail::sparse_ldl_validate_csc_ (copied and renamed; the LDL
-// detail is deliberately NOT called -- LDL is frozen, B-6).  Returns true
+// detail is deliberately NOT called).  Returns true
 // when the CSC triple is well-formed; malformed input maps to invalid_input
 // at the entry.
 // ---------------------------------------------------------------------------
@@ -251,14 +246,14 @@ bool sparse_chol_validate_csc_(
 }
 
 // ---------------------------------------------------------------------------
-// Symmetry check (CHOL-0 step 3; same method as
+// Symmetry check (same method as
 // sparse_ldl_detail::sparse_ldl_symmetry_certified_, copied and renamed:
 // transpose-pattern construction + per-column two-pointer merge, O(n + nnz)).
 // The whole input (upper triangle included) is compared against its
-// transpose.  Acceptance is the certified side (P1): the input is declared
+// transpose.  Acceptance is the certified side: the input is declared
 // symmetric only when |a_ij - a_ji| <= symmetry_tol is certified for every
 // pair (one-sided entries compare against 0); both a certified mismatch and
-// an uncertifiable comparison fall to not_symmetric (design SS1.2).
+// an uncertifiable comparison fall to not_symmetric.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
 bool sparse_chol_symmetry_certified_(
@@ -316,8 +311,8 @@ bool sparse_chol_symmetry_certified_(
 }
 
 // ---------------------------------------------------------------------------
-// Structural-empty scan (CHOL-0 step 4; same shape as the LDL entry scan,
-// D-5: only the reporting differs -- the CALLER maps a hit to
+// Structural-empty scan (same shape as the LDL entry scan,
+// only the reporting differs -- the CALLER maps a hit to
 // not_positive_definite with structural_empty_at, instead of LDL's
 // structural_singularity).  Effective symmetric pattern from the LOWER
 // triangle only (i >= j): entry (i,j) occupies row/col i and row/col j.
@@ -349,7 +344,7 @@ Index sparse_chol_scan_structural_empty_(
 }
 
 // ---------------------------------------------------------------------------
-// Ordering bijection-verification firewall (design SS7.5-1, D-13).
+// Ordering bijection-verification firewall.
 // O(n): size, range and a visited bitmap.  perm passes only when it is a
 // bijection of {0..n-1}.  A failure at the entry maps to internal_error --
 // the factorization's correctness is independent of the ordering QUALITY,
@@ -375,13 +370,13 @@ bool sparse_chol_verify_permutation_(
 }
 
 // ---------------------------------------------------------------------------
-// Ordering dispatch (CHOL-0 step 5; same shape as the LDL entry switch).
+// Ordering dispatch (same shape as the LDL entry switch).
 // `ordering` must already be RESOLVED (auto_select decided by the caller and
 // recorded in ordering_used).  natural is the identity permutation and calls
-// no ordering function (SLU-independent escape route, SS7.5-2).  The SLU
+// no ordering function (SLU-independent escape route).  The SLU
 // ordering functions are pattern-only / integer-only and symmetrize every
 // off-diagonal edge {r,c} internally, so the lower-triangle CSC pattern is a
-// valid direct input (design SS5.5).  Returns false for an unresolved /
+// valid direct input.  Returns false for an unresolved /
 // unknown enum (caller maps to internal_error -- auto_select must have been
 // resolved before this point).
 // ---------------------------------------------------------------------------
@@ -392,9 +387,7 @@ bool sparse_chol_compute_ordering_(
     const std::vector<Index>& row_ind,
     const sparse_chol_ordering ordering,
     std::vector<Index>& perm0,
-    // ORD-1: parameters of nested_dissection_ml only; defaulted so every
-    // pre-ORD-1 caller (incl. the read-only spimats debug layer) compiles
-    // and behaves unchanged.
+    // parameters of nested_dissection_ml only (defaulted)
     const sparse_order_ndml_params& ndml_prm = sparse_order_ndml_params())
 {
     const std::size_t un = static_cast<std::size_t>(n);
@@ -413,7 +406,7 @@ bool sparse_chol_compute_ordering_(
         perm0 = sparse_lu_nested_dissection_ordering(n, col_ptr, row_ind);
         return true;
     case sparse_chol_ordering::nested_dissection_ml:
-        // ORD-1: multilevel ND (pattern-only, deterministic, D-2).
+        // multilevel ND (pattern-only, deterministic).
         perm0 = sparse_lu_nested_dissection_ml_ordering(n, col_ptr, row_ind,
                                                         ndml_prm);
         return true;
@@ -423,7 +416,7 @@ bool sparse_chol_compute_ordering_(
 }
 
 // ---------------------------------------------------------------------------
-// SPI-O1: the single resolution point of sparse_chol_ordering::auto_select.
+// The single resolution point of sparse_chol_ordering::auto_select.
 // sparse_chol_factorize_with_info (below) and spimats::is_spd both call this,
 // so the approximate and the verified layers always resolve auto_select to
 // the same concrete ordering.  The resolution may change between versions
@@ -435,11 +428,11 @@ inline sparse_chol_ordering sparse_chol_resolve_auto_ordering_()
 }
 
 // ---------------------------------------------------------------------------
-// Explicit construction of the permuted lower CSC C = P0^T A P0 (CHOL-0
-// step 6; design SS2.0-4 -- an INTENTIONAL difference from LDL, which never
+// Explicit construction of the permuted lower CSC C = P0^T A P0
+// (an INTENTIONAL difference from LDL, which never
 // materializes the permuted matrix: the chol symbolic analysis needs the
-// permuted pattern, SS5.6).  Only stored LOWER entries (r >= c) of A are
-// read (SS1.2); entry (r,c) lands at (max(a,b), min(a,b)) with a = pinv[r],
+// permuted pattern).  Only stored LOWER entries (r >= c) of A are
+// read; entry (r,c) lands at (max(a,b), min(a,b)) with a = pinv[r],
 // b = pinv[c].  Distinct read entries map to distinct unordered pairs, so no
 // duplicates can arise.  Rows come out ascending within each column by a
 // two-pass stable counting sort (by row, then by column); the ascending
@@ -527,9 +520,9 @@ bool sparse_chol_build_permuted_lower_csc_(
 } // namespace sparse_chol_detail
 
 // ---------------------------------------------------------------------------
-// sparse_chol_symbolic_analyze (CHOL-0 step 7; design SS2.1, D-7).
+// sparse_chol_symbolic_analyze
 //
-// PATTERN-ONLY (G-0.3: no value array appears in the signature).  Input:
+// PATTERN-ONLY (no value array appears in the signature).  Input:
 // the pattern of a lower-triangular CSC with rows ascending inside every
 // column (as produced by sparse_chol_build_permuted_lower_csc_); the
 // diagonal entry may be structurally absent (a missing diagonal is a
@@ -539,13 +532,13 @@ bool sparse_chol_build_permuted_lower_csc_(
 //   parent    : elimination tree (parent[j] = -1 for a root), built with the
 //               standard ancestor-compression traversal (each traversed node
 //               has its ancestor pointer compressed to the current row k)
-//               [textbook algorithm; correctness gated by G-0.2],
+//               [textbook algorithm],
 //   L_col_ptr / L_row_ind : the exact pattern of L (diagonal stored
 //               explicitly and first in each column, rows ascending), from
 //               one ereach (etree row subtree walk) per row,
 //   nnz_L     : L_col_ptr[n].
 // The saved pattern is REUSED by the numeric kernel (ereach is not re-run on
-// the numeric path; frozen decision in the implementation plan).
+// the numeric path).
 //
 // valid == false reports a pattern that violates the lower-CSC contract (or
 // an etree walk that escaped its row -- impossible for a well-formed lower
@@ -684,12 +677,12 @@ sparse_chol_symbolic_analyze(
 }
 
 // ---------------------------------------------------------------------------
-// sparse_chol_numeric_factorize (CHOL-1 step 1; design SS2.2, D-7).
+// sparse_chol_numeric_factorize
 //
 // Up-looking numeric stage over the SAVED symbolic pattern (ereach is NOT
 // re-run here; the row-wise views below are pattern transposes of the saved
 // structure, not re-analyses).  Consumes any sparse_chol_symbolic regardless
-// of how it was produced (SS8-3).
+// of how it was produced.
 //
 //   sym         : valid symbolic analysis of the pattern of C
 //   C_*         : permuted lower CSC C = P0^T A P0 (rows ascending; only
@@ -700,26 +693,26 @@ sparse_chol_symbolic_analyze(
 //                 inconclusive_at / nnz_L are written here.  perm /
 //                 ordering_used / method_used belong to the caller.
 //
-// Row k processing (textbook up-looking; correctness gated by G-1.1/G-1.2
-// dense-reference comparison): the sparse triangular solve accumulates, for
+// Row k processing (textbook up-looking):
+// the sparse triangular solve accumulates, for
 // every j in L's row-k pattern in ascending order (a valid topological order
 // of the etree paths since parent > child),
 //     x_j   = C(k,j) - sum_{t<j, L(k,t)!=0} L(j,t) * L(k,t),
 //     L(k,j) = x_j / l_jj,
 //     d      = C(k,k) - sum_j L(k,j)^2,
-// and the diagonal pivot d passes the certified three-branch (P1, SS1.3):
-//   certified d >  pd_tol -> l_kk = sqrt(d) (ADL, unqualified; P2/B-2)
-//   certified d <= pd_tol -> not_positive_definite, failure_at = k (D-9)
+// and the diagonal pivot d passes the certified three-branch:
+//   certified d >  pd_tol -> l_kk = sqrt(d) (ADL, unqualified)
+//   certified d <= pd_tol -> not_positive_definite, failure_at = k
 //   neither certified     -> inconclusive_pivot_test, inconclusive_at = k
 // The sign gate goes through real_part (identity for real and interval
 // scalars; keeps the complex instantiation of the virtual policy _impl
 // compilable, same convention as the LDL/inertia layer -- LL^H itself is out
-// of scope).  NaN falls to the third branch naturally (SS1.4, B-3).
+// of scope).  NaN falls to the third branch naturally.
 //
 // The kernel keeps every stored position of the symbolic pattern in L_val
-// (numerically cancelled zeros INCLUDED: stored count == nnz_L, SS4.3); the
+// (numerically cancelled zeros INCLUDED: stored count == nnz_L); the
 // certified-zero drop is the spmats boundary layer's job.  On a stop, L is
-// cleared (D-3: no partial factor) and only the diagnostics remain.
+// cleared (no partial factor) and only the diagnostics remain.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
 void sparse_chol_numeric_factorize(
@@ -833,7 +826,7 @@ void sparse_chol_numeric_factorize(
             const T ljj = res.L_val[static_cast<std::size_t>(sym.L_col_ptr[j])];
             const T lkj = xj / ljj;   // l_jj passed the certified d > pd_tol
                                       // gate in row j: no zero division on
-                                      // this path (SS1.4)
+                                      // this path
             for (Index p = sym.L_col_ptr[j] + Index(1); p < fill[j]; ++p) {
                 x[static_cast<std::size_t>(sym.L_row_ind[static_cast<std::size_t>(p)])] -=
                     res.L_val[static_cast<std::size_t>(p)] * lkj;
@@ -849,7 +842,7 @@ void sparse_chol_numeric_factorize(
         }
         if (corrupted) break;
 
-        // certified three-branch on the diagonal pivot (P1, SS1.3; B-5: the
+        // certified three-branch on the diagonal pivot (the
         // success side is a certified >, never a !(x > tol) idiom)
         const R rd = vcp::tsparse_scalar::real_part(d);
         if (rd > opt.pd_tol) {
@@ -880,14 +873,14 @@ void sparse_chol_numeric_factorize(
 }
 
 // ---------------------------------------------------------------------------
-// sparse_chol_factorize_with_info -- non-throwing one-shot entry (CHOL-1
-// step 2; P3: runtime failure is returned as a status; the final catch net
+// sparse_chol_factorize_with_info -- non-throwing one-shot entry
+// (runtime failure is returned as a status; the final catch net
 // maps an escaped exception to internal_error, and its firing is treated as
-// a defect).  This is the only pipeline the policy layer publishes (D-7).
+// a defect).  This is the only pipeline the policy layer publishes.
 //
 // Processing order (fixed): input check -> options check -> symmetry check
-// -> structural-empty check (D-5) -> ordering (+ bijection firewall,
-// SS7.5-1) -> permuted lower CSC -> symbolic analysis -> numeric stage.
+// -> structural-empty check -> ordering (+ bijection firewall)
+// -> permuted lower CSC -> symbolic analysis -> numeric stage.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
 sparse_chol_result<T, Index>
@@ -926,14 +919,14 @@ sparse_chol_factorize_with_info(
 
         switch (opt.ordering) {
         case sparse_chol_ordering::auto_select:
-            // Contract (G3, LDL decision-1 parity): auto_select is resolved
+            // Contract: auto_select is resolved
             // BY THE LIBRARY; this version resolves it to
             // nested_dissection_ml.  The resolution is always reported in
             // ordering_used and may change in future versions -- specify an
             // explicit ordering when reproducibility is required.
-            // D-4 裁定 2026-08-01: 4 機実測 3D ldl 3.1-3.4x / chol 8.5-10.1x /
-            // lu 2.9-3.5x、fill・メモリ半減。2D one-shot は順序コストで劣後するが
-            // 主用途(handle 経由 σ 走査)では setup 償却で全次元純益。
+            // Measured: 3D ldl 3.1-3.4x / chol 8.5-10.1x /
+            // lu 2.9-3.5x, fill and memory halved. 2D one-shot loses because of the ordering cost, but in the
+            // main use (sigma scan through a handle) the setup is amortized and it is a net gain in all dimensions.
             res.ordering_used = sparse_chol_detail::sparse_chol_resolve_auto_ordering_();
             break;
         case sparse_chol_ordering::natural:
@@ -957,7 +950,7 @@ sparse_chol_factorize_with_info(
             }
         }
 
-        // ---- 4. structural-empty check -> not_positive_definite (D-5: the
+        // ---- 4. structural-empty check -> not_positive_definite (the
         // LDL structural_singularity is folded into not_positive_definite;
         // the location is reported in the dedicated integer diagnostic
         // structural_empty_at; failure_at stays -1 -- no pivot was tested).
@@ -972,11 +965,11 @@ sparse_chol_factorize_with_info(
         }
 
         // ---- 5. ordering (pattern-only pre-permutation P0, perm0[new] =
-        // old) + bijection-verification firewall (D-13/SS7.5-1): a non-
+        // old) + bijection-verification firewall: a non-
         // bijective return from the ordering layer is stopped here as
         // internal_error before it can touch the factorization.
         std::vector<Index> perm0;
-        // ORD-1: nested_dissection_ml parameters (negative = library
+        // nested_dissection_ml parameters (negative = library
         // default); ignored by every other ordering.
         sparse_order_ndml_params ndml_prm;
         if (opt.ndml_coarsen_stop >= 0) ndml_prm.coarsen_stop = opt.ndml_coarsen_stop;
@@ -993,7 +986,7 @@ sparse_chol_factorize_with_info(
             return res;
         }
 
-        // ---- 6. explicit permuted lower CSC C = P0^T A P0 (SS2.0-4)
+        // ---- 6. explicit permuted lower CSC C = P0^T A P0
         std::vector<Index> C_col_ptr, C_row_ind;
         std::vector<T>     C_val;
         if (!sparse_chol_detail::sparse_chol_build_permuted_lower_csc_(
@@ -1014,14 +1007,14 @@ sparse_chol_factorize_with_info(
         // ---- 8. numeric stage (saved pattern reused; no re-ereach)
         sparse_chol_numeric_factorize<T, Index>(sym, C_col_ptr, C_row_ind, C_val, opt, res);
         if (res.status == sparse_chol_status::success) {
-            res.perm = perm0;   // static: the ordering output itself (SS5.6)
+            res.perm = perm0;   // static: the ordering output itself
         } else {
-            res.perm.clear();   // D-3: no valid perm without a valid L
+            res.perm.clear();   // no valid perm without a valid L
         }
         return res;
 
     } catch (const std::exception&) {
-        // P3 final protection net: reaching here means a certified gate was
+        // Final protection net: reaching here means a certified gate was
         // missed somewhere upstream; treated as a defect, not a normal path.
         res.status = sparse_chol_status::internal_error;
         return res;

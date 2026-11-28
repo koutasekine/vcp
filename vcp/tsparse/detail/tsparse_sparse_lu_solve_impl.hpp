@@ -3,7 +3,7 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-2 baseline triangular solve -- internal implementation.
+// Baseline triangular solve -- internal implementation.
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER all storage
 // type definitions, sparse_lu_scalar_policy, sparse_lu_is_valid_csc_storage,
@@ -27,11 +27,11 @@
 namespace sparse_lu_detail {
 
 // ---------------------------------------------------------------------------
-// validate_optional_inverse_permutation  (SLU-2.1)
+// validate_optional_inverse_permutation
 // Validates inv_row_perm or inv_col_perm against its forward permutation.
 //
 // Semantics:
-//   - inverse empty  → accepted as "unspecified" (identity implied)
+//   - inverse empty  -> accepted as "unspecified" (identity implied)
 //   - inverse non-empty:
 //       1. size must equal n
 //       2. inverse must itself be a valid permutation (range + no duplicates)
@@ -104,7 +104,7 @@ void validate_baseline_lu_storage_for_solve(
         const std::vector<Index> tmp = sparse_lu_inverse_permutation(lu.row_perm);
         (void)tmp;
     }
-    // SLU-2.1: validate inv_row_perm consistency (empty = unspecified, accepted)
+    // Validate inv_row_perm consistency (empty = unspecified, accepted)
     validate_optional_inverse_permutation(lu.row_perm, lu.inv_row_perm, n, "inv_row_perm");
     if (!lu.col_perm.empty()) {
         if (static_cast<Index>(lu.col_perm.size()) != n) {
@@ -114,7 +114,7 @@ void validate_baseline_lu_storage_for_solve(
         const std::vector<Index> tmp = sparse_lu_inverse_permutation(lu.col_perm);
         (void)tmp;
     }
-    // SLU-2.1: validate inv_col_perm consistency (empty = unspecified, accepted)
+    // Validate inv_col_perm consistency (empty = unspecified, accepted)
     validate_optional_inverse_permutation(lu.col_perm, lu.inv_col_perm, n, "inv_col_perm");
     if (!lu.Dr.empty() && static_cast<Index>(lu.Dr.size()) != n) {
         vcp::throw_error<vcp::invalid_argument>(
@@ -300,7 +300,7 @@ solve_baseline_storage(
 
 // ===========================================================================
 // sparse_lu_make_baseline_factor_for_testing
-// SLU-2 testing hook: constructs a factor object from a manually provided
+// Testing hook: constructs a factor object from a manually provided
 // baseline_lu_storage.  NOT a numeric factorization; use only in tests.
 // ===========================================================================
 template <class T, class Index>

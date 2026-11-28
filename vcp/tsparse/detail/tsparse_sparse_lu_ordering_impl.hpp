@@ -3,10 +3,10 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// Ordering Track O1 — RCM fill-reducing ordering — internal implementation.
+// RCM fill-reducing ordering -- internal implementation.
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER csc_storage<>
-// and the SLU-1 conversion helpers (sparse_lu_inverse_permutation, ...) are in
+// and the conversion helpers (sparse_lu_inverse_permutation, ...) are in
 // scope.  It has no "namespace vcp { }" wrapper; it is injected by
 // tsparse_sparse_lu.hpp.
 //
@@ -14,7 +14,7 @@
 //   <vcp/tsparse/tsparse_sparse_lu.hpp>
 //   <vcp/tsparse/tsparse.hpp>                    (umbrella)
 //
-// Safety invariants (roadmap rev2 §3.5):
+// Safety invariants:
 //   S-1 Integer-only / pattern-only.  No numeric values are read.  The graph is
 //       built from the sparsity pattern of A + A^T only, so this cannot affect
 //       the point-arithmetic residual contract.
@@ -22,7 +22,7 @@
 //       index).  No randomness.
 //
 // The result is a COLUMN permutation Q with convention col_perm[new] = old,
-// installed into the symbolic col_perm slot (roadmap rev2 §2A).  Numeric
+// installed into the symbolic col_perm slot.  Numeric
 // threshold partial pivoting and row_perm are untouched.
 
 #ifndef VCP_TSPARSE_SPARSE_LU_ORDERING_IMPL_HPP
@@ -30,7 +30,7 @@
 
 // NOTE: this file is textually injected INSIDE namespace vcp; every standard
 // header it needs must already be included by the injecting header BEFORE the
-// namespace opens (tsparse_sparse_lu.hpp includes <set> for SLU-OQ1).  The
+// namespace opens (tsparse_sparse_lu.hpp includes <set>).  The
 // includes below are no-op guards when that discipline is followed.
 #include <algorithm>
 #include <cstddef>
@@ -41,7 +41,7 @@
 #include <vcp/error.hpp>
 
 // ---------------------------------------------------------------------------
-// O1.1  Undirected structural graph from the pattern of A + A^T.
+// Undirected structural graph from the pattern of A + A^T.
 //
 // Pattern-only: reads col_ptr / row_ind, never values (S-1).  Self-loops
 // (diagonal entries) are dropped.  Parallel edges are de-duplicated.  Isolated
@@ -129,7 +129,7 @@ void sparse_lu_build_symmetric_pattern_graph(
 }
 
 // ---------------------------------------------------------------------------
-// O1.2  Rooted level structure (BFS) within the component containing root.
+// Rooted level structure (BFS) within the component containing root.
 //
 // Fills `levels` so that levels[d] lists, in ascending index order, the
 // vertices at BFS distance d from root.  Returns the eccentricity (number of
@@ -180,7 +180,7 @@ Index sparse_lu_rooted_level_structure(
 }
 
 // ---------------------------------------------------------------------------
-// O1.3  Pseudo-peripheral start vertex (George-Liu), restricted to the
+// Pseudo-peripheral start vertex (George-Liu), restricted to the
 // component reachable from `seed`.  Deterministic: among the deepest level it
 // picks the minimum-degree vertex, tie-broken by smallest index.  Falls back to
 // `seed` if no improvement is found.  Bounded iteration count for safety.
@@ -225,10 +225,10 @@ Index sparse_lu_pseudo_peripheral_start(
 }
 
 // ---------------------------------------------------------------------------
-// O1.4  Deterministic Reverse Cuthill-McKee ordering.
+// Deterministic Reverse Cuthill-McKee ordering.
 //
-// Returns a column permutation Q with convention col_perm[new] = old (roadmap
-// rev2 §2A).  Builds the A + A^T pattern graph, runs Cuthill-McKee over each
+// Returns a column permutation Q with convention col_perm[new] = old.
+// Builds the A + A^T pattern graph, runs Cuthill-McKee over each
 // connected component (component starts iterated by ascending index so every
 // vertex is covered exactly once), then reverses the full order (the "R" of
 // RCM).  For each visited vertex, unvisited neighbours are appended in
@@ -329,9 +329,9 @@ std::vector<Index> sparse_lu_rcm_ordering(
 }
 
 // ===========================================================================
-// Ordering Track O2 — AMD (Approximate Minimum Degree) fill-reducing ordering.
+// AMD (Approximate Minimum Degree) fill-reducing ordering.
 //
-// Reuses the Stage-1 A + A^T pattern graph (sparse_lu_build_symmetric_pattern_
+// Reuses the A + A^T pattern graph (sparse_lu_build_symmetric_pattern_
 // graph) and the same col_perm[new] = old convention; only the ordering routine
 // itself is new.  AMD is a quotient-graph minimum-degree elimination on the
 // symmetric pattern (Amestoy / Davis / Duff 1996) with the standard ingredients:
@@ -340,7 +340,7 @@ std::vector<Index> sparse_lu_rcm_ordering(
 //   - supervariable (indistinguishable-variable) detection,
 //   - element absorption (both exact and aggressive |Le \ Lp| == 0).
 //
-// Safety invariants (roadmap rev2 §4.5 = §3.5 with opt.ordering = amd):
+// Safety invariants:
 //   S-1 Integer-only / pattern-only.  Graph built from the sparsity pattern of
 //       A + A^T only; no numeric values are read.
 //   S-5 Deterministic.  Pivot = minimum approximate degree, tie-break smallest
@@ -387,7 +387,7 @@ inline void sparse_lu_amd_sorted_remove_set(std::vector<Index>& a,
     a.swap(out);
 }
 
-// ORD-F2 Phase A2: in-place variant of the set difference above, used by the
+// In-place variant of the set difference above, used by the
 // amd section only (the colamd section keeps the allocating form).  Same
 // two-pointer scan compacting into `a` itself (write cursor k <= read cursor
 // i at all times), so the resulting content is identical while the per-call
@@ -418,32 +418,30 @@ inline bool sparse_lu_amd_lists_equal(const std::vector<Index>& a,
 }
 
 // ---------------------------------------------------------------------------
-// ORD-F2 Phase A1: lazy-deletion binary-heap candidate PQ for O(log n) pivot
-// selection, used by the colamd section (candq, ORD-F3 P2).  The SLU-OQ1
-// std::set form it replaced was removed in F2-b Phase 5 together with the
-// pre-F2-b amd body (a private verbatim copy lives in
-// sandbox/probes/colprof.hpp).  Same total order as that std::set --
+// Lazy-deletion binary-heap candidate PQ for O(log n) pivot
+// selection, used by the colamd section (candq).  Same total order as a
+// std::set of (degree, index) --
 // minimum (degree, index) entry on top
 // via std::push_heap / std::pop_heap with the "greater" comparator below
-// (the ORD-F1 Phase 2 mechanism; a local functor instead of std::greater
+// (a local functor instead of std::greater
 // because this header is injected inside namespace vcp and must not pull in
 // <functional> there).  Entries are pushed on every degree rewrite and never
 // erased; a popped entry is valid iff
 //     alive[v] && !is_element[v] && key == degree[v]
 // (checked at the selection site).  A retire helper is unnecessary for the
-// heap (ORD-F3 P2): eligibility-loss sites just flip alive[v] to 0, which
+// heap: eligibility-loss sites just flip alive[v] to 0, which
 // stales every stored entry of v -- lazy deletion needs nothing else.
 // Duplicate live (key, v) entries can exist when a degree returns to a
 // former value; selection adopts exactly one entry per pivot and the adopted
 // vertex immediately becomes an element (!alive && is_element), so leftover
-// duplicates are invalidated -- no ORD-F1-style duplicate-scan stamp needed.
+// duplicates are invalidated -- no duplicate-scan stamp is needed.
 // ---------------------------------------------------------------------------
 struct sparse_lu_ordering_pq_greater_ {
     template <class E>
     bool operator()(const E& a, const E& b) const { return b < a; }
 };
 
-// ORD-F3 P1: compaction guard for the lazy-deletion heap.  Rebuilds `cand`
+// Compaction guard for the lazy-deletion heap.  Rebuilds `cand`
 // in place keeping ONLY the currently-valid entries
 //     key == degree[v] && alive[v] && !is_element[v]
 // and re-heapifies with the same comparator.  Byte-identity argument: the
@@ -482,8 +480,8 @@ inline void sparse_lu_ordering_cand_update_degree_(
     degree[static_cast<std::size_t>(i)] = new_degree;
     cand.push_back(std::make_pair(new_degree, i));
     std::push_heap(cand.begin(), cand.end(), sparse_lu_ordering_pq_greater_());
-    // ORD-F3 P1 compaction guard.  Internal constant 8n: 2x head-room over
-    // the observed ~3.9n series peak (design §1 P1), so it never fires on
+    // Compaction guard.  Internal constant 8n: 2x head-room over
+    // the observed ~3.9n series peak, so it never fires on
     // the normal series and exists purely as a hard O(n)-rebuild memory
     // bound.  Amortized O(1): a rebuild of size > 8n is preceded by > 4n
     // pushes since the previous one (a rebuild leaves <= one valid entry
@@ -495,10 +493,10 @@ inline void sparse_lu_ordering_cand_update_degree_(
 }
 
 // ===========================================================================
-// F2-b Phase 1 — sparse_lu_amd_ordering_v2_: ADD-96-faithful re-implementation
+// sparse_lu_amd_ordering_v2_: ADD-96-faithful implementation
 // of the AMD orderer (Amestoy/Davis/Duff, SIAM J. Matrix Anal. Appl. 17(4),
-// 1996).  Detail name; NOT wired to any public entry until the Phase 3
-// switch-over ruling.  Algorithmic content (paper sections in brackets):
+// 1996).  Detail name; the public entry sparse_lu_amd_ordering
+// forwards to it.  Algorithmic content (paper sections in brackets):
 //
 //   - quotient graph on ONE flat Index work array `iw` [SS5]: variable lists
 //     are [elements..., variables...] slices (pe/len/elen bookkeeping),
@@ -507,13 +505,12 @@ inline void sparse_lu_ordering_cand_update_degree_(
 //     at the tail, with DETERMINISTIC garbage collection (ascending-index
 //     compaction) when the elbow is exhausted [SS5, MA27 storage].
 //   - degree bucket lists dhead/dnext/dprev with a monotone-forward minimum-
-//     degree pointer that retreats on insertion.  TIE-BREAK CONTRACT
-//     (Phase 1 ruling 2026-08-04, superseding the design v1.1 SS4 min-index
-//     pivot tie): pivot = minimum approximate degree; among equal degrees
+//     degree pointer that retreats on insertion.  TIE-BREAK CONTRACT:
+//     pivot = minimum approximate degree; among equal degrees
 //     the BUCKET HEAD is taken (head-insert / head-extract discipline, the
 //     plain reading of ADD-96 SS5).  Supervariable principal selection,
 //     merge order and every OTHER tie in this function remain smallest-index.
-//     Determinism (D-2) is carried entirely by the following total order of
+//     Determinism is carried entirely by the following total order of
 //     bucket operations -- no address values, no randomness:
 //       (i)   initial fill scans vertices by DESCENDING index, inserting at
 //             the head, so every initial bucket lists its members in
@@ -525,8 +522,6 @@ inline void sparse_lu_ordering_cand_update_degree_(
 //             (which is itself deterministic, [V2-N2]);
 //       (iv)  garbage collection moves list storage only and never touches
 //             the bucket structure.
-//     Two consecutive runs on the same input are verified byte-identical by
-//     the unit test.
 //   - approximate external degree = min of the ADD-96 THREE upper bounds,
 //     eq (4), with |Le \ Lp| computed by the w(e) scan of Algorithm 2 and
 //     eq (5).  All degrees/masses count ORIGINAL variables (supervariable
@@ -535,10 +530,10 @@ inline void sparse_lu_ordering_cand_update_degree_(
 //     i in Lp, via the paper's hash  Hash(i) = (sum(A_i) + sum(E_i))
 //     mod (n-1) + 1  [SS5], exact list comparison inside a hash bucket,
 //     pairs compared and merged in ASCENDING INDEX order (principal =
-//     smallest index -- S-5; NOT affected by the pivot tie-break ruling).
+//     smallest index -- S-5; NOT affected by the pivot tie-break contract).
 //   - element absorption: natural (e in Ep) and aggressive (|Le \ Lp| == 0,
-//     i.e. w(e) == 0) [SS5] -- the same rule as the F2-a orderer.
-//   - NO dense-row special-casing (ruling H-4).  No randomness (D-2).
+//     i.e. w(e) == 0) [SS5].
+//   - NO dense-row special-casing.  No randomness.
 //
 // Deviation ledger (documented, not silent):
 //   [V2-N1] bound 1 of eq (4) is taken literally as n - k with k = the pivot
@@ -553,6 +548,7 @@ inline void sparse_lu_ordering_cand_update_degree_(
 //           collection, iw grows by 3/2 (deterministic amount).  The paper
 //           assumes "elbow room of size n is sufficient in practice".
 // ===========================================================================
+// Internal use only; not meant to be called by users.
 template <class Index>
 std::vector<Index> sparse_lu_amd_ordering_v2_(
     Index n,
@@ -596,7 +592,7 @@ std::vector<Index> sparse_lu_amd_ordering_v2_(
     std::vector<Index> esize(un, Index(0));    // element mass |Le| at formation
     std::vector<char>  is_elem(un, 0);
     std::vector<char>  dead(un, 0);            // absorbed element / non-principal var
-    // Emission chains (same intrusive idiom as the F2-a orderer): the chain
+    // Emission chains: the chain
     // of principal i enumerates the original variables it represents, in
     // merge-concatenation order.
     std::vector<Index> mem_head(un), mem_next(un, Index(-1)), mem_tail(un);
@@ -631,8 +627,8 @@ std::vector<Index> sparse_lu_amd_ordering_v2_(
     std::vector<Index> touched_h;              // hash buckets used this round
     std::vector<char>  cmp_mark(un, 0);
     std::vector<Index> bucket_members;         // scratch for one hash bucket
-    std::vector<Index> rebuf;                  // list-rewrite scratch (SPC-P1
-    rebuf.reserve(un);                         // lesson: never let an in-place
+    std::vector<Index> rebuf;                  // list-rewrite scratch (rule:
+    rebuf.reserve(un);                         // never let an in-place
                                                // write cursor pass unread slots)
 
     std::vector<Index> order;
@@ -656,7 +652,7 @@ std::vector<Index> sparse_lu_amd_ordering_v2_(
             dprev[ui] = dnext[ui] = Index(-1);
             in_bucket[ui] = 0;
         }
-        // (iii) O(1) HEAD insertion into bucket degree[i] (ruling: bucket-head
+        // (iii) O(1) HEAD insertion into bucket degree[i] (bucket-head
         // pivot tie-break; the caller sequence is the deterministic source of
         // the within-bucket order)
         void insert_head(Index i) {
@@ -971,12 +967,9 @@ std::vector<Index> sparse_lu_amd_ordering_v2_(
 }
 
 // ---------------------------------------------------------------------------
-// F2-b Phase 3 (gate-2 continuation ruling 2026-08-04): the PUBLIC AMD entry.
+// The PUBLIC AMD entry.
 // Forwards to the ADD-96 v2 implementation above; every amd consumer (lu /
-// ldl / chol / ndml leaves / fsai) resolves through this name.  The pre-F2-b
-// body (sparse_lu_amd_ordering_legacy_, zero callers) was physically removed
-// in F2-b Phase 5 per the close-out ruling (H-3-iv); roll-back = git history
-// (last present at commit aa5a108).
+// ldl / chol / ndml leaves / fsai) resolves through this name.
 // ---------------------------------------------------------------------------
 template <class Index>
 std::vector<Index> sparse_lu_amd_ordering(
@@ -988,19 +981,18 @@ std::vector<Index> sparse_lu_amd_ordering(
 }
 
 // ===========================================================================
-// Ordering Track O3 — COLAMD (Column Approximate Minimum Degree) ordering.
+// COLAMD (Column Approximate Minimum Degree) ordering.
 //
 // COLAMD (Davis / Gilbert / Larimore / Ng) computes a fill-reducing COLUMN
 // ordering for UNSYMMETRIC patterns: a minimum-degree elimination on the
 // column-intersection graph, i.e. the sparsity pattern of A^T A.  The key fact
 // that makes this safe and cheap is that A^T A is NOT formed explicitly (it can
 // be dense); instead the rows of A are treated as the INITIAL elements of a
-// quotient graph (each row is a hyperedge joining all columns nonzero in it),
-// exactly the structure the design doc §634 prescribes ("A^T A の tree を陽に
-// 形成せず求める").  Two columns are adjacent in A^T A iff some row contains
-// both — which is precisely "they share an element".
+// quotient graph (each row is a hyperedge joining all columns nonzero in it).
+// Two columns are adjacent in A^T A iff some row contains
+// both -- which is precisely "they share an element".
 //
-// Contrast with O1/O2: RCM/AMD work on the A + A^T pattern (symmetrised); for a
+// Contrast: RCM/AMD work on the A + A^T pattern (symmetrised); for a
 // strongly unsymmetric A that symmetrisation over-densifies and its order is not
 // optimal for the original unsymmetric A.  COLAMD orders A^T A directly, so it
 // can beat AMD on advection-dominated / circuit-like unsymmetric patterns.
@@ -1011,10 +1003,10 @@ std::vector<Index> sparse_lu_amd_ordering(
 // sorted set of adjacent element ids.  For an element e: V_elem[e] is its sorted
 // set of member (live principal) columns; j in V_elem[e] iff e in E_col[j].
 // The external column degree is the mass of the union of V_elem over E_col[j],
-// minus j itself — recomputed exactly for the pivot's neighbours (local-exact /
+// minus j itself -- recomputed exactly for the pivot's neighbours (local-exact /
 // global-approximate, the standard min-degree discipline).
 //
-// Safety invariants (roadmap O3 §2.3 = S-1..S-6):
+// Safety invariants:
 //   S-1 Integer-only / pattern-only.  Reads col_ptr / row_ind only; never values.
 //   S-5 Deterministic.  Pivot = minimum degree, tie-break smallest index;
 //       supervariable principal = smallest index; sorted lists; no randomness.
@@ -1108,13 +1100,13 @@ std::vector<Index> sparse_lu_colamd_ordering(
         col_deg[uj] = cnt;
     }
 
-    // SLU-OQ1: ordered candidate set (design D-1) -- since ORD-F3 P4 a
-    // lazy-deletion binary heap (the ORD-F2 A1 mechanism rolled out
-    // horizontally): at least one (col_deg[j], j) entry per selectable
+    // Ordered candidate set -- a
+    // lazy-deletion binary heap:
+    // at least one (col_deg[j], j) entry per selectable
     // column, minimum on top via pq_greater_, stale entries discarded at
     // pop time by the validity check
     //     col_alive[v] && key == col_deg[v].
-    // No duplicate-scan stamp is needed, same argument as amd: exactly one
+    // No duplicate-scan stamp is needed: exactly one
     // entry is adopted per pivot and the adopted column immediately goes
     // col_alive = 0, which stales every leftover entry of it.  Named candq
     // (not cand) because the aggressive-absorption block below has a local
@@ -1138,12 +1130,9 @@ std::vector<Index> sparse_lu_colamd_ordering(
 
     while (eliminated < n) {
         // ---- pivot: minimum external degree, tie-break smallest index (S-5).
-        // SLU-OQ1 / ORD-F3 P4: the first VALID popped entry
+        // The first VALID popped entry
         // (col_alive && key == col_deg[v]) is the lexicographic min of
-        // (degree, index) among selectable columns -- identical to
-        // *cand.begin() of the former std::set (design F1), so the emitted
-        // permutation is bit-identical.  Adopting the popped entry replaces
-        // the former cand.erase(cand.begin()) (T-C1).
+        // (degree, index) among selectable columns.
         Index p = Index(-1);
         while (!candq.empty()) {
             const std::pair<Index, Index> top = candq.front();
@@ -1152,7 +1141,7 @@ std::vector<Index> sparse_lu_colamd_ordering(
             candq.pop_back();
             const std::size_t uv = static_cast<std::size_t>(top.second);
             if (col_alive[uv] && top.first == col_deg[uv]) {
-                p = top.second;  // p goes col_alive = 0 below (T-C1)
+                p = top.second;  // p goes col_alive = 0 below
                 break;
             }
         }
@@ -1288,7 +1277,7 @@ std::vector<Index> sparse_lu_colamd_ordering(
                         sparse_lu_amd_sorted_remove_one(
                             V_elem[static_cast<std::size_t>(E_col[uj][s])], j);
                     }
-                    // T-C2: no candq retire needed (lazy heap, ORD-F3 P4)
+                    // No candq retire needed (lazy heap)
                     // -- flipping col_alive[uj] below stales every stored
                     // entry of j.
                     col_alive[uj] = 0;
@@ -1320,7 +1309,7 @@ std::vector<Index> sparse_lu_colamd_ordering(
             }
             sparse_lu_ordering_cand_update_degree_(candq, col_deg, lp[t], cnt,
                                                    col_alive, col_is_element,
-                                                   n);  // W-C2
+                                                   n);
         }
     }
 
@@ -1338,9 +1327,9 @@ std::vector<Index> sparse_lu_colamd_ordering(
 }
 
 // ---------------------------------------------------------------------------
-// SLU-MF4  Nested dissection ordering (self-contained, no external library).
+// Nested dissection ordering (self-contained, no external library).
 //
-// Purpose (894 axis-1): produce large separators so the assembly tree carries
+// Purpose: produce large separators so the assembly tree carries
 // wide dense fronts; this raises the average supernode/front width k, which is
 // what makes the dense BLAS-3 work (gemm ~ 2 m n k) dominate the memory-bound
 // contribution scatter (extend-add ~ m n) in the multifrontal numeric source.

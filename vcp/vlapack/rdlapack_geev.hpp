@@ -47,14 +47,14 @@
 #ifndef VBLAS_RDLAPACK_GEEV_HPP
 #define VBLAS_RDLAPACK_GEEV_HPP
 
-// 非対称固有値問題 (丸めモード指定付き)．
-// reference LAPACK 3.12.1 の dgebal/dgebak/dgehd2/dlahr2/dgehrd/dorghr/
-// dlahqr/dlaln2/dtrevc/dgeev を移植．
+// Nonsymmetric eigenvalue problem (with a specified rounding mode).
+// Ported from dgebal/dgebak/dgehd2/dlahr2/dgehrd/dorghr/
+// dlahqr/dlaln2/dtrevc/dgeev of reference LAPACK 3.12.1.
 //
-// - ilo/ihi と scale の swap 先 index は LAPACK と同じ 1-based (注意)．
-// - rdhseqr は dlahqr (double-shift QR) を全 size に使う簡略版
-//   (reference の dlaqr0 系 multishift は移植していない．結果の意味は同じ)．
-// - rdtrevc は howmny = 'A' / 'B' のみ (SELECT 指定は未対応)．
+// - ilo/ihi and the swap target indices in scale are 1-based as in LAPACK (note).
+// - rdhseqr is a simplified version that uses dlahqr (double-shift QR) for all sizes
+//   (the multishift dlaqr0 family of the reference is not ported; the meaning of the result is the same).
+// - rdtrevc supports only howmny = 'A' / 'B' (the SELECT option is not supported).
 
 #include "rdlapack_svd.hpp"
 
@@ -62,7 +62,7 @@
 
 namespace vcp {
 
-// 行列の balancing (permute + scale)．ilo/ihi は 1-based で返る
+// Balancing of a matrix (permute + scale). ilo/ihi are returned 1-based
 inline int rdgebal(const char job, const int n, double* A, const int lda,
 	int& ilo, int& ihi, double* scale, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -92,7 +92,7 @@ inline int rdgebal(const char job, const int n, double* A, const int lda,
 	int k = 1;
 	int l = n;
 	if (!detail::option_is(job, 'S')) {
-		// permutation: 行/列の zero 構造で対角 block へ分離
+		// permutation: isolate into diagonal blocks using the zero structure of the rows/columns
 		bool noconv = true;
 		while (noconv) {
 			noconv = false;
@@ -151,7 +151,7 @@ inline int rdgebal(const char job, const int n, double* A, const int lda,
 		ihi = l;
 		return 0;
 	}
-	// scaling (基数 2 の冪で行/列 norm を揃える)
+	// scaling (make the row/column norms comparable by powers of the radix 2)
 	const double sclfac = 2.0;
 	const double factor = 0.95;
 	const double sfmin1 = DBL_MIN / DBL_EPSILON;
@@ -221,7 +221,7 @@ inline int rdgebal(const char job, const int n, double* A, const int lda,
 	return 0;
 }
 
-// balancing の逆変換を固有 vector へ適用 (ilo/ihi は 1-based)
+// Apply the inverse transformation of the balancing to the eigenvectors (ilo/ihi are 1-based)
 inline int rdgebak(const char job, const char side, const int n, const int ilo, const int ihi,
 	const double* scale, const int m, double* V, const int ldv, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -275,7 +275,7 @@ inline int rdgebak(const char job, const char side, const int n, const int ilo, 
 	return 0;
 }
 
-// Hessenberg 化 (unblocked, ilo/ihi は 1-based)
+// Hessenberg reduction (unblocked, ilo/ihi are 1-based)
 inline int rdgehd2(const int n, const int ilo, const int ihi, double* A, const int lda,
 	double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -294,7 +294,7 @@ inline int rdgehd2(const int n, const int ilo, const int ihi, double* A, const i
 	return 0;
 }
 
-// Hessenberg 化の先頭 nb 段 (blocked 用 panel, k は 1-based)
+// Leading nb steps of the Hessenberg reduction (panel for the blocked version, k is 1-based)
 inline void rdlahr2(const int n, const int k, const int nb, double* A, const int lda,
 	double* tau, double* T, const int ldt, double* Y, const int ldy, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -347,7 +347,7 @@ inline void rdlahr2(const int n, const int k, const int nb, double* A, const int
 	rdtrmm('R', 'U', 'N', 'N', k, nb, 1.0, T, ldt, Y, ldy, rm);
 }
 
-// Hessenberg 化 (blocked, ilo/ihi は 1-based)
+// Hessenberg reduction (blocked, ilo/ihi are 1-based)
 inline int rdgehrd(const int n, const int ilo, const int ihi, double* A, const int lda,
 	double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -399,7 +399,7 @@ inline int rdgehrd(const int n, const int ilo, const int ihi, double* A, const i
 	return 0;
 }
 
-// rdgehrd の Q の生成 (ilo/ihi は 1-based)
+// Generate Q of rdgehrd (ilo/ihi are 1-based)
 inline int rdorghr(const int n, const int ilo, const int ihi, double* A, const int lda,
 	const double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -412,7 +412,7 @@ inline int rdorghr(const int n, const int ilo, const int ihi, double* A, const i
 	}
 	const std::size_t L = static_cast<std::size_t>(lda);
 	const int nh = ihi - ilo;
-	// 列を 1 つ右へ shift して reflector を配置し，外側は単位行列にする
+	// Shift the columns one to the right to place the reflectors, and set the outside to the identity matrix
 	for (int j = ihi; j >= ilo + 1; j--) {
 		for (int i = 1; i <= j - 1; i++) {
 			A[(i - 1) + L * (j - 1)] = 0.0;
@@ -442,8 +442,8 @@ inline int rdorghr(const int n, const int ilo, const int ihi, double* A, const i
 	return 0;
 }
 
-// Hessenberg 行列の double-shift QR (小規模用 algorithm を全 size に使用)
-// ilo/ihi/iloz/ihiz は 1-based．返り値 info > 0 は非収束 (LAPACK と同じ意味)
+// Double-shift QR for a Hessenberg matrix (the small-size algorithm is used for all sizes)
+// ilo/ihi/iloz/ihiz are 1-based. A return value info > 0 means failure to converge (same meaning as in LAPACK)
 inline int rdlahqr(const bool wantt, const bool wantz, const int n, const int ilo, const int ihi,
 	double* H, const int ldh, double* wr, double* wi, const int iloz, const int ihiz,
 	double* Z, const int ldz, const int rounding_mode) {
@@ -492,7 +492,7 @@ L20:
 		int k = 0;
 		int m = 0;
 		for (its = 0; its <= itmax; its++) {
-			// 副対角の無視できる要素を探す
+			// Look for a negligible subdiagonal entry
 			bool deflate = false;
 			for (k = i; k >= l + 1; k--) {
 				if (std::fabs(H[(k - 1) + LH * (k - 2)]) <= smlnum) {
@@ -539,7 +539,7 @@ L20:
 				i1 = l;
 				i2 = i;
 			}
-			// shift の決定
+			// Determine the shift
 			double h11, h12, h21, h22;
 			if (kdefl % 20 == 0) {
 				// exceptional shift
@@ -598,7 +598,7 @@ L20:
 					}
 				}
 			}
-			// 最初の列を決める位置 m を探す
+			// Look for the position m that determines the first column
 			for (m = i - 2; m >= l; m--) {
 				double h21s = H[m + LH * (m - 1)];
 				double s = std::fabs(H[(m - 1) + LH * (m - 1)] - rt2r) + std::fabs(rt2i) + std::fabs(h21s);
@@ -688,7 +688,7 @@ L20:
 				}
 			}
 		}
-		return i; // 非収束
+		return i; // failure to converge
 
 	L150:
 		if (l == i) {
@@ -716,8 +716,8 @@ L20:
 	}
 }
 
-// Hessenberg 行列の固有値 (と Schur 形) — rdlahqr を全 size に使う簡略版
-// job: 'E' 固有値のみ / 'S' Schur 形も, compz: 'N'/'I'/'V', ilo/ihi は 1-based
+// Eigenvalues (and Schur form) of a Hessenberg matrix -- simplified version that uses rdlahqr for all sizes
+// job: 'E' eigenvalues only / 'S' Schur form as well, compz: 'N'/'I'/'V', ilo/ihi are 1-based
 inline int rdhseqr(const char job, const char compz, const int n, const int ilo, const int ihi,
 	double* H, const int ldh, double* wr, double* wi, double* Z, const int ldz, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -740,7 +740,7 @@ inline int rdhseqr(const char job, const char compz, const int n, const int ilo,
 	if (initz) {
 		dlaset('F', n, n, 0.0, 1.0, Z, ldz);
 	}
-	// ilo..ihi の外側の固有値は対角要素
+	// The eigenvalues outside ilo..ihi are the diagonal entries
 	for (int i = 1; i <= ilo - 1; i++) {
 		wr[i - 1] = H[(i - 1) + static_cast<std::size_t>(ldh) * (i - 1)];
 		wi[i - 1] = 0.0;
@@ -752,7 +752,7 @@ inline int rdhseqr(const char job, const char compz, const int n, const int ilo,
 	return rdlahqr(wantt, wantz, n, ilo, ihi, H, ldh, wr, wi, 1, n, Z, ldz, rounding_mode);
 }
 
-// 1x1 / 2x2 の (ca*A - w*D) x = s*b を解く (固有 vector 計算用)
+// Solve the 1x1 / 2x2 system (ca*A - w*D) x = s*b (for eigenvector computation)
 inline int rdlaln2(const bool ltrans, const int na, const int nw, const double smin, const double ca,
 	const double* A, const int lda, const double d1, const double d2, const double* B, const int ldb,
 	const double wr, const double wi, double* X, const int ldx, double& scale, double& xnorm,
@@ -1024,8 +1024,8 @@ inline int rdlaln2(const bool ltrans, const int na, const int nw, const double s
 	return info;
 }
 
-// 実 Schur 形 T の固有 vector (howmny: 'A' 全て / 'B' 全てを back-transform)
-// side: 'R' 右 / 'L' 左 / 'B' 両方．SELECT 指定 ('S') は未対応．
+// Eigenvectors of a real Schur form T (howmny: 'A' all / 'B' back-transform all)
+// side: 'R' right / 'L' left / 'B' both. The SELECT option ('S') is not supported.
 inline int rdtrevc(const char side, const char howmny, const int n, const double* T, const int ldt,
 	double* VL, const int ldvl, double* VR, const int ldvr, const int mm, int& m, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -1034,7 +1034,7 @@ inline int rdtrevc(const char side, const char howmny, const int n, const double
 	const bool leftv = detail::option_is(side, 'L') || bothv;
 	const bool over = detail::option_is(howmny, 'B');
 	if ((!rightv && !leftv) || (!detail::option_is(howmny, 'A') && !over)) {
-		detail::rdlapack_error("rdtrevc: invalid side/howmny (SELECT は未対応)");
+		detail::rdlapack_error("rdtrevc: invalid side/howmny (SELECT is not supported)");
 	}
 	m = n;
 	if (n < 0 || ldt < std::max(1, n) || ldvl < 1 || (leftv && ldvl < n) ||
@@ -1054,7 +1054,7 @@ inline int rdtrevc(const char side, const char howmny, const int n, const double
 	const double smlnum = unfl * (n / ulp);
 	const double bignum = (1.0 - ulp) / smlnum;
 	std::vector<double> work(static_cast<std::size_t>(3) * n + 1);
-	double* wk = work.data(); // wk[X-1] が Fortran の WORK(X)
+	double* wk = work.data(); // wk[X-1] is Fortran WORK(X)
 	double x[4]; // X(2,2), ldx=2
 	wk[0] = 0.0;
 	for (int j = 2; j <= n; j++) {
@@ -1085,7 +1085,7 @@ inline int rdtrevc(const char side, const char howmny, const int n, const double
 				}
 				const double smin = std::max(ulp * (std::fabs(wr) + std::fabs(wi)), smlnum);
 				if (ip == 0) {
-					// 実固有値
+					// real eigenvalue
 					wk[ki + n - 1] = 1.0;
 					for (int k = 1; k <= ki - 1; k++) {
 						wk[k + n - 1] = -T[(k - 1) + LT * (ki - 1)];
@@ -1154,7 +1154,7 @@ inline int rdtrevc(const char side, const char howmny, const int n, const double
 					}
 				}
 				else {
-					// 複素共役対
+					// complex conjugate pair
 					if (std::fabs(T[(ki - 2) + LT * (ki - 1)]) >= std::fabs(T[(ki - 1) + LT * (ki - 2)])) {
 						wk[ki + n - 2] = 1.0;
 						wk[ki + n2 - 1] = wi / T[(ki - 2) + LT * (ki - 1)];
@@ -1295,7 +1295,7 @@ inline int rdtrevc(const char side, const char howmny, const int n, const double
 				}
 				const double smin = std::max(ulp * (std::fabs(wr) + std::fabs(wi)), smlnum);
 				if (ip == 0) {
-					// 実固有値
+					// real eigenvalue
 					wk[ki + n - 1] = 1.0;
 					for (int k = ki + 1; k <= n; k++) {
 						wk[k + n - 1] = -T[(ki - 1) + LT * (k - 1)];
@@ -1374,7 +1374,7 @@ inline int rdtrevc(const char side, const char howmny, const int n, const double
 					}
 				}
 				else {
-					// 複素共役対
+					// complex conjugate pair
 					if (std::fabs(T[(ki - 1) + LT * ki]) >= std::fabs(T[ki + LT * (ki - 1)])) {
 						wk[ki + n - 1] = wi / T[(ki - 1) + LT * ki];
 						wk[ki + n2] = 1.0;
@@ -1510,10 +1510,10 @@ inline int rdtrevc(const char side, const char howmny, const int n, const double
 	return 0;
 }
 
-// 非対称行列の固有値・固有 vector (driver)
-// jobvl/jobvr: 'V' 計算する / 'N' しない．固有値は wr + i*wi (複素対は連続して
-// wi[k] > 0, wi[k+1] < 0)．複素対の固有 vector は VL/VR の連続 2 列に
-// (実部, 虚部) で格納される (LAPACK と同じ)．
+// Eigenvalues and eigenvectors of a nonsymmetric matrix (driver)
+// jobvl/jobvr: 'V' compute / 'N' do not compute. The eigenvalues are wr + i*wi (a complex pair appears consecutively with
+// wi[k] > 0, wi[k+1] < 0). The eigenvectors of a complex pair are stored in two consecutive columns of VL/VR as
+// (real part, imaginary part) (same as LAPACK).
 inline int rdgeev(const char jobvl, const char jobvr, const int n, double* A, const int lda,
 	double* wr, double* wi, double* VL, const int ldvl, double* VR, const int ldvr,
 	const int rounding_mode) {

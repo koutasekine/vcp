@@ -47,16 +47,16 @@
 #ifndef TLAPACK_TLAPACK_QR_HPP
 #define TLAPACK_TLAPACK_QR_HPP
 
-// QR / LQ / QL 分解と直交変換の生成・適用，最小二乗 driver (template 版)．
-// reference LAPACK 3.12.1 の dgeqr2/dgeqrf/dorg2r/dorgqr/dorm2r/dormqr/
+// QR / LQ / QL factorizations, generation and application of the orthogonal transformations, and the least-squares driver (template version).
+// Ported from dgeqr2/dgeqrf/dorg2r/dorgqr/dorm2r/dormqr/
 // dgelq2/dgelqf/dorgl2/dorglq/dorml2/dormlq/dorg2l/dorgql/dorm2l/dormql/dgels
-// を移植．WORK/LWORK は持たず内部で最適 size を確保する．
+// of reference LAPACK 3.12.1. There are no WORK/LWORK; the optimal size is allocated internally.
 
 #include "tlapack_lu.hpp"
 
 namespace vcp {
 
-// QR 分解 (unblocked)
+// QR factorization (unblocked)
 template <typename T>
 inline int tgeqr2(const int m, const int n, T* A, const int lda, T* tau) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -77,7 +77,7 @@ inline int tgeqr2(const int m, const int n, T* A, const int lda, T* tau) {
 	return 0;
 }
 
-// QR 分解 (blocked)
+// QR factorization (blocked)
 template <typename T>
 inline int tgeqrf(const int m, const int n, T* A, const int lda, T* tau) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -113,7 +113,7 @@ inline int tgeqrf(const int m, const int n, T* A, const int lda, T* tau) {
 	return 0;
 }
 
-// QR の Q の生成 (unblocked)
+// Generate Q of QR (unblocked)
 template <typename T>
 inline int torg2r(const int m, const int n, const int k, T* A, const int lda, const T* tau) {
 	namespace detail = tlapack_detail;
@@ -145,7 +145,7 @@ inline int torg2r(const int m, const int n, const int k, T* A, const int lda, co
 	return 0;
 }
 
-// QR の Q の生成 (blocked)
+// Generate Q of QR (blocked)
 template <typename T>
 inline int torgqr(const int m, const int n, const int k, T* A, const int lda, const T* tau) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -195,7 +195,7 @@ inline int torgqr(const int m, const int n, const int k, T* A, const int lda, co
 	return 0;
 }
 
-// QR の Q の適用 (unblocked): C := Q*C, Q^T*C, C*Q, C*Q^T
+// Apply Q of QR (unblocked): C := Q*C, Q^T*C, C*Q, C*Q^T
 template <typename T>
 inline int torm2r(const char side, const char trans, const int m, const int n, const int k,
 	const T* A, const int lda, const T* tau, T* C, const int ldc) {
@@ -226,7 +226,7 @@ inline int torm2r(const char side, const char trans, const int m, const int n, c
 	return 0;
 }
 
-// QR の Q の適用 (blocked)
+// Apply Q of QR (blocked)
 template <typename T>
 inline int tormqr(const char side, const char trans, const int m, const int n, const int k,
 	const T* A, const int lda, const T* tau, T* C, const int ldc) {
@@ -267,7 +267,7 @@ inline int tormqr(const char side, const char trans, const int m, const int n, c
 	return 0;
 }
 
-// LQ 分解 (unblocked)
+// LQ factorization (unblocked)
 template <typename T>
 inline int tgelq2(const int m, const int n, T* A, const int lda, T* tau) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -288,7 +288,7 @@ inline int tgelq2(const int m, const int n, T* A, const int lda, T* tau) {
 	return 0;
 }
 
-// LQ 分解 (blocked)
+// LQ factorization (blocked)
 template <typename T>
 inline int tgelqf(const int m, const int n, T* A, const int lda, T* tau) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -324,7 +324,7 @@ inline int tgelqf(const int m, const int n, T* A, const int lda, T* tau) {
 	return 0;
 }
 
-// LQ の Q の生成 (unblocked)
+// Generate Q of LQ (unblocked)
 template <typename T>
 inline int torgl2(const int m, const int n, const int k, T* A, const int lda, const T* tau) {
 	namespace detail = tlapack_detail;
@@ -360,7 +360,7 @@ inline int torgl2(const int m, const int n, const int k, T* A, const int lda, co
 	return 0;
 }
 
-// LQ の Q の生成 (blocked)
+// Generate Q of LQ (blocked)
 template <typename T>
 inline int torglq(const int m, const int n, const int k, T* A, const int lda, const T* tau) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -410,7 +410,7 @@ inline int torglq(const int m, const int n, const int k, T* A, const int lda, co
 	return 0;
 }
 
-// LQ の Q の適用 (unblocked)
+// Apply Q of LQ (unblocked)
 template <typename T>
 inline int torml2(const char side, const char trans, const int m, const int n, const int k,
 	const T* A, const int lda, const T* tau, T* C, const int ldc) {
@@ -441,7 +441,7 @@ inline int torml2(const char side, const char trans, const int m, const int n, c
 	return 0;
 }
 
-// LQ の Q の適用 (blocked)
+// Apply Q of LQ (blocked)
 template <typename T>
 inline int tormlq(const char side, const char trans, const int m, const int n, const int k,
 	const T* A, const int lda, const T* tau, T* C, const int ldc) {
@@ -483,7 +483,7 @@ inline int tormlq(const char side, const char trans, const int m, const int n, c
 	return 0;
 }
 
-// QL の Q の生成 (unblocked)
+// Generate Q of QL (unblocked)
 template <typename T>
 inline int torg2l(const int m, const int n, const int k, T* A, const int lda, const T* tau) {
 	namespace detail = tlapack_detail;
@@ -512,7 +512,7 @@ inline int torg2l(const int m, const int n, const int k, T* A, const int lda, co
 	return 0;
 }
 
-// QL の Q の生成 (blocked)
+// Generate Q of QL (blocked)
 template <typename T>
 inline int torgql(const int m, const int n, const int k, T* A, const int lda, const T* tau) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -542,7 +542,7 @@ inline int torgql(const int m, const int n, const int k, T* A, const int lda, co
 		std::vector<T> Tf(static_cast<std::size_t>(nb) * nb, T(0));
 		for (int i = k - kk; i < k; i += nb) {
 			const int ib = std::min(nb, k - i);
-			const int col = n - k + i; // block の先頭列 (0-based)
+			const int col = n - k + i; // first column of the block (0-based)
 			if (col > 0) {
 				tlarft('B', 'C', m - k + i + ib, ib, A + L * col, lda, tau + i, Tf.data(), nb);
 				tlarfb('L', 'N', 'B', 'C', m - k + i + ib, col, ib, A + L * col, lda,
@@ -559,7 +559,7 @@ inline int torgql(const int m, const int n, const int k, T* A, const int lda, co
 	return 0;
 }
 
-// QL の Q の適用 (unblocked)
+// Apply Q of QL (unblocked)
 template <typename T>
 inline int torm2l(const char side, const char trans, const int m, const int n, const int k,
 	const T* A, const int lda, const T* tau, T* C, const int ldc) {
@@ -587,7 +587,7 @@ inline int torm2l(const char side, const char trans, const int m, const int n, c
 	return 0;
 }
 
-// QL の Q の適用 (blocked)
+// Apply Q of QL (blocked)
 template <typename T>
 inline int tormql(const char side, const char trans, const int m, const int n, const int k,
 	const T* A, const int lda, const T* tau, T* C, const int ldc) {
@@ -624,8 +624,8 @@ inline int tormql(const char side, const char trans, const int m, const int n, c
 	return 0;
 }
 
-// 最小二乗問題 min ||B - A*X|| または min ||B - A^T*X|| の求解 (driver)
-// B は max(m,n) x nrhs (解は先頭 n 行または m 行に上書き)
+// Solve the least-squares problem min ||B - A*X|| or min ||B - A^T*X|| (driver)
+// B is max(m,n) x nrhs (the solution overwrites the leading n or m rows)
 template <typename T>
 inline int tgels(const char trans, const int m, const int n, const int nrhs,
 	T* A, const int lda, T* B, const int ldb) {
@@ -660,7 +660,7 @@ inline int tgels(const char trans, const int m, const int n, const int nrhs,
 		iascl = 2;
 	}
 	else if (anrm == T(0)) {
-		// A = 0: 最小二乗解は X = 0
+		// A = 0: the least-squares solution is X = 0
 		tlaset('F', std::max(m, n), nrhs, T(0), T(0), B, ldb);
 		return 0;
 	}
@@ -679,7 +679,7 @@ inline int tgels(const char trans, const int m, const int n, const int nrhs,
 	if (m >= n) {
 		tgeqrf(m, n, A, lda, tau.data());
 		if (!tpsd) {
-			// 最小二乗解: B := inv(R) * Q^T * B
+			// Least-squares solution: B := inv(R) * Q^T * B
 			tormqr('L', 'T', m, nrhs, n, A, lda, tau.data(), B, ldb);
 			const int info = ttrtrs('U', 'N', 'N', n, nrhs, A, lda, B, ldb);
 			if (info > 0) {
@@ -688,7 +688,7 @@ inline int tgels(const char trans, const int m, const int n, const int nrhs,
 			scllen = n;
 		}
 		else {
-			// underdetermined A^T * X = B の最小 norm 解
+			// Minimum-norm solution of the underdetermined A^T * X = B
 			const int info = ttrtrs('U', 'T', 'N', n, nrhs, A, lda, B, ldb);
 			if (info > 0) {
 				return info;
@@ -705,7 +705,7 @@ inline int tgels(const char trans, const int m, const int n, const int nrhs,
 	else {
 		tgelqf(m, n, A, lda, tau.data());
 		if (!tpsd) {
-			// underdetermined A * X = B の最小 norm 解
+			// Minimum-norm solution of the underdetermined A * X = B
 			const int info = ttrtrs('L', 'N', 'N', m, nrhs, A, lda, B, ldb);
 			if (info > 0) {
 				return info;
@@ -719,7 +719,7 @@ inline int tgels(const char trans, const int m, const int n, const int nrhs,
 			scllen = n;
 		}
 		else {
-			// overdetermined A^T * X = B の最小二乗解
+			// Least-squares solution of the overdetermined A^T * X = B
 			tormlq('L', 'N', n, nrhs, m, A, lda, tau.data(), B, ldb);
 			const int info = ttrtrs('L', 'T', 'N', m, nrhs, A, lda, B, ldb);
 			if (info > 0) {

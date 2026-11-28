@@ -3,11 +3,7 @@
 // Thomas space RT_k (T-R1..T-R7) and the rational-stage registry
 // rt_registry<D> (D == 2 or D == 3).
 //
-// Conforms to: RT-L0 external design v0.3 (sections 1, 3, 5) and
-//              RT-L0 internal design v0.3 (sections 3, 4, 5, 7);
-//              D == 3 per bfem_d3c_plan.md section 1 (D5C-1/D5C-2/D5C-3).
-//
-// D generalization (phase 5c, D5C-3): the dimension-uniform mathematics
+// D generalization: the dimension-uniform mathematics
 // (spanning set, exact Vandermonde inversion, divergence, contractions,
 // two-stage cache) is a single D-generic implementation below; ONLY the
 // facet DOF-row geometry (D = 2: edge moments / D = 3: face moments)
@@ -15,25 +11,23 @@
 // defined beside its primitives in this file; the D == 3 backend and its
 // facet constants live in rt_backend3.hpp (no juxtaposed duplication).
 //
-// The frozen P^n L0 files are reused read-only (bigint / rational /
-// binomial_cache / index_map / coeff_registry); nothing outside vcp/bfem/rt/
-// is modified. No floating point appears in this header. Rational division
+// The P^n types are reused read-only (bigint / rational /
+// binomial_cache / index_map / coeff_registry).
+// No floating point appears in this header. Rational division
 // appears only inside detail::rational operations (generation time).
 //
-// Normative conventions implemented here (external design 1.1):
+// Normative conventions implemented here:
 //  - embedding RT_k subset (P_{k+1})^2, component-major degree k+1 Bernstein
 //    coefficients (vector length 2 N_{k+1});
 //  - DOF order: edge block (e = 0,1,2; j = 0..k along the local positive
 //    direction (e+1)%3 -> (e+2)%3) then interior block (component major,
-//    canonical L0 order of index_map(k-1));
+//    canonical order of index_map(k-1));
 //  - nu_e = R_{-90}(end - start): edge-length absorbed rational normal;
-//  - area tables are "coefficients of |T|" (the L0 mass convention);
+//  - area tables are "coefficients of |T|" (the P^n mass table convention);
 //    the 1D edge tables are plain [0,1] parameter integrals.
-//  - interior moments are the plain integrals int_T sigma_d B^{k-1}_alpha dx
-//    of the external design 1.1; the |T_hat| = 1/D! measure factor is
-//    therefore applied on top of the L0 "coefficient of |T|" mass value.
-//    (The internal design 4.2 recipe omits this constant; the external
-//    normative DOF definition prevails -- recorded in the gate report.)
+//  - interior moments are the plain integrals int_T sigma_d B^{k-1}_alpha dx;
+//    the |T_hat| = 1/D! measure factor is
+//    therefore applied on top of the "coefficient of |T|" mass value.
 
 #ifndef VCP_BFEM_RT_RT_TABLES_HPP
 #define VCP_BFEM_RT_RT_TABLES_HPP
@@ -62,9 +56,9 @@ struct rt_table_access;   // the single construction/fill point of all tables
 // ---------------------------------------------------------------------------
 // Table shells, generic in the scalar S. The rational stage instantiates
 // S = detail::rational; the typed stage (rt_typed_tables.hpp) instantiates
-// S = T with the identical accessor surface (external design section 3).
+// S = T with the identical accessor surface.
 // All tables are immutable after construction; accessors return const
-// references only (S-RT0-3: no arithmetic, no allocation on the read path).
+// references only (no arithmetic, no allocation on the read path).
 // ---------------------------------------------------------------------------
 
 // generic dense matrix table (T-R6' / T-R7)
@@ -248,7 +242,7 @@ private:
     std::vector<std::vector<S> > blk_;
 };
 
-// rational-stage table names of the external design section 3
+// rational-stage table names
 typedef rt_mat_tbl<detail::rational>   rt_mat_table;
 typedef rt_basis_tbl<detail::rational> rt_basis_table;
 typedef rt_div_tbl<detail::rational>   rt_div_table;
@@ -259,7 +253,7 @@ typedef rt_cross_tbl<detail::rational> rt_cross_table;
 namespace detail {
 
 // ---------------------------------------------------------------------------
-// Reference geometry constants (D = 2, normative; RD-1 hardcode table).
+// Reference geometry constants (D = 2, normative; hardcoded).
 // Edge e runs (e+1)%3 -> (e+2)%3; nu_e = R_{-90}(end - start),
 // R_{-90}(x, y) = (y, -x). Reference vertices (0,0), (1,0), (0,1).
 // ---------------------------------------------------------------------------
@@ -283,10 +277,10 @@ inline int rt_grad_lambda(int i, int d) {
 
 inline int rt_dim2(int k) { return (k + 1) * (k + 3); }
 
-// trace slice (internal design 4.1): rank in index_map<2>(m) of the
+// trace slice: rank in index_map<2>(m) of the
 // multi-index with alpha_e = 0, alpha_{(e+2)%3} = t, alpha_{(e+1)%3} = m - t.
 // The 2D Bernstein B^m_alpha restricted to edge e equals the 1D B^m_t along
-// the local positive direction (RD-2).
+// the local positive direction.
 inline int rt_trace_index(int e, int m, int t) {
     assert(e >= 0 && e < 3 && t >= 0 && t <= m);
     multi_index<2> al;
@@ -297,7 +291,7 @@ inline int rt_trace_index(int e, int m, int t) {
 }
 
 // ---------------------------------------------------------------------------
-// rt_dof_backend<2> (D5C-3): the D = 2 facet (edge) DOF backend, defined
+// rt_dof_backend<2>: the D = 2 facet (edge) DOF backend, defined
 // beside its primitives above. The primary template and the D = 3
 // specialization live in rt_backend3.hpp.
 // ---------------------------------------------------------------------------
@@ -348,7 +342,7 @@ struct rt_dof_backend<2> {
 };
 
 // ---------------------------------------------------------------------------
-// rt_span (internal design 3): spanning set S, D N_{k+1} x dim.
+// rt_span: spanning set S, D N_{k+1} x dim.
 // Column order is the GENERATION order (P_k)^D block then x P~_k block; the
 // canonical DOF order is produced by C = S V^{-1} automatically (C is
 // independent of the span column order under exact arithmetic).
@@ -376,9 +370,9 @@ inline rmat rt_span_matrix(int k) {
         }
     }
     // x P~_k block: x lambda_1^{g_1} ... lambda_D^{g_D}, |gamma| = k
-    // (canonical index_map<D-1>(k) order == the historical a = k..0 loop for
+    // (canonical index_map<D-1>(k) order == the a = k..0 order for
     // D = 2); closed form lambda^gamma = B^{k+1}_gamma / multinomial(k+1,
-    // gamma): one nonzero per component (RTX-3)
+    // gamma): one nonzero per component
     const index_map<D>& im1 = coeff_registry<D>::indices(m);
     const index_map<D - 1>& img = coeff_registry<D - 1>::indices(k);
     for (int r = 0; r < img.size(); ++r) {
@@ -399,7 +393,7 @@ inline rmat rt_span_matrix(int k) {
 }
 
 // ---------------------------------------------------------------------------
-// rt_dof (internal design 4): the DOF application matrix L (dim x D N_{k+1})
+// rt_dof: the DOF application matrix L (dim x D N_{k+1})
 // acting on embedded degree k+1 component-major coefficients, and the
 // Vandermonde V = L S. Row order is the canonical DOF order: facet block
 // (facet id x moment) then interior block (component major).
@@ -416,7 +410,7 @@ inline rmat rt_dof_apply_matrix(int k) {
     rmat L(dim, D * n1);
     // facet moment rows: ell^f_j(sigma) = sum_d (nu_f)_d [Mp c^f_d]_j with
     // Mp the PLAIN facet parameter integrals (D = 2: 1D mass; D = 3: 2D mass
-    // times |T2hat| = 1/2, D5C-6)
+    // times |T2hat| = 1/2)
     rmat Mp = B::facet_mass_plain(k, m);
     for (int f = 0; f < B::n_facets; ++f) {
         std::vector<int> tr = B::facet_trace(f, m);
@@ -435,7 +429,7 @@ inline rmat rt_dof_apply_matrix(int k) {
     // interior moment rows (k >= 1):
     // ell^int_{d,alpha}(sigma) = int_T sigma_d B^{k-1}_alpha dx
     //                          = |T_hat| [M^{(k-1,m)} c^{(d)}]_{rank(alpha)}
-    // (|T_hat| = 1/D! on top of the L0 "coefficient of |T|" convention)
+    // (|T_hat| = 1/D! on top of the "coefficient of |T|" convention)
     if (k >= 1) {
         const int nkm1 = coeff_registry<D>::indices(k - 1).size();
         const mass_table<D>& M2 = coeff_registry<D>::mass(k - 1, m);
@@ -464,9 +458,9 @@ inline rmat rt_dof_matrix(int k) {
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// rt_registry<D>: rational stage of the two-stage cache (external design
-// section 3). Lazy generation under one mutex per D; returned references
-// stay valid until program termination (L0 section 4.1 contract inherited).
+// rt_registry<D>: rational stage of the two-stage cache.
+// Lazy generation under one mutex per D; returned references
+// stay valid until program termination.
 // ---------------------------------------------------------------------------
 template <int D>
 class rt_registry {
@@ -544,7 +538,7 @@ public:
         });
     }
 
-    // T-R7 (l >= 0; v0.3)
+    // T-R7 (l >= 0)
     static const rt_mat_table& inv_mass(int l) {
         if (l < 0)
             vcp::throw_error<vcp::invalid_argument>("bfem::rt_registry::inv_mass: l < 0");
@@ -556,7 +550,7 @@ public:
     }
 
 private:
-    // L4: shared detail::table_cache vessel (one mutex per D, unchanged)
+    // shared detail::table_cache vessel (one mutex per D)
     struct maps {
         detail::table_cache<int, rt_basis_table> basis;
         detail::table_cache<int, rt_div_table> div;
@@ -617,8 +611,8 @@ private:
         });
     }
 
-    // ---- builders (rational stage; all contractions happen HERE, external
-    //      design 1.3-3: never at the typed stage) ----
+    // ---- builders (rational stage; all contractions happen HERE,
+    //      never at the typed stage) ----
 
     static rt_basis_table build_basis(int k);
     static rt_div_table build_div(const rt_basis_table& C);
@@ -711,7 +705,7 @@ inline rmat basis_comp_rmat(const rt_basis_tbl<rational>& C, int d) {
     return B;
 }
 
-// L0 mass table as rmat
+// P^n mass table as rmat
 template <int D>
 inline rmat mass_rmat(int a, int b) {
     const mass_table<D>& M = coeff_registry<D>::mass(a, b);
@@ -736,7 +730,7 @@ rt_basis_table rt_registry<D>::build_basis(int k) {
     const int dim = detail::rt_dof_backend<D>::dim(k);
     rmat S = detail::rt_span_matrix<D>(k);
     rmat V = detail::rt_dof_matrix<D>(k);
-    // exact inversion; singular V would throw vcp::domain_error (RD-5 wiring)
+    // exact inversion; singular V would throw vcp::domain_error
     rmat Vinv = detail::solve_exact(std::move(V), rmat::identity(dim));
     rmat C = detail::mul(S, Vinv);
     return detail::rt_table_access::make_basis(D, k, n1, dim, detail::rmat_flat(C));
@@ -803,8 +797,7 @@ rt_flux_table rt_registry<D>::build_flux(const rt_basis_table& C) {
             }
         }
         // exact degree reduction k+1 -> k; a nonzero residual raises
-        // vcp::domain_error inside solve_consistent (RA-4 generation-time
-        // version, internal design 5.2)
+        // vcp::domain_error inside solve_consistent
         rmat G = detail::solve_consistent(E1, std::move(F));
         for (int j2 = 0; j2 < fck; ++j2)
             for (int c = 0; c < dim; ++c)
@@ -926,7 +919,7 @@ rt_mat_table rt_registry<D>::build_inv_mass(int l) {
     rmat M = detail::mass_rmat<D>(l, l);
     const int n = M.rows;
     rmat Minv = detail::solve_exact(M, rmat::identity(n));
-    // generation-time exactness check (RA-9 generation version)
+    // generation-time exactness check
     rmat P = detail::mul(detail::mass_rmat<D>(l, l), Minv);
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)

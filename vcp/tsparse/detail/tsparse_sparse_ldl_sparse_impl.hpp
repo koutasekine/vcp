@@ -3,17 +3,17 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// LDL-2 -- sparse dynamic left-looking certified Bunch-Kaufman LDL^T kernel.
+// Sparse dynamic left-looking certified Bunch-Kaufman LDL^T kernel.
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER the
-// sparse_ldl_* type skeleton and the dense kernel (which defines the frozen
+// sparse_ldl_* type skeleton and the dense kernel (which defines the
 // pivot rules this kernel replicates) are in scope.  It has no
 // "namespace vcp { }" wrapper; it is injected by tsparse_sparse_ldl.hpp.
 //
 // Do NOT include this file directly.  Include:
 //   <vcp/tsparse/tsparse_sparse_ldl.hpp>
 //
-// Contract (D-6): this kernel reproduces the dense kernel's PIVOT SEQUENCE
+// Contract: this kernel reproduces the dense kernel's PIVOT SEQUENCE
 // (1x1/2x2 kind sequence, exchange columns, perm) exactly.  The
 // implementation goes further and performs, for every matrix element, the
 // same floating-point operations in the same order as the dense kernel:
@@ -27,11 +27,11 @@
 //    transposed form L(c,j) * abar_ij, matching the dense element (c,i);
 //  - 2x2 updates subtract l1*w1 + l2*w2 as one expression, as dense does;
 //  - lambda/sigma searches iterate the working pattern in ascending row
-//    order (certified explicit loops, P6), so certified ties resolve to the
+//    order (certified explicit loops), so certified ties resolve to the
 //    same row as the dense ascending scan; absent (structurally zero)
 //    entries can never update a max whose candidates are certified >= 0.
 //
-// Occurrence-position stacks (SLU-SNQ lesson, G-L2.2): the dense working
+// Occurrence-position stacks: the dense working
 // vectors are reset through their touched-row stacks only; there is no O(n)
 // clear or O(n) scan per column anywhere in this kernel.
 //
@@ -68,7 +68,7 @@ struct sparse_ldl_committed_block {
 // Sparse dynamic left-looking certified BK factorization.
 //
 //   col_ptr/row_ind/val : validated CSC; only the lower triangle (i >= j) is
-//                         read (design v2 SS1.2).
+//                         read.
 //   perm0               : new->old pre-permutation P0 (ordering).  BK
 //                         exchanges are composed on top; res.perm receives
 //                         the final perm = P0 o P_BK.
@@ -178,18 +178,17 @@ void sparse_ldl_sparse_bk_factorize(
     bool stopped_breakdown = false;
     res.breakdown_at = Index(-1);
 
-    // SLDL-SP SP-1: static (exchange-free) mode.  Selected at the TOP of the
-    // pivot loop below; the dynamic BK code path is not modified by it, so
-    // the frozen baseline x bk result stays byte-identical.
+    // Static (exchange-free) mode.  Selected at the TOP of the
+    // pivot loop below; the dynamic BK code path is not affected by it.
     const bool static_mode = (opt.pivoting == sparse_ldl_pivoting::none);
-    // growth diagnostic (D-5): max|a_ii| of the input and max|d| of the
+    // growth diagnostic: max|a_ii| of the input and max|d| of the
     // factorization, tracked from values that are scanned anyway.  Only the
     // static mode tracks it, so the dynamic path executes no extra
     // instruction at all.
     R growth_max_a = R(0), growth_max_d = R(0);
     bool growth_max_a_valid = false;
 
-    // ------ helpers (C++11 lambdas; integer sorts only, P6) ------
+    // ------ helpers (C++11 lambdas; integer sorts only) ------
     // reset a working column through its stack (no O(n) clear)
 #define VCP_LDL_RESET(w, m, s) \
     do { for (std::size_t t_ = 0; t_ < (s).size(); ++t_) { (m)[static_cast<std::size_t>((s)[t_])] = char(0); (w)[static_cast<std::size_t>((s)[t_])] = T(0); } (s).clear(); } while (0)
@@ -242,7 +241,7 @@ void sparse_ldl_sparse_bk_factorize(
                 }
             }
         }
-        std::sort(s.begin(), s.end());   // integer keys (P6-safe)
+        std::sort(s.begin(), s.end());   // integer keys
         (void)UN;
     };
 
@@ -295,10 +294,10 @@ void sparse_ldl_sparse_bk_factorize(
     // ------ main pivot loop ------
     std::size_t k = 0;
     while (k < un) {
-        // ---------------- SLDL-SP SP-1: static (pivoting = none) ----------
+        // ---------------- static (pivoting = none) ----------
         // Diagonal 1x1 pivots in natural order: no lambda search, no sigma,
         // no exchange, no 2x2.  The division gate is the same certified
-        // three-way gate as the dynamic path (design v1 SS3.3): certified
+        // three-way gate as the dynamic path: certified
         // nonzero -> eliminate, certified zero -> skip the column and keep
         // counting, otherwise -> inconclusive_pivot_test before any division.
         if (static_mode) {
@@ -320,7 +319,7 @@ void sparse_ldl_sparse_bk_factorize(
                     const T l = av / d;
                     B.rows.push_back(static_cast<Index>(i));
                     // The static update term is L(i,j) * (L(c,j) * d_j), i.e.
-                    // the W = L*D form of design v1 SS3.2 -- the SAME
+                    // the W = L*D form -- the SAME
                     // expression, in the same order, that the supernodal
                     // kernel evaluates, which is what makes byte-identity
                     // between the two systems possible.  a1 therefore carries
@@ -505,7 +504,7 @@ void sparse_ldl_sparse_bk_factorize(
             const T d2 = (mb[k + 1u] ? wb[k + 1u] : T(0));
             const T det = d1 * d2 - e * e;
             const R absdet = abs(det);
-            if (absdet > opt.zero_pivot_tol) {             // D-1: tol2 = zero_pivot_tol
+            if (absdet > opt.zero_pivot_tol) {             // tol2 = zero_pivot_tol
                 res.D_diag[k] = d1;
                 res.D_diag[k + 1u] = d2;
                 res.D_sub[k] = e;
@@ -582,7 +581,7 @@ void sparse_ldl_sparse_bk_factorize(
             for (std::size_t t = 0; t < B.rows.size(); ++t) {
                 order.push_back(std::make_pair(B.rows[t], t));
             }
-            std::sort(order.begin(), order.end());       // integer keys (P6-safe)
+            std::sort(order.begin(), order.end());       // integer keys
             for (std::size_t t = 0; t < order.size(); ++t) {
                 const T& x = lv[order[t].second];
                 if (x == T(0)) { /* certified zero: not stored */ }

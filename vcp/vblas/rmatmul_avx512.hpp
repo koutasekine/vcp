@@ -69,7 +69,7 @@ using common::set_rounding_mode;
 using common::get_rounding_mode;
 using common::reset_rounding_mode;
 
-// blocking 決定は rmatmul_common.hpp の共通実装に委譲する
+// The blocking decision is delegated to the common implementation in rmatmul_common.hpp.
 inline Blocking select_blocking(const int m, const int n, const int k) {
 	return common::select_blocking<MR, NR>(m, n, k);
 }
@@ -84,7 +84,7 @@ inline __mmask8 row_mask(const int rows) {
 	return static_cast<__mmask8>((1u << rows) - 1u);
 }
 
-// micro-panel packing は rmatmul_common.hpp の共通実装に委譲する
+// The micro-panel packing is delegated to the common implementation in rmatmul_common.hpp.
 inline void pack_a_micro(const int m, const int mb, const int pb, const double* A, double* packed) {
 	common::pack_a_micro<MR>(m, mb, pb, A, packed);
 }
@@ -191,7 +191,7 @@ inline void kernel_mrx4_masked(
 	}
 }
 
-// packed micro-panel 用 kernel: A は stride MR, B は stride NR の完全連続アクセス
+// kernel for packed micro-panels: fully contiguous access, A with stride MR and B with stride NR
 template<int ROUNDING>
 inline void kernel_packed_mrx4(
 	const int pb,
@@ -242,9 +242,9 @@ inline void kernel_packed_mrx4(
 	_mm512_storeu_pd(CU + static_cast<std::size_t>(ldc) * 3 + VEC, cu3h);
 }
 
-// 端 tile 用: A の端数行と B の端数列は pack 時に 0 詰め済みなので
-// load は常に full 幅で行い，CU の load/store だけ mask する．
-// fma の 0 オペランドは結果を変えない (正確に恒等) ため計算結果は不変．
+// For edge tiles: the leftover rows of A and the leftover columns of B are already zero-padded at pack time, so
+// the loads are always done at full width and only the load/store of CU is masked.
+// A zero operand of fma does not change the result (it is exactly the identity), so the computed result is unchanged.
 template<int ROUNDING>
 inline void kernel_packed_mrx4_masked(
 	const int pb,
@@ -381,8 +381,8 @@ inline void rmatmul_direct_avx512(const int m, const int n, const int k, const d
 #pragma omp parallel num_threads(blocking.threads)
 #endif
 	{
-		// embedded rounding のため丸めモードは変更しないが，
-		// 各 thread で実行前の丸めモードを保存し実行後に復元することを保証する
+		// The rounding mode is not changed because embedded rounding is used, but
+		// each thread saves the rounding mode before execution and is guaranteed to restore it after execution.
 		const int previous_rounding = get_rounding_mode();
 #if VCP_RDBLAS_USE_OPENMP
 #pragma omp for collapse(2) schedule(static)
@@ -412,9 +412,9 @@ inline void rmatmul_blocked_m_only_avx512(const int m, const int n, const int k,
 	const int max_pb = std::min(blocking.kc, n);
 	std::vector<double> packed_b;
 	packed_b.reserve(static_cast<std::size_t>(max_pb) * round_up_to(std::min(blocking.nc_group, k), NR));
-	// VBL-1: 各 thread の packed A は並列領域の前でまとめて確保する(領域内の確保失敗は
-	// std::terminate になるため。ここで失敗すれば std::bad_alloc が呼び出し元へ出る)．
-	// 区画は 8 要素(64 byte)単位に揃え、0 埋めは各 thread が自分の区画に行う(first touch と初期値は従来どおり)．
+	// Allocate the packed A of every thread at once before the parallel region (an allocation failure inside
+	// the region would lead to std::terminate; if it fails here, std::bad_alloc goes out to the caller).
+	// Each block is aligned to a multiple of 8 elements (64 bytes), and each thread zero-fills its own block (first touch and the initial values are as before).
 	const std::size_t packed_a_stride = (static_cast<std::size_t>(max_mb_padded) * max_pb + 7) / 8 * 8;
 	std::unique_ptr<double[]> packed_a_all(new double[packed_a_stride * static_cast<std::size_t>(blocking.threads)]);
 
@@ -459,9 +459,9 @@ inline void rmatmul_blocked_2d_avx512(const int m, const int n, const int k, con
 	const int max_pb = std::min(blocking.kc, n);
 	std::vector<double> packed_b;
 	packed_b.reserve(static_cast<std::size_t>(max_pb) * round_up_to(std::min(blocking.nc_group, k), NR));
-	// VBL-1: 各 thread の packed A は並列領域の前でまとめて確保する(領域内の確保失敗は
-	// std::terminate になるため。ここで失敗すれば std::bad_alloc が呼び出し元へ出る)．
-	// 区画は 8 要素(64 byte)単位に揃え、0 埋めは各 thread が自分の区画に行う(first touch と初期値は従来どおり)．
+	// Allocate the packed A of every thread at once before the parallel region (an allocation failure inside
+	// the region would lead to std::terminate; if it fails here, std::bad_alloc goes out to the caller).
+	// Each block is aligned to a multiple of 8 elements (64 bytes), and each thread zero-fills its own block (first touch and the initial values are as before).
 	const std::size_t packed_a_stride = (static_cast<std::size_t>(max_mb_padded) * max_pb + 7) / 8 * 8;
 	std::unique_ptr<double[]> packed_a_all(new double[packed_a_stride * static_cast<std::size_t>(blocking.threads)]);
 
@@ -536,7 +536,7 @@ inline void rmatmul_impl_avx512(int m, int n, int k, const double* A, const doub
 // A: m*n matrix, B: n*k matrix, all matrices are column-major.
 // CU is overwritten with A*B using rounding_mode: 1 upward, 0 nearest, -1 downward.
 inline void rmatmul_avx512(int m, int n, int k, const double* A, const double* B, double* CU, const int rounding_mode) {
-	// 呼び出し元 thread の丸めモードを保存し，終了後に復元する
+	// Save the rounding mode of the calling thread and restore it on exit.
 	const int previous_rounding = vblas_rmatmul_avx512_detail::get_rounding_mode();
 	if (rounding_mode == 1) {
 		rmatmul_impl_avx512<_MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC>(m, n, k, A, B, CU);

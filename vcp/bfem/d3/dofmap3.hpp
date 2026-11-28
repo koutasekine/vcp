@@ -1,30 +1,25 @@
 // vcp/bfem/d3/dofmap3.hpp
-// Phase 5a (3D common infrastructure): dofmap<3> (F3D-4) -- global numbering
+// 3D common infrastructure: dofmap<3> -- global numbering
 // for the tetrahedral P^m family, local-to-global with edge and FACE
 // identification, boundary dof enumeration.
-//
-// Conforms to: 3D common external design v0.1 (sections 2, 4) and
-//              3D common internal design v0.1 (section 4).
 //
 // Numbering (normative):
 //   vertex block [0, nv)
 //   -> edge block (edge id order, canonical direction inside each edge:
 //      t' counts toward the LARGER global vertex, flip rule t' = m - t)
-//   -> face block (face id order; inside a face the canonical numbering of
-//      external design 2-3: face multi-index (a,b,c), a,b,c >= 1, in the
+//   -> face block (face id order; inside a face the canonical numbering:
+//      face multi-index (a,b,c), a,b,c >= 1, in the
 //      canonical ascending-global vertex order, ranked by
 //      index_map<2>(m-3).rank((a,b,c) - (1,1,1)))
 //   -> interior block (element order, canonical L0 order of the interior
 //      indices).
-// The orientation permutation sigma is folded into l2g at build time
-// (internal design 10.1); dof_sign is identically +1 for P^n (Y2).
+// The orientation permutation sigma is folded into l2g at build time;
+// dof_sign is identically +1 for P^n.
 //
-// dofmap<3> is an explicit specialization placed beside the frozen 2D
+// dofmap<3> is an explicit specialization placed beside the 2D
 // primary template (vcp/bfem/dofmap.hpp declares dofmap<D> with a D == 2
-// static_assert in the primary; the primary is never instantiated for D == 3,
-// so no 2D file changes). Construction only via detail::dofmap_builder3
-// (the A-2 discipline: fe_space<3> will be the public entry in phase 5b;
-// until then the builder is detail + test support, like RT-L0 trace_index).
+// static_assert in the primary; the primary is never instantiated for
+// D == 3). Construction only via detail::dofmap_builder3 (no public ctor).
 
 #ifndef VCP_BFEM_D3_DOFMAP3_HPP
 #define VCP_BFEM_D3_DOFMAP3_HPP
@@ -45,7 +40,7 @@ namespace vcp {
 namespace bfem {
 
 namespace detail {
-struct dofmap_builder3;   // fills dofmap<3> from a topology (A-2: no public ctor)
+struct dofmap_builder3;   // fills dofmap<3> from a topology (no public ctor)
 } // namespace detail
 
 // ---------------------------------------------------------------------------
@@ -54,7 +49,7 @@ struct dofmap_builder3;   // fills dofmap<3> from a topology (A-2: no public cto
 template <>
 class dofmap<3> {
 public:
-    typedef detail::pn_family_tag family_tag;   // Y2 compile-time family
+    typedef detail::pn_family_tag family_tag;   // compile-time family
 
     int ndof() const { return ndof_; }
     int degree() const { return m_; }
@@ -66,7 +61,7 @@ public:
         return l2g_[static_cast<std::size_t>(e) * static_cast<std::size_t>(nloc_)
                     + static_cast<std::size_t>(local_rank)];
     }
-    // local-to-global weight (sign). Identically +1 for P^n (Y2); the P^n
+    // local-to-global weight (sign). Identically +1 for P^n; the P^n
     // dofmap does NOT store a sign array.
     int dof_sign(int e, int local_rank) const {
         assert(e >= 0 && e < nt_);
@@ -81,7 +76,7 @@ public:
     std::vector<int> boundary_dofs() const {
         return boundary_dofs(boundary_faces_);
     }
-    // partial boundary (external design section 4, the 2D B-3 rule lifted to
+    // partial boundary (the 2D rule lifted to
     // faces): for each given FACE, include its face-interior dofs, the edge
     // dofs of its 3 edges AND the vertex dofs of its 3 vertices (edit the
     // returned list to drop entities if needed)
@@ -142,7 +137,6 @@ private:
 namespace detail {
 
 struct dofmap_builder3 {
-    // numbering per 3D external design section 4 / internal design section 4
     static dofmap<3> build(const mesh_topology3& tp, int m) {
         if (m < 1)
             vcp::throw_error<vcp::invalid_argument>("bfem::dofmap<3>: degree must be >= 1");
@@ -187,7 +181,7 @@ struct dofmap_builder3 {
                 } else if (zero_count == 2) {
                     // edge dof on local edge (p, q), p < q local; the in-edge
                     // position t is the exponent on the larger-local side q,
-                    // flip rule t' = m - t (internal design section 4)
+                    // flip rule t' = m - t
                     int p = nz[0], q = nz[1];
                     int le = tet_local::edge_of_pair(p, q);
                     int t = al.a[static_cast<std::size_t>(q)];
@@ -199,7 +193,7 @@ struct dofmap_builder3 {
                 } else if (zero_count == 1) {
                     // face dof on local face k = zpos: canonical face
                     // multi-index via THE shared face convention
-                    // (face_canonical_beta, S-5A-2), then the L0 canonical
+                    // (face_canonical_beta), then the L0 canonical
                     // rank of (a,b,c) - (1,1,1) in degree m - 3
                     int k = zpos;
                     std::array<int, 3> bc = face_canonical_beta(

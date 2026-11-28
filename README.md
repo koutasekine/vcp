@@ -9,7 +9,7 @@ Legendre 基底(`vcp/ldbase.hpp`)、Fourier 級数、Newton 法も含みます�
 
 - GitHub: <https://github.com/koutasekine/vcp>
 - 旧 Web サイト: <https://verified.computation.jp/>
-  現在の更新は GitHub に移行しており、この Web サイトは legacy information として
+  現在の更新は GitHub に移行しており、この Web サイトは過去の情報として
   参照してください。GitHub 以前の更新履歴は
   [docs/legacy/pre_github_history.md](docs/legacy/pre_github_history.md) にあります。
 - 論文: Kouta Sekine, Mitsuhiro T. Nakao, and Shin'ichi Oishi,
@@ -104,9 +104,9 @@ OpenMP・BLAS/LAPACK・MPFR も使う典型的な例:
 g++ -std=c++20 -I/path/to/libs -O3 -march=native -ffp-contract=off -frounding-math -DNDEBUG -DKV_FASTROUND example.cpp -llapack -lblas -lmpfr -fopenmp
 ```
 
-`-march=native` は、ビルドする機体の CPU の命令(AVX2・AVX-512 など)を有効にします。
+`-march=native` は、ビルドする計算機の CPU の命令(AVX2・AVX-512 など)を有効にします。
 `double` の行列の計算は、既定では VCP の実装(rdblas)で行い、このフラグで SIMD の実装が
-使われます。ビルドした実行ファイルは、命令の種類が違う CPU の機体では動かないことがあります。
+使われます。ビルドした実行ファイルは、命令の種類が違う CPU の計算機では動かないことがあります。
 
 外部 BLAS/LAPACK がない環境では、`-DUSE_VCP_BLAS -DUSE_VCP_LAPACK` を指定すると
 VCP 内部の実装を代わりに使います。MKL、OpenBLAS、macOS などの具体例は

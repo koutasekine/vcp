@@ -2,27 +2,23 @@
 // Layer 3: mesh topology (detail) and dofmap<D> (H2) -- global numbering,
 // local-to-global map with edge identification, boundary dof enumeration.
 //
-// Conforms to: L3 external design v0.2 (section 3.2) and
-//              L3 internal design v0.2 (sections 2, 3).
-//
 // Numbering (D = 2, normative):
 //   vertex block [0, nv) -> edge block (edge id order, canonical direction
 //   inside each edge) -> interior block (element order, canonical L0 order of
 //   the interior indices).
 // Canonical edge: global vertex (small -> large); the local-to-global map
-// absorbs per-element orientation flips (the continuity implementation point,
-// verified exactly by E1/K1).
+// absorbs per-element orientation flips (the continuity implementation point).
 //
-// Local edge direction convention (B-2, normative): local edge k (opposite
+// Local edge direction convention (normative): local edge k (opposite
 // local vertex k) has local positive direction "local vertex (k+1)%3 ->
 // (k+2)%3"; tri_edge_fwd[e][k] = ( global((k+1)%3) < global((k+2)%3) );
 // the in-edge position t is the exponent on the terminal side ((k+2)%3), and
 // the flip rule is t' = m - t.
 //
-// Weighted scatter/gather (Y2): the general kernels take signs
+// Weighted scatter/gather: the general kernels take signs
 // ("global += sign_i * sign_j * local"); for the P^n family the signs are
 // identically +1 and assembly dispatches at compile time to the identity
-// kernels that contain no sign multiplication (structural check S-L3-1).
+// kernels that contain no sign multiplication.
 
 #ifndef VCP_BFEM_DOFMAP_HPP
 #define VCP_BFEM_DOFMAP_HPP
@@ -102,7 +98,7 @@ struct mesh_topology2 {
                 int e = rs[s].e, k = rs[s].k;
                 tp.tri_edge[static_cast<std::size_t>(e)][static_cast<std::size_t>(k)] = ne;
                 const std::array<int, 3>& t = tp.tri[static_cast<std::size_t>(e)];
-                // local positive direction: (k+1)%3 -> (k+2)%3 (B-2)
+                // local positive direction: (k+1)%3 -> (k+2)%3
                 tp.tri_edge_fwd[static_cast<std::size_t>(e)][static_cast<std::size_t>(k)] =
                     (t[static_cast<std::size_t>((k + 1) % 3)]
                      < t[static_cast<std::size_t>((k + 2) % 3)]);
@@ -128,26 +124,26 @@ private:
     };
 };
 
-struct dofmap_builder;   // fills dofmap<2> from a topology (A-2: no public ctor)
+struct dofmap_builder;   // fills dofmap<2> from a topology (no public ctor)
 
 // ---------------------------------------------------------------------------
-// Y2 scatter/gather kernels. General (signed) kernels accept per-dof signs;
+// Scatter/gather kernels. General (signed) kernels accept per-dof signs;
 // the P^n identity kernels contain no sign multiplication and are selected at
 // compile time through the family tag of dofmap (pn_family_tag).
 // ---------------------------------------------------------------------------
 struct pn_family_tag {};        // signs identically +1, identity kernels
-struct general_family_tag {};   // signed kernels (RT/Nedelec families later)
+struct general_family_tag {};   // signed kernels (e.g. the RT family)
 
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// dofmap<D> (public API; construction only via fe_space::dofs(m), A-2)
+// dofmap<D> (public API; construction only via fe_space::dofs(m))
 // ---------------------------------------------------------------------------
 template <int D>
 class dofmap {
     static_assert(D == 2, "bfem::dofmap: initial version supports D == 2 only");
 public:
-    typedef detail::pn_family_tag family_tag;   // Y2 compile-time family
+    typedef detail::pn_family_tag family_tag;   // compile-time family
 
     int ndof() const { return ndof_; }
     int degree() const { return m_; }
@@ -159,7 +155,7 @@ public:
         return l2g_[static_cast<std::size_t>(e) * static_cast<std::size_t>(nloc_)
                     + static_cast<std::size_t>(local_rank)];
     }
-    // local-to-global weight (sign). Identically +1 for P^n (Y2); the P^n
+    // local-to-global weight (sign). Identically +1 for P^n; the P^n
     // dofmap does NOT store a sign array.
     int dof_sign(int e, int local_rank) const {
         assert(e >= 0 && e < nt_);
@@ -173,7 +169,7 @@ public:
     std::vector<int> boundary_dofs() const {
         return boundary_dofs(boundary_edges_);
     }
-    // partial boundary (B-3): the edge dofs on the given edges AND the
+    // partial boundary: the edge dofs on the given edges AND the
     // endpoint vertex dofs of those edges (edit the returned list to drop
     // endpoints if needed)
     std::vector<int> boundary_dofs(const std::vector<int>& edges) const {
@@ -217,7 +213,6 @@ private:
 namespace detail {
 
 struct dofmap_builder {
-    // numbering per external design 3.2 / internal design 3
     static dofmap<2> build(const mesh_topology2& tp, int m) {
         if (m < 1)
             vcp::throw_error<vcp::invalid_argument>("bfem::dofmap: degree must be >= 1");
@@ -250,7 +245,7 @@ struct dofmap_builder {
                     g = tp.tri[static_cast<std::size_t>(e)][static_cast<std::size_t>(ppos)];
                 } else if (zero_count == 1) {
                     // edge dof on local edge k = zpos; in-edge position t is
-                    // the exponent on the terminal side (k+2)%3 (B-2)
+                    // the exponent on the terminal side (k+2)%3
                     int k = zpos;
                     int t = al.a[static_cast<std::size_t>((k + 2) % 3)];
                     int ed = tp.tri_edge[static_cast<std::size_t>(e)][static_cast<std::size_t>(k)];
@@ -272,17 +267,15 @@ struct dofmap_builder {
 };
 
 // ---------------------------------------------------------------------------
-// Y2 kernels (matrix scatter, vector scatter, gather).
+// Kernels (matrix scatter, vector scatter, gather).
 // General kernels: signed. Identity kernels: no sign multiplication at all.
 // Assembly code calls the dispatch() overloads on dofmap<D>::family_tag.
 //
-// Y2 promotion (RT-L3 internal design 2.3, B-5): the dofmap argument is a
+// The dofmap argument is a
 // template parameter DM so that the RT family dofmap (vcp/bfem/rt/, signed
 // l2g with folded index reversal) drives the SAME kernels. DM provides
 // global_dof(e, r) and dof_sign(e, r); the P^n dofmap<2> keeps its identity
-// kernels selected by pn_family_tag exactly as before (S-L3-1 unchanged).
-// This template-argument generalization is the ONLY change to the frozen
-// P^n implementation (gate condition S-RT3-2/RE-8).
+// kernels selected by pn_family_tag.
 // ---------------------------------------------------------------------------
 
 // --- general (signed) matrix scatter: buf.push(gi, gj, si * sj * v) ---
@@ -300,7 +293,7 @@ void scatter_matrix_general(const DM& dm, int e, const Loc& loc, int n,
     }
 }
 
-// --- P^n identity matrix scatter: no sign multiplication (S-L3-1) ---
+// --- P^n identity matrix scatter: no sign multiplication ---
 template <typename T, typename Buf, typename Loc, typename DM>
 void scatter_matrix_identity(const DM& dm, int e, const Loc& loc, int n,
                              Buf& buf) {

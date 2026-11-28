@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # test_PDE/vcp_bfem_view_dat.py
 #
-# GRF-3: convert a GRF-1 (cells, points) .dat pair and display it, in one step.
+# Convert an output_uh_for_graphics (cells, points) .dat pair and display it, in one step.
 # A thin wrapper -- it only calls the other two scripts:
 #
 #     vcp_bfem_dat_to_vtu.py   (python3, needs numpy)   .dat -> .vtu
@@ -37,7 +37,7 @@ VIEW = os.path.join(HERE, "vcp_bfem_view_vtu.py")
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Convert a GRF-1 .dat pair and show it in ParaView. "
+        description="Convert an output_uh_for_graphics .dat pair and show it in ParaView. "
                     "The rendered picture is NOT verified.")
     ap.add_argument("cells", help="cell connectivity .dat (D+1 integer columns)")
     ap.add_argument("points", help="sample points .dat (D coordinates + values)")

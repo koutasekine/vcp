@@ -3,13 +3,13 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-8R.4: §17.2(B) Within-panel factorization -- internal implementation.
+// Within-panel factorization -- internal implementation.
 //
-// Implements §17.2(B): within-panel factorization with active panel-height pivoting.
+// Implements the within-panel factorization with active panel-height pivoting.
 //
 // Algorithm:
 //   For each supernode j:
-//     1. Gather panel workspace from panel_values (post §17.2(A) update).
+//     1. Gather panel workspace from panel_values (after the panel update).
 //     2. For each pivot column c in [0, w_j):
 //        a. Search ALL active rows (c..R-1) for pivot candidate (active panel height).
 //        b. Threshold partial pivoting decision.
@@ -21,26 +21,16 @@
 //     4. Update desc_j.row_indices to reflect within-panel row ordering.
 //
 // SCOPE:
-//   This file implements §17.2(B) ONLY.
-//   §18.2 storage-native supernodal solve is NOT implemented here.
-//   true_supernodal_numeric remains false (CSC bootstrap is still source of truth).
-//   Gate 6 remains PENDING.
-//   supernodal_solve_native remains false.
-//   SLU-8 full conformance is NOT claimed.
+//   This file implements the within-panel factorization ONLY.
+//   The storage-native supernodal solve is NOT implemented here.
 //
 // BOUNDARY:
-//   within_panel_factorization_is_numeric_source = false:
-//     The within-panel factorization is applied to transitional storage data
-//     (bootstrapped from CSC L/U + §17.2(A) update). It is NOT the final
-//     numeric source of truth for solve operations.
-//   Solve continues to use the baseline CSC L/U path (Gate 4 maintained).
-//   storage.row_perm / inv_row_perm are updated to reflect within-panel row swaps,
-//   but these updates do not affect solve (which uses baseline_.row_perm).
+//   storage.row_perm / inv_row_perm are updated to reflect within-panel row swaps.
 //
 // DENSE KERNEL ADAPTER USAGE:
 //   Trailing column update uses sparse_lu_dense_kernel<T>::ger.
 //   Direct vcp::tger calls are prohibited here.
-//   dense_kernel::getrf is NOT used (§25 prohibition, §17.2(B) pivot search).
+//   dense_kernel::getrf is NOT used for the pivot search.
 //   within_panel_used_getrf == false in normal path.
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER:
@@ -54,18 +44,6 @@
 //
 // Do NOT include this file directly.  Include:
 //   <vcp/tsparse/tsparse_sparse_lu.hpp>
-//
-// SLU-8 Gate status after SLU-8R.4:
-//   Gate 1: PASS (dense kernel adapter connected)
-//   Gate 2: PARTIAL / PENDING-REQUIRED (§17.2(A)+(B) calls exist; full PASS requires
-//            these to be main factorization component, not transitional calls)
-//   Gate 3: PENDING-REQUIRED
-//   Gate 4: PASS (solve uses CSC baseline; panel_values not used in solve)
-//   Gate 5: PENDING-REQUIRED
-//   Gate 6: PENDING (baseline GP still numeric source of truth)
-//
-// §18.2 storage-native supernodal solve: PENDING.
-// issue_SLU8_contract_violation.md: OPEN.
 
 #ifndef VCP_TSPARSE_SPARSE_LU_WITHIN_PANEL_FACTOR_IMPL_HPP
 #define VCP_TSPARSE_SPARSE_LU_WITHIN_PANEL_FACTOR_IMPL_HPP
@@ -84,7 +62,7 @@ namespace sparse_lu_detail {
 // ---------------------------------------------------------------------------
 // within_panel_workspace<T, Index>
 //
-// Dense workspace for the current supernode panel during §17.2(B) factorization.
+// Dense workspace for the current supernode panel during the within-panel factorization.
 //
 // Layout:
 //   row_ind:     current global row ids for local rows 0..rows-1.
@@ -201,7 +179,7 @@ void gather_within_panel_workspace(
 //   max_abs_out: maximum abs value in the active column.
 //
 // IMPORTANT: getrf is NOT used here. This is an explicit sparse-LU pivot search
-//            over the active panel height (§17.2(B) requirement, §25 prohibition).
+//            over the active panel height.
 //
 // Complexity: O(R - pivot_col) per column.
 // ---------------------------------------------------------------------------
@@ -358,7 +336,7 @@ void apply_within_panel_row_swap(
 // Increments stats.scale_count (one per column where scaling is applied).
 //
 // Precondition: abs(pivot_value) > 0 must be CERTIFIED by the caller via the
-// Step 4 gate !(abs_pv > opt.zero_tolerance) -> skip (SLU-GT1 D3).  For
+// Step 4 gate !(abs_pv > opt.zero_tolerance) -> skip.  For
 // interval scalars this means the pivot magnitude is certainly positive (an
 // interval containing 0 never reaches this division).
 // ---------------------------------------------------------------------------
@@ -446,7 +424,7 @@ void update_trailing_columns(
     stats.dense_kernel_ticks += static_cast<std::size_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
     stats.ger_count++;
-    // SLU-PERF: ger(m,n) FLOP = 2*m*n (rank-1 trailing update, BLAS-2).
+    // ger(m,n) FLOP = 2*m*n (rank-1 trailing update, BLAS-2).
     stats.flop_ger += 2.0 * static_cast<double>(m) * static_cast<double>(n);
 }
 
@@ -495,15 +473,11 @@ void scatter_within_panel_factor(
 }
 
 // ---------------------------------------------------------------------------
-// [SLU-CLN1 C1, 2026-07-05] run_within_panel_factorization (the transitional
-// top-level SS17.2(B) prototype driver) was REMOVED together with the
-// prototype pass in the factorize pipelines (results were discarded by an
-// idempotent re-bootstrap).  The production SS17.2(B) entry point is
+// The production within-panel factorization entry point is
 // factorize_within_panel_single in tsparse_sparse_lu_true_numeric_impl.hpp
 // (interleaved per-supernode), which consumes the SHARED components above
 // (workspace gather, pivot search, row swap, scale, trailing update,
-// scatter).  Tests exercising SS17.2(B) semantics call
-// factorize_within_panel_single directly (SLU-CLN1 D-4 migration).
+// scatter).
 // ---------------------------------------------------------------------------
 
 } // namespace sparse_lu_detail

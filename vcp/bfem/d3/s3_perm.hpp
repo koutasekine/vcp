@@ -1,7 +1,5 @@
 // vcp/bfem/d3/s3_perm.hpp
-// Phase 5a (3D common infrastructure): S_3 permutation encoding (normative).
-//
-// Conforms to: 3D common internal design v0.1 (section 3).
+// 3D common infrastructure: S_3 permutation encoding (normative).
 //
 // The 6 permutations of {0,1,2} are encoded 0..5 in the lexicographic order
 // of the one-line notation (sigma(0), sigma(1), sigma(2)):

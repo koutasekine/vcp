@@ -3,9 +3,8 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-9 supernode-aware triangular solve -- internal implementation.
+// Supernode-aware triangular solve -- internal implementation.
 //
-// SLU-9 supernode-aware solve helper.
 // This helper uses supernode metadata only to group column traversal and
 // gather/scatter work vectors. Numeric updates are still performed from the
 // actual emitted CSC L/U factors. Symbolic panel rows are not treated as the
@@ -14,8 +13,8 @@
 // This file MUST be #included from WITHIN namespace vcp, AFTER:
 //   - all storage type definitions (csc_storage, baseline_lu_storage, etc.)
 //   - sparse_lu_scalar_policy
-//   - validate_baseline_lu_storage_for_solve (from SLU-2 detail)
-//   - sparse_lu_is_valid_supernode_symbolic (from SLU-7 section)
+//   - validate_baseline_lu_storage_for_solve
+//   - sparse_lu_is_valid_supernode_symbolic
 //   - sparse_lu_supernode_symbolic type
 // It has no "namespace vcp { }" wrapper; it is injected by tsparse_sparse_lu.hpp.
 //
@@ -38,7 +37,7 @@ namespace sparse_lu_detail {
 // ---------------------------------------------------------------------------
 // supernode_aware_forward_solve_L
 //
-// SLU-9: L forward solve grouped by supernode column ranges.
+// L forward solve grouped by supernode column ranges.
 // Uses supernode metadata to group column traversal only.
 // Numeric updates use actual CSC L.row_ind / L.values (not symbolic panel rows).
 //
@@ -89,7 +88,7 @@ void supernode_aware_forward_solve_L(
 // ---------------------------------------------------------------------------
 // supernode_aware_backward_solve_U
 //
-// SLU-9: U backward solve grouped by supernode column ranges.
+// U backward solve grouped by supernode column ranges.
 // Uses supernode metadata to group column traversal only.
 // Numeric updates use actual CSC U.row_ind / U.values (not symbolic panel rows).
 //
@@ -201,7 +200,7 @@ make_singleton_supernodes(Index n)
 // ---------------------------------------------------------------------------
 // solve_baseline_storage_supernode_aware
 //
-// SLU-9: full solve pipeline for baseline_csc storage with supernode-grouped
+// Full solve pipeline for baseline_csc storage with supernode-grouped
 // L/U traversal.  Mathematically equivalent to solve_baseline_storage.
 //
 // Pipeline:
@@ -232,7 +231,7 @@ solve_baseline_storage_supernode_aware(
         return std::vector<T>();
     }
 
-    // Structural validation via SLU-2 validator
+    // Structural validation
     validate_baseline_lu_storage_for_solve(lu, n);
 
     const std::size_t un = static_cast<std::size_t>(n);
@@ -303,7 +302,7 @@ solve_baseline_storage_supernode_aware(
 // ---------------------------------------------------------------------------
 // sparse_lu_solve_upper_diag_block_column_major
 //
-// SLU-14: Manual back-substitution for a small dense upper triangular block
+// Manual back-substitution for a small dense upper triangular block
 // stored in column-major layout.
 //
 // Layout: diag_block_values[block_offset + lc*width + lr] == U_block(lr, lc)
@@ -327,7 +326,7 @@ void sparse_lu_solve_upper_diag_block_column_major(
     Index block_offset,
     std::vector<T>& y)
 {
-    // SLU-14.1: validate inputs before any vector access
+    // Validate inputs before any vector access
     if (width < Index(0) || block_offset < Index(0)) {
         vcp::throw_error<vcp::invalid_argument>(
             "sparse_lu_solve_upper_diag_block_column_major: negative width or offset");
@@ -380,7 +379,7 @@ void sparse_lu_solve_upper_diag_block_column_major(
 // ---------------------------------------------------------------------------
 // supernode_aware_backward_solve_U_diag_block
 //
-// SLU-14: U backward solve using validated diag_block_values for within-supernode
+// U backward solve using validated diag_block_values for within-supernode
 // diagonal block, and actual CSC U data for off-diagonal contributions.
 //
 // For each supernode s in reverse order:
@@ -448,12 +447,12 @@ void supernode_aware_backward_solve_U_diag_block(
 // ---------------------------------------------------------------------------
 // solve_baseline_storage_supernode_aware_diag_block
 //
-// SLU-14: Full solve pipeline using diag_block_values for U diagonal block solve.
+// Full solve pipeline using diag_block_values for U diagonal block solve.
 //
 // Pipeline (identical to solve_baseline_storage_supernode_aware except step 4):
 //   1. Dr scaling
 //   2. Row permutation P
-//   3. L^{-1} (supernode-aware CSC forward solve, unchanged from SLU-9)
+//   3. L^{-1} (supernode-aware CSC forward solve)
 //   4. U^{-1} with diag-block: diagonal block via diag_block_values,
 //      off-diagonal contributions via actual CSC U
 //   5. Column permutation Q
@@ -509,10 +508,10 @@ solve_baseline_storage_supernode_aware_diag_block(
         work = tmp;
     }
 
-    // Step 3: L^{-1} (supernode-aware CSC forward solve, same as SLU-9)
+    // Step 3: L^{-1} (supernode-aware CSC forward solve)
     supernode_aware_forward_solve_L(lu.L, n, supernode_info, work);
 
-    // Step 4: U^{-1} with diag-block (SLU-14: uses diag_block_values for block solve)
+    // Step 4: U^{-1} with diag-block (uses diag_block_values for block solve)
     supernode_aware_backward_solve_U_diag_block(lu.U, n, supernode_info, sn_numeric, work);
 
     // Step 5: Column permutation Q

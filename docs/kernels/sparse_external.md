@@ -114,9 +114,9 @@
 | `use_shift = false`、`target` が `largest_magnitude`・`largest_algebraic`・`smallest_algebraic` | mode 2。OP = B⁻¹ A。B を UMFPACK で 1 回だけ分解する |
 | それ以外 | `spmats<double>` の実装に戻す |
 
-### 前処理付きの版
+### 前処理を渡す場合
 
-前処理 M を渡す版では、shift-invert の内側の線形方程式を、UMFPACK ではなく
+前処理 M を渡す呼び出し方では、shift-invert の内側の線形方程式を、UMFPACK ではなく
 M を使った GMRES(相対許容誤差 tol/10)で解きます。内側の GMRES が収束
 しなくても ARPACK の反復は止められないので、失敗した回数を数え、反復の後で
 `converged = false`、`status = "inner_solve_failed"` として固有値を返しません。

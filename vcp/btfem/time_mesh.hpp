@@ -1,10 +1,7 @@
 // vcp/btfem/time_mesh.hpp
-// btfem T1: uniform time mesh time_mesh<T> and degenerate_interval.
+// Uniform time mesh time_mesh<T> and degenerate_interval.
 //
-// Conforms to: BT-1 external design v1.1 (section 3) and
-//              BT-1 internal design v1.0 (section 2).
-//
-// Division-once contract (external 8, internal 2): the ONLY T division of
+// Division-once contract: the ONLY T division of
 // this header is inv_k_ = T(m) / (t1 - t0) in uniform(). The width k itself
 // is formed as (t1 - t0) * (1/m) where 1/m is an enclose-once rational
 // constant (convert_traits<T>, shared per (T, m) like bfem's 1/D! constant);
@@ -49,7 +46,7 @@ private:
 
 // ---------------------------------------------------------------------------
 // time_mesh<T>: [t0, t1] divided into m equal sub-intervals J_l = [tau_{l-1},
-// tau_l], l = 1..m, width k = (t1 - t0)/m (R14: uniform only).
+// tau_l], l = 1..m, width k = (t1 - t0)/m (uniform only).
 // ---------------------------------------------------------------------------
 template <typename T>
 class time_mesh {
@@ -89,7 +86,7 @@ public:
         return t0_ + T(l) * k_;
     }
 
-    // value identity of two meshes (internal 3.2): equal m and non-separable
+    // value identity of two meshes: equal m and non-separable
     // end points. For point types this is exact equality; for interval types
     // (whose == requires degenerate intervals) it is the overlap test
     // !(a < b) && !(b < a), which identical intervals always pass.

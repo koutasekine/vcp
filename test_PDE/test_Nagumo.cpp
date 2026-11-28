@@ -85,7 +85,7 @@ int main(void){
 	int p = 3;
 	int Dimension = 2;
 	int Number_of_variables = 1;
-	double a = 0.01;//追加
+	double a = 0.01;// added
 	
 
 	std::cout << "Dimension = " << Dimension << std::endl;
@@ -123,9 +123,9 @@ int main(void){
 		vcp::matrix< AppData, POLICY > L = Approximate_Generator.phiphi();
 
 		vcp::matrix< AppData, POLICY > uhphi;
-		vcp::matrix< AppData, POLICY > uh2phi;//追加
+		vcp::matrix< AppData, POLICY > uh2phi;// added
 		vcp::matrix< AppData, POLICY > uh3phi;
-		vcp::matrix< AppData, POLICY > uhphiphi;//追加
+		vcp::matrix< AppData, POLICY > uhphiphi;// added
 		vcp::matrix< AppData, POLICY > uh2phiphi;
 		vcp::matrix< AppData, POLICY > DF;
 		vcp::matrix< AppData, POLICY > F;
@@ -137,9 +137,9 @@ int main(void){
 			while(1){
 				Approximate_Generator.setting_uh(uh);
 				uhphi = Approximate_Generator.uhphi(1);
-				uh2phi = Approximate_Generator.uhphi(2);//追加
+				uh2phi = Approximate_Generator.uhphi(2);// added
 				uh3phi = Approximate_Generator.uhphi(3);
-				uhphiphi = Approximate_Generator.uhphiphi(1);//追加
+				uhphiphi = Approximate_Generator.uhphiphi(1);// added
 				uh2phiphi = Approximate_Generator.uhphiphi(2);
 
 				using std::pow;
@@ -166,8 +166,8 @@ int main(void){
 
 	// uh data for Grafics
 	vcp::matrix< AppData, POLICY > Grafics = Approximate_Generator.output_uh_for_graphics(100);
-	std::cout << Grafics << std::endl;//実験する時にコメント外す
-//	std::cout << uh << std::endl;//実験する時にコメント外す
+	std::cout << Grafics << std::endl;// uncomment when running the experiment
+//	std::cout << uh << std::endl;// uncomment when running the experiment
 
 	// minimal and maximum value of approximate solution uh
 	vcp::time.tic();

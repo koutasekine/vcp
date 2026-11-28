@@ -1,15 +1,12 @@
 // vcp/btfem/st_poly.hpp
-// btfem T4: the space-time function value type st_poly<D,T,P> (coefficient
+// The space-time function value type st_poly<D,T,P> (coefficient
 // matrix, time-block major) and the local tensor polynomial machinery of the
 // sub-interval x element loops (detail::st_local, st_workspace, st_gather).
-//
-// Conforms to: BT-1 external design v1.1 (section 5.1) and
-//              BT-1 internal design v1.0 (sections 5.1, 5.2, 5.3).
 //
 // A local tensor polynomial u(tau, lambda) = sum_r sum_alpha c_{r,alpha}
 // B^{qt}_r(tau) B^n_alpha(lambda) is stored as the list of its time-rank rows,
 // each a bfem bpoly<D,T> of degree n. All operations are *_into forms with
-// caller-owned outputs and workspace (bfem L1 contract); loops run in fixed
+// caller-owned outputs and workspace; loops run in fixed
 // order (time rank r, then r') so that the accumulation order is
 // deterministic. No division appears in this header.
 

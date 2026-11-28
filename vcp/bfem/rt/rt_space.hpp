@@ -1,25 +1,21 @@
 // vcp/bfem/rt/rt_space.hpp
 // RT Layer 3: rt_dofmap (detail), rt_field and rt_space<D,T,P,SP> (K1, K6).
 //
-// Conforms to: RT-L3 external design v0.2 (sections 2, 3, 6) and
-//              RT-L3 internal design v0.2 (sections 2, 4, 5).
-//
-// Sign rule (Q1, normative -- external design section 2):
+// Sign rule (normative):
 //   global edge DOF = moment against nu_global = R_{-90}(canonical physical
 //   edge vector), canonical direction = global vertex small -> large.
 //   local -> global: fwd ? (sign +1, index j) : (sign -1, index k - j).
 //   ORIENT-FREE: the det sign never appears here (it is consumed by the
-//   RT-L2 f_div factor -- the inter-layer sign division of labor).
+//   rt_element_op f_div factor -- the inter-layer sign division of labor).
 //   Interior DOFs: element private, sign +1.
 // Numbering: edge block (edge id order, j = 0..k in canonical direction)
-// then interior block (element order, RT-L0 canonical interior order).
-// Index reversal is folded into l2g; signs are a separate +-1 array
-// (internal design 2.1).
+// then interior block (element order, canonical interior order of rt_tables.hpp).
+// Index reversal is folded into l2g; signs are a separate +-1 array.
 //
-// D generalization (phase 5c, D5C-3/D5C-4): rt_space is generalized over D;
+// D generalization: rt_space is generalized over D;
 // the dimension dispatch is detail::rt_space_backend<D> (two points only:
 // the topology type and the rt dofmap -- the fe_space_backend precedent).
-// D = 3 sign rule (D5C-1): global face DOF = moment against nu of the
+// D = 3 sign rule: global face DOF = moment against nu of the
 // canonical (ascending global) face vertex order; local -> global is the
 // permutation sigma(beta) folded into l2g with sign = parity(sigma)
 // (rt_dofmap3, rt_backend3.hpp). ORIENT-FREE as in 2D. The pullback of
@@ -28,16 +24,16 @@
 // application dispatches on D (edges / faces), the interior moments are
 // dimension uniform.
 //
-// rt_interp (K6, Q5 test-support scope): pullback via adj(B) (sign
+// rt_interp (K6, test-support scope): pullback via adj(B) (sign
 // permutation of B entries, multiplications only -- zero added divisions),
-// reference DOF application with the typed L0 1D/2D mass tables (the SAME
-// convention as the RT-L0 rational-stage DOF construction, including the
+// reference DOF application with the typed 1D/2D mass tables (the SAME
+// convention as the rational-stage DOF construction of rt_tables.hpp, including the
 // |T_hat| = 1/D! factor on interior moments), then the sign rule above,
 // write-once in element order. Precondition: the input field is normal-
 // continuous (H(div)-conforming); the gradient of a conforming P^n function
-// is NOT (tangential continuity only) -- the classic trap (A-1).
+// is NOT (tangential continuity only) -- the classic trap.
 // Interval T: both sides of a shared edge enclose the same exact value, so
-// last-write-wins stays sound (C-1).
+// last-write-wins stays sound.
 
 #ifndef VCP_BFEM_RT_RT_SPACE_HPP
 #define VCP_BFEM_RT_RT_SPACE_HPP
@@ -73,7 +69,7 @@ namespace detail {
 
 // ---------------------------------------------------------------------------
 // rt_dofmap: RT^k local-to-global map (index reversal folded in) plus the
-// +-1 sign array. Drives the GENERAL (signed) Y2 kernels of dofmap.hpp via
+// +-1 sign array. Drives the GENERAL (signed) kernels of dofmap.hpp via
 // general_family_tag.
 // ---------------------------------------------------------------------------
 class rt_dofmap {
@@ -145,7 +141,7 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// rt_space_backend<D> (D5C-3): the single dimension dispatch of the RT
+// rt_space_backend<D>: the single dimension dispatch of the RT
 // space layer -- the topology type and the rt dofmap, nothing else (the
 // fe_space_backend precedent).
 // ---------------------------------------------------------------------------
@@ -179,8 +175,8 @@ struct rt_space_backend<3> {
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// rt_field<D,T,P> (B-2): degree + global coefficients in the GLOBAL
-// convention of external design 2.2 (signs/index reversal absorbed by the
+// rt_field<D,T,P>: degree + global coefficients in the GLOBAL
+// convention (signs/index reversal absorbed by the
 // dofmap). Factory-created; coefficients are directly editable.
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P = vcp::mats2<T> >
@@ -198,11 +194,11 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// rt_space<D,T,P,SP> (K1). Contract inherited from fe_space section 5.1:
+// rt_space<D,T,P,SP> (K1). Contract inherited from fe_space:
 // all-dof output, non-const generation members, one instance NOT thread
 // safe, element-order accumulation, deterministic duplicate combination,
 // bit reproducibility, SP lazy realization rules. Space members reuse
-// instance buffers (allocation-free from the second call on, A-2).
+// instance buffers (allocation-free from the second call on).
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P = vcp::mats2<T>, class SP = vcp::spmats<T> >
 class rt_space {
@@ -217,7 +213,7 @@ public:
     // fe_space)
     rt_space(const mesh<D, T>& msh, int k)
         : k_(k), topo_(), dm_(), geom_(), op_(), buf_(), sloc_(), loc_() {
-        bfem_scalar_traits<T>::require();   // C-1 contract (L4, additive)
+        bfem_scalar_traits<T>::require();   // scalar contract check
         if (k < 0)
             vcp::throw_error<vcp::invalid_argument>("bfem::rt_space: k must be >= 0");
         topo_ = BK::topology_type::build(msh);
@@ -239,15 +235,15 @@ public:
     int num_elements() const { return topo_.nt; }
     int num_vertices() const { return topo_.nv; }
 
-    // accessors for the cross-family free functions and the tests (internal
-    // design 4: free functions "borrow dofmap and geometry from the spaces")
+    // accessors for the cross-family free functions and the tests (the
+    // free functions "borrow dofmap and geometry from the spaces")
     const dofmap_type& dofs() const { return dm_; }
     const element_geometry<D, T>& geometry(int e) const {
         assert(e >= 0 && e < topo_.nt);
         return geom_[static_cast<std::size_t>(e)];
     }
 
-    // ---- field factories (B-2) ----
+    // ---- field factories ----
     field_type zero_field() {
         field_type f(k_);
         f.c_.zeros(ndof(), 1);
@@ -262,7 +258,7 @@ public:
         return f;
     }
 
-    // ---- K1: global RT mass (H1) ----
+    // ---- K1: global RT mass ----
     spmatrix_t mass() {
         const int nloc = dm_.local_size();
         buf_.clear();
@@ -272,7 +268,7 @@ public:
         const int nt = topo_.nt;
         int nrun = 1;
         std::vector<detail::coo_buffer<T> > tbuf;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -314,14 +310,13 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         buf_.append_all(tbuf, nrun);
 #else
-        for (int e = 0; e < topo_.nt; ++e) {             // element order (X9)
+        for (int e = 0; e < topo_.nt; ++e) {             // element order
             op_.set_geometry(geom_[static_cast<std::size_t>(e)]);
             op_.local_rt_mass(k_, loc_);
-            // Y2 GENERAL kernel: signed scatter (the promotion's production
-            // entry point -- S-RT3-1(ii))
+            // GENERAL kernel of dofmap.hpp: signed scatter
             detail::scatter_matrix<T>(dm_, e, loc_, nloc, buf_,
                                       typename dofmap_type::family_tag());
         }
@@ -330,9 +325,9 @@ catch (...) {
         return detail::spm_adapter<T, SP>::build(dm_.ndof(), dm_.ndof(), buf_);
     }
 
-    // ---- K6: RT interpolation (Q5, test-support scope) ----
+    // ---- K6: RT interpolation (test-support scope) ----
     // Provider: e -> the PHYSICAL components of sigma as barycentric bpoly --
-    // D = 2: std::pair<bpoly σ_x, bpoly σ_y> (unchanged surface);
+    // D = 2: std::pair<bpoly sigma_x, bpoly sigma_y> (unchanged surface);
     // D = 3: std::array<bpoly, 3>.
     // Precondition: normal-continuous input (see header note); shared-facet
     // DOFs are written last-write-wins in element order.
@@ -344,8 +339,8 @@ catch (...) {
         for (int e = 0; e < topo_.nt; ++e) {
             // pullback: sigma_hat = adj(B) (sigma o F) into hat_[0..D)
             pullback_hat(f(e), e);
-            // facet DOF application (RT-L0 section 4 in T arithmetic; the
-            // D dispatch of D5C-3 -- edges vs faces)
+            // facet DOF application (in T arithmetic; the
+            // D dispatch -- edges vs faces)
             apply_facet_dofs(e, out, std::integral_constant<int, D>());
             if (k >= 1) {
                 const int int_base = BK::num_facet_dofs(dm_) + e * (D * nint);
@@ -357,8 +352,8 @@ catch (...) {
                         T acc = M2.at(ar, 0) * hd.coeff(0);
                         for (int b = 1; b < M2.cols(); ++b)
                             acc += M2.at(ar, b) * hd.coeff(b);
-                        // interior moment includes |T_hat| = 1/D! (the RT-L0
-                        // normative DOF convention)
+                        // interior moment includes |T_hat| = 1/D! (the
+                        // normative DOF convention of rt_tables.hpp)
                         out.c_(int_base + d * nint + ar, 0) = that_const() * acc;
                     }
                 }
@@ -411,8 +406,8 @@ private:
         pullback_comp(c, e);
     }
 
-    // D = 2 facet application: edge moments (the historical body; external
-    // 2.2 inverse -- fwd keeps (index, sign), reversed flips both)
+    // D = 2 facet application: edge moments (inverse of the sign
+    // rule -- fwd keeps (index, sign), reversed flips both)
     void apply_facet_dofs(int e, field_type& out, std::integral_constant<int, 2>) {
         const int k = k_;
         for (int sdg = 0; sdg < 3; ++sdg) {
@@ -442,7 +437,7 @@ private:
     }
 
     // D = 3 facet application: face moments with the parity sign rule and
-    // sigma(beta) fold (D5C-1); single implementation in rt_backend3.hpp
+    // sigma(beta) fold; single implementation in rt_backend3.hpp
     void apply_facet_dofs(int e, field_type& out, std::integral_constant<int, 3>) {
         const bpoly<D, T>* h[3] = { &hat_[0], &hat_[1], &hat_[D - 1] };
         detail::rt_interp_faces3<T>(topo_, e, k_, h, out.c_);

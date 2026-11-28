@@ -147,13 +147,11 @@ namespace spmats_lss_detail {
 	            result.absolute_residual_norm = ir_info.final_residual;
 	            result.relative_residual_norm = ir_info.final_relative_residual;
 	        } else {
-	            // Plain solve path (LSS-1 P-6): x is unchanged (byte-identical to
-	            // the pre-P-6 path); the residual fields now report the ACTUAL
-	            // residual of the returned x (one extra matvec, report-only)
-	            // instead of the former fabricated real_type(0).
+	            // Plain solve path: the residual fields report the ACTUAL
+	            // residual of the returned x (one extra matvec, report-only).
 	            // initial_residual_norm = absolute_residual_norm is the
 	            // 0-iteration reading, consistent with the IR path above.
-	            // converged stays fac.info().success (D-7: unchanged).
+	            // converged is fac.info().success.
 	            result.x = fac.solve(b);
 	            set_linear_residual_lss(result, A, b);
 	            result.initial_residual_norm = result.absolute_residual_norm;
@@ -164,7 +162,7 @@ namespace spmats_lss_detail {
 	        result.converged = false;
 	        result.x.assign(n, _T(0));
 	        result.solution = result.x;
-	        // SLU-GT1 D5: residual fields remain at the default real_type(0);
+	        // Residual fields remain at the default real_type(0);
 	        // converged == false marks them as undefined (do not read).
 	    }
 	    return result;
@@ -172,19 +170,20 @@ namespace spmats_lss_detail {
 
 
 	// ---------------------------------------------------------------------------
-	// SPM-A4: dispatch_sparse_lu_multi_ -- the multi-RHS form of
+	// dispatch_sparse_lu_multi_ -- the multi-RHS form of
 	// dispatch_sparse_lu_.  ONE sparse_lu_factorize_with_info(A, opt.sparse_lu)
 	// shared by every column; each column then runs exactly the per-column
 	// body of dispatch_sparse_lu_ (IR path or plain path, same field mapping,
 	// same residual helper on the same A), so column c is bit-identical to
 	// policy_lss_with_info(B[c], opt).  The exception net mirrors the
 	// single-RHS impl: vcp::error is rethrown; any other std::exception from
-	// the factorization turns EVERY column into the D6 fallback (the
+	// the factorization turns EVERY column into the sparse_lu_d6_fallback_ result (the
 	// single-RHS loop would re-factorize and hit it on every column), and one
 	// from a column's solve turns THAT column into the fallback.
 	// Body copied from dispatch_sparse_lu_ (not refactored) so the
 	// single-RHS path stays byte-identical.
 	// ---------------------------------------------------------------------------
+	// Internal use only; not meant to be called by users.
 	template <typename _T, typename _Index>
 	inline linear_solve_result<_T> sparse_lu_d6_fallback_(
 	    const std::size_t n, const linear_solver_method m)
@@ -256,17 +255,14 @@ namespace spmats_lss_detail {
 
 
 	// ---------------------------------------------------------------------------
-	// resolve_auto_: LSS-2 D-1 auto_select -> sparse_lu.  Index is signed by
-	// construction (LSS-2 D-2 static_assert in spmats), so no unsigned branch
-	// exists (LSS-3 removed the dead SFINAE overloads).
+	// resolve_auto_: auto_select -> sparse_lu.  Index is signed by
+	// construction (static_assert in spmats), so no unsigned branch
+	// exists.
 	// ---------------------------------------------------------------------------
 
-	// signed Index path: direct method.  ORD-D4b (D-4 裁定 2026-08-01):
-	// 旧 D-3 の「auto_select なら amd を明示設定」する防御は撤去し、ordering の
-	// 解決は sparse_lu_symbolic の一元解決点(auto -> nested_dissection_ml)に
-	// 委譲する。防御意図(当該経路で ordering が未解決のまま事故になる事の防止)
-	// は、validate_symbolic_options が auto を受理し symbolic が必ず解決する
-	// 構造で保たれる。sparse_lu_options の既定自体は不変。
+	// signed Index path: direct method.  The resolution of ordering is
+	// delegated to the single resolution point of sparse_lu_symbolic (auto ->
+	// nested_dissection_ml) (validate_symbolic_options accepts auto, and symbolic always resolves it).
 	template <typename _T, typename _Index>
 	inline void
 	resolve_auto_(linear_solve_options<_T>& resolved)
@@ -678,16 +674,15 @@ linear_solve_result<_T> spmats<_T, _Index>::policy_solve_gmres_with_info_(
 
 // ---------------------------------------------------------------------------
 // policy_lss_with_info: NVI outer (non-virtual). Finalizes A, then delegates
-// to the virtual policy_lss_with_info_impl. Must never be overridden —
-// override policy_lss_with_info_impl instead (see
-// sandbox/docs/design/spmats_finalize_policy.md §3).
+// to the virtual policy_lss_with_info_impl. Must never be overridden --
+// override policy_lss_with_info_impl instead.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 linear_solve_result<_T> spmats<_T, _Index>::policy_lss_with_info(
 	const std::vector<_T>& b,
 	const linear_solve_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	if (!A.is_finalized()) A.finalize();
 	return policy_lss_with_info_impl(b, opt);
 }
@@ -702,9 +697,9 @@ linear_solve_result<_T> spmats<_T, _Index>::policy_lss_with_info_impl(
 	const std::vector<_T>& b,
 	const linear_solve_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	// Validate inputs (misuse contract: invalid input THROWS vcp::error;
-	// the SLU-GT1 D6 net below rethrows these unchanged)
+	// the exception net below rethrows these unchanged)
 	if (A.rowsize() != A.columnsize())
 		vcp::throw_error<vcp::dimension_error>("spmats::policy_lss_with_info: matrix must be square");
 	if (b.size() != static_cast<std::size_t>(A.rowsize()))
@@ -715,18 +710,17 @@ linear_solve_result<_T> spmats<_T, _Index>::policy_lss_with_info_impl(
 		vcp::throw_error<vcp::invalid_argument>("spmats::policy_lss_with_info: tol must be positive");
 
 	// -------------------------------------------------------------------
-	// LSS-2 D-1: auto_select resolution.  Executed ONLY when the caller
+	// auto_select resolution.  Executed ONLY when the caller
 	// left method == auto_select; every explicitly requested method reaches
 	// the switch below through the unchanged path.
 	//   auto_select -> sparse_lu, UNCONDITIONALLY (no symmetry test).
-	// Rationale (LSS-2 design §1): the former symmetric -> conjugate_gradient
-	// rule (LSS-1 D-2) selected CG on merely symmetric matrices; CG requires
+	// Rationale: CG requires
 	// SPD, and SPD is not cheaply decidable (a decisive test costs a
 	// Cholesky), so the default is the direct solve.  Users who KNOW the
 	// system is SPD and need speed on large 3D problems should request
-	// method = conjugate_gradient explicitly (LSS-2 design §1.4 measured
+	// method = conjugate_gradient explicitly (measured
 	// 2-3 orders of magnitude difference on 3D Laplacians).
-	// Index is signed by construction (LSS-2 D-2 static_assert in spmats),
+	// Index is signed by construction (static_assert in spmats),
 	// so resolve_auto_ always takes the signed overload.
 	// The returned result.method is the RESOLVED method (each solve helper
 	// stamps its own value; auto_select is never returned).  Re-entry depth
@@ -760,10 +754,10 @@ linear_solve_result<_T> spmats<_T, _Index>::policy_lss_with_info_impl(
 		// misuse / state errors keep their throwing contract (unchanged)
 		throw;
 	} catch (const std::exception&) {
-		// SLU-GT1 D6: certified ゲート(D1/D3)が正しければ到達しない最終防護網。
-		// 発火は「ゲートの取りこぼし」を意味する(調査対象)。
-		// linear_solve_result にはステータス欄がないため converged=false のまま
-		// 返す(residual フィールドは D5 契約により未定義)。
+		// Final safety net, not reached if the certified gates are correct.
+		// Firing means "a case missed by the gates" (to be investigated).
+		// linear_solve_result has no status field, so it is returned with
+		// converged=false as is (the residual fields are undefined).
 		linear_solve_result<_T> result;
 		result.method = opt.method;
 		result.converged = false;
@@ -790,7 +784,7 @@ std::vector<_T> spmats<_T, _Index>::policy_lss(
 }
 
 // ---------------------------------------------------------------------------
-// SPM-A2: multi-RHS lss.  Outer (non-virtual) + default _impl (column loop
+// Multi-RHS lss.  Outer (non-virtual) + default _impl (column loop
 // over policy_lss_with_info) + no-throw wrapper.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
@@ -813,8 +807,8 @@ std::vector<linear_solve_result<_T> > spmats<_T, _Index>::policy_lss_multi_with_
 	const std::vector<std::vector<_T> >& B,
 	const linear_solve_options<_T>& opt) const
 {
-	// SPM-A4: the sparse_lu path -- auto_select always resolves to it
-	// (LSS-2 D-1) -- shares one factorization over all columns
+	// The sparse_lu path -- auto_select always resolves to it
+	// -- shares one factorization over all columns
 	// (dispatch_sparse_lu_multi_); every iterative method keeps the column
 	// loop below.  The entry checks mirror policy_lss_with_info_impl in its
 	// order (square / rhs size are done by the outer; then max_iter, tol),
@@ -856,7 +850,7 @@ std::vector<std::vector<_T> > spmats<_T, _Index>::policy_lss_multi(
 }
 
 // ===========================================================================
-// LSS-1 P-4: policy_lu_factorize_with_info (reusable LU factorization handle)
+// policy_lu_factorize_with_info (reusable LU factorization handle)
 // Type: spmats_base/spmats_lu_factor.hpp.  Defined here so the handle's
 // solve semantics stay next to dispatch_sparse_lu_, which they mirror.
 // ===========================================================================
@@ -864,7 +858,7 @@ std::vector<std::vector<_T> > spmats<_T, _Index>::policy_lss_multi(
 namespace spmats_lss_detail {
 
 	// signed Index path: factorize once and pack the handle.  On success the
-	// handle keeps a finalized CSR copy of A for the IR residual (§3.3).
+	// handle keeps a finalized CSR copy of A for the IR residual.
 	template <typename _T, typename _Index>
 	inline lu_factor_handle<_T,_Index>
 	dispatch_lu_factorize_(
@@ -895,7 +889,7 @@ template <typename _T, typename _Index>
 lu_factor_handle<_T,_Index> spmats<_T, _Index>::policy_lu_factorize_with_info(
 	const sparse_lu_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	if (!A.is_finalized()) A.finalize();
 	if (A.rowsize() != A.columnsize())
 		vcp::throw_error<vcp::dimension_error>(
@@ -908,7 +902,7 @@ lu_factor_handle<_T,_Index> spmats<_T, _Index>::policy_lu_factorize_with_info(
 // signed-Index guard -> SLU factorization -> handle assembly).  Runtime
 // failure is a non-valid handle; misuse (vcp::error) keeps its throwing
 // contract; the final std::exception net returns a non-valid handle with
-// n recorded (same P3 pattern as the other policies).  Designated
+// n recorded (same pattern as the other policies).  Designated
 // replacement point for external-backend policies (spumar overrides it:
 // UMFPACK factors stored in the handle; this default runs its own SLU).
 // ---------------------------------------------------------------------------
@@ -916,14 +910,14 @@ template <typename _T, typename _Index>
 lu_factor_handle<_T,_Index> spmats<_T, _Index>::policy_lu_factorize_with_info_impl(
 	const sparse_lu_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	try {
 		return spmats_lss_detail::dispatch_lu_factorize_<_T, _Index>(A, opt);
 	} catch (const vcp::error&) {
 		// misuse / state errors keep their throwing contract (unchanged)
 		throw;
 	} catch (const std::exception&) {
-		// runtime failure net: non-valid handle, n recorded so the D5
+		// runtime failure net: non-valid handle, n recorded so the
 		// solve_with_info contract (converged=false, x = 0 of size n) holds.
 		lu_factor_handle<_T,_Index> handle;
 		spmats_lu_factor_detail::handle_access::assign(

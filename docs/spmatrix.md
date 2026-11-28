@@ -8,11 +8,11 @@
 
 ### この文書で分かること
 
-- `vcp::spmatrix` の公開されている関数の全部の呼び方と、戻り値の型、失敗の
+- `vcp::spmatrix` の公開されている関数のすべての呼び出し方と、戻り値の型、失敗の
   ときの振る舞い(例外を投げるか、status を返すか)
-- オプションの構造体の全部の欄と既定値
-- policy(`spmats`・`spumar`・`spcmodumar`・`spimats`)ごとに、同じ呼び方が
-  何を計算するか、どのオプションが効くか
+- オプションの構造体のすべてのメンバと既定値
+- policy(`spmats`・`spumar`・`spcmodumar`・`spimats`)ごとに、同じ呼び出し方が
+  何を計算するか、どのオプションが有効か
 
 基本形は次の通りです。
 
@@ -27,7 +27,7 @@ vcp::spmatrix<ElementType, Policy>
 
 ### 最小の例
 
-疎行列を組み立て、連立一次方程式を解き、小さい側の固有値を 2 個求める
+疎行列を組み立て、連立一次方程式を解き、小さいほうから固有値を 2 個求める
 プログラムです。
 
 ```cpp
@@ -58,7 +58,7 @@ int main() {
     std::vector<double> x = A.solve(b);
     for (int i = 0; i < n; i++) std::cout << "x[" << i << "] = " << x[i] << "\n";
 
-    // 小さい側の固有値を 2 個求める(収束したかどうかを converged で確かめる)
+    // 小さいほうから固有値を 2 個求める(収束したかどうかを converged で確かめる)
     vcp::eig_result<double> r = A.eigs_with_info(2);
     if (!r.converged) return 1;
     std::cout << "lambda = " << r.eigenvalues[0] << ", " << r.eigenvalues[1] << "\n";
@@ -247,14 +247,14 @@ flowchart LR
 「行列の基本」から「固有値問題」までの節は、どれも次の 4 つの小節から
 なります。
 
-- 版の一覧: 全部の呼び方、戻り値の型、失敗のときの振る舞い
-- オプション: オプションの構造体の全部の欄と既定値
+- 機能の一覧: すべての呼び出し方、戻り値の型、失敗のときの振る舞い
+- オプション: オプションの構造体のすべてのメンバと既定値
 - 戻り値と status(または例外): 結果の読み方
 - policy ごとの違い: 4 つの policy で何が変わるか
 
 ## 早見表
 
-同じ呼び方が、policy によって何を計算するかの一覧です。セルの言葉の意味は
+同じ呼び出し方が、policy によって何を計算するかの一覧です。表の中の語の意味は
 次の通りです。
 
 - VCP の実装: `spmats` の実装がそのまま動きます(近似計算)。
@@ -314,14 +314,14 @@ A.finalize();
 - 値が厳密に零の要素は格納しません。足した結果が零になった要素や、零で
   上書きした要素も、`finalize()` のときに取り除かれます。
 
-### 版の一覧
+### 機能の一覧
 
 `T` は要素型、`index_type` は添字の型です。「失敗のとき」の欄に例外の型を
 書いていないものは、失敗しません。
 
 構成・大きさ・状態:
 
-| 呼び方 | 戻り値の型 | 内容 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 内容 | 失敗のとき |
 | --- | --- | --- | --- |
 | `vcp::spmatrix<T, P> A;` | --- | 0×0 の行列 | --- |
 | `vcp::spmatrix<T, P> A(rows, cols);` | --- | `resize(rows, cols)` と同じ | `resize` と同じ |
@@ -341,7 +341,7 @@ A.finalize();
 
 要素の読み書き:
 
-| 呼び方 | 戻り値の型 | 内容 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 内容 | 失敗のとき |
 | --- | --- | --- | --- |
 | `A.add(i, j, v)` | `void` | (i, j) に v を足す | 添字の範囲外は `vcp::index_error` |
 | `A.set(i, j, v)` | `void` | (i, j) を v で上書きする | 同上 |
@@ -360,7 +360,7 @@ A.finalize();
 
 格納形式:
 
-| 呼び方 | 戻り値の型 | 内容 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 内容 | 失敗のとき |
 | --- | --- | --- | --- |
 | `A.finalize()` | `void` | CSR 形式に変換する | --- |
 | `A.to_csr()` | `void` | CSR 形式に変換する | --- |
@@ -379,7 +379,7 @@ A.finalize();
 | `A.coo_values()` | `const std::vector<T>&` | COO の値(同上) | --- |
 
 `sort_coo()` と `normalize_coo()` は `finalize()` の中でも行われるので、
-ふつうは呼ぶ必要がありません。finalize 済みの行列に呼ぶと、COO 形式(未
+通常は呼ぶ必要がありません。finalize 済みの行列に呼ぶと、COO 形式(未
 finalize)に戻ります。`assign_csr` / `assign_csc` に渡す配列は、
 各行(列)の添字が昇順・重複なしで、厳密零の値を含まない必要があります。
 `outer_index()`・`inner_index()`・`values()` は finalize 済みの行列で
@@ -387,14 +387,14 @@ finalize)に戻ります。`assign_csr` / `assign_csc` に渡す配列は、
 
 部分行列:
 
-| 呼び方 | 戻り値の型 | 内容 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 内容 | 失敗のとき |
 | --- | --- | --- | --- |
 | `A.submatrix({...}, {...})` | `spmatrix` | 行と列を選んで取り出す | 選び方が不正なら `vcp::index_error` |
 | `A({...}, {...})` | `spmatrix` | `submatrix` と同じ | 同上 |
 | `A(i, {...})` | `spmatrix` | 行を 1 つ、列を選んで取り出す(1×列数) | 同上 |
 | `A({...}, j)` | `spmatrix` | 行を選び、列を 1 つ取り出す(行数×1) | 同上 |
 | `A({...}, {...}) = B` | --- | ブロックを疎行列 B で置き換える | 選び方が不正なら `vcp::index_error`、大きさが合わなければ `vcp::dimension_error` |
-| `A({...}, {...}) = s` | --- | ブロックの全部の位置をスカラー s にする | 選び方が不正なら `vcp::index_error` |
+| `A({...}, {...}) = s` | --- | ブロックのすべての位置をスカラー s にする | 選び方が不正なら `vcp::index_error` |
 | `A(i, {...}) = B` | --- | 行 i の選んだ列を B で置き換える | `A({...}, {...}) = B` と同じ |
 | `A({...}, j) = B` | --- | 列 j の選んだ行を B で置き換える | 同上 |
 
@@ -418,15 +418,15 @@ A({0, 1}, {1, 2}) = S;
   1×1 の行列、`A(1, 2)` は要素です。
 - `A({...}, {...}) = B` は置き換えです。B が零の位置にあった要素は消えます。
   書き込みのあと、行列は finalize 済みに戻ります。
-- `A({...}, {...}) = s` に零でない s を渡すと、ブロックの全部の位置に要素が
+- `A({...}, {...}) = s` に零でない s を渡すと、ブロックのすべての位置に要素が
   入ります(ブロックが密になります)。s が零なら、ブロックの要素が消えます。
 - 非 const の行列で `auto x = A({0, 1}, {1, 2});` と書くと、x は部分行列の
-  複製ではなく、A を指す書き込み用の代理になります。複製がほしいときは、
+  複製ではなく、A を指す書き込み用の代理オブジェクトになります。複製が必要なときは、
   上の例のように `vcp::spmatrix<double>` の変数で受けてください。
 
 そのほか:
 
-| 呼び方 | 戻り値の型 | 内容 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 内容 | 失敗のとき |
 | --- | --- | --- | --- |
 | `A.is_symmetric()` | `bool` | 対称か(許容誤差は 1e-12)。正方でなければ `false` | --- |
 | `A.is_symmetric(tol)` | `bool` | 対称か(許容誤差を指定) | `tol` が正でなければ `vcp::invalid_argument` |
@@ -444,7 +444,7 @@ spmatrix 2 x 3, nnz = 2
 `vcp::spmatrix_builder` は、組み立てと確定を分けて書きたいときの補助クラス
 です。policy は `vcp::spmats<T, Index>` に固定されます。
 
-| 呼び方 | 戻り値の型 | 内容 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 内容 | 失敗のとき |
 | --- | --- | --- | --- |
 | `vcp::spmatrix_builder<T, Index> b(rows, cols);` | --- | rows×cols の組み立て器(`Index` を省略すると `std::int64_t`) | --- |
 | `b.reserve(n)` | `void` | 格納数の予約 | 添字の型で表せない数は `vcp::invalid_argument` |
@@ -489,7 +489,7 @@ spmatrix 2 x 3, nnz = 2
   大きさの不一致は `vcp::dimension_error` です。例外の型の一覧は
   [error_handling.md](error_handling.md) を参照してください。
 - `add` / `set` / `A(i, j)` への書き込みのあと、行列は未 finalize です。
-  この文書の計算の関数(演算、`solve`、分解、`eigs` など)は、未 finalize の
+  この文書で説明する計算の関数(演算、`solve`、分解、`eigs` など)は、未 finalize の
   行列を受け取ると自分で finalize してから計算します。ただし、
   `mul_vec` / `trans_mul_vec` は finalize 済みの行列でないと
   `vcp::state_error` を投げます。
@@ -511,12 +511,12 @@ spmatrix 2 x 3, nnz = 2
 
 ## 演算
 
-### 版の一覧
+### 機能の一覧
 
 `A`・`B`・`C` は同じ要素型・同じ policy の疎行列、`D` は密行列
 `vcp::matrix`、`x` は `std::vector<T>`、`s` はスカラーです。
 
-| 種類 | 呼び方 | 戻り値の型 | 失敗のとき |
+| 種類 | 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- | --- |
 | 四則 | `A + B` | `spmatrix` | 大きさが合わなければ `vcp::dimension_error` |
 | 四則 | `A - B` | `spmatrix` | 同上 |
@@ -601,10 +601,10 @@ spmatrix 2 x 3, nnz = 2
 - `cos`、`exp`、`log`、`pow(s, A)` のように `f(0) ≠ 0` となる関数は、
   格納していない位置にも適用されるので、結果は構造的にほぼ密になります。
   `log(A)` では、格納していない位置が `-inf` になります。`pow(A, 0)` も
-  全部の位置が 1 になります。
+  すべての位置が 1 になります。
 - `A / s` に零を渡しても例外は投げず、要素が `inf` になります。
 
-`std::cout << A` の出力の形は「行列の基本」の節に書いています。
+`std::cout << A` の出力形式は「行列の基本」の節に書いています。
 
 ### policy ごとの違い
 
@@ -618,9 +618,9 @@ spmatrix 2 x 3, nnz = 2
 
 ## 密行列・他の型との変換
 
-### 版の一覧
+### 機能の一覧
 
-| 呼び方 | 戻り値の型 | 内容 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 内容 | 失敗のとき |
 | --- | --- | --- | --- |
 | `A.to_dense()` | `dense_matrix_type` | 疎行列を密な 2 次元配列にする | --- |
 | `S = D` | `spmatrix&` | 密行列 `vcp::matrix` を疎行列に代入する | --- |
@@ -694,12 +694,12 @@ vcp::matrix<double, vcp::mats2<double> > X = lss(A, B);   // 密な右辺 B
 例外ではなく結果の `converged` で返します(引数の誤りは `solve_with_info` でも
 例外です。`spimats` では、保証に失敗したときも例外です)。
 
-### 版の一覧
+### 機能の一覧
 
 `b`・`x` は `std::vector<T>`、`B`・`X` は密行列 `vcp::matrix`、`Bs` は疎行列、
 `opt` は `vcp::linear_solve_options<T>` です。
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.solve(b)` | `std::vector<T>` | 例外(`vcp::state_error`) |
 | `A.solve(b, opt)` | `std::vector<T>` | 例外(`vcp::state_error`) |
@@ -718,15 +718,15 @@ vcp::matrix<double, vcp::mats2<double> > X = lss(A, B);   // 密な右辺 B
 | `lss_with_info(A, B, res)` | `void` | 列ごとの `converged` |
 | `lss_with_info(A, B, res, opt)` | `void` | 列ごとの `converged` |
 
-- 密な右辺・疎な右辺を取る `lss`(戻り値または `X` で受ける 3 つの版)は、
+- 密な右辺・疎な右辺を取る `lss`(戻り値または `X` で受ける 3 つの呼び出し方)は、
   オプションを取りません。既定のオプションで解きます。解は密行列で返ります。
-  どれかの列が解けなければ、全部の列を計算したあとで例外を投げます。
+  どれかの列が解けなければ、すべての列を計算したあとで例外を投げます。
 - 複数の右辺を取る `lss_with_info` は、列ごとの結果を返します。`res` は
   `std::vector<vcp::linear_solve_result<T> >` です。
 
 反復法の短縮形(`max_iter` は反復回数の上限、`tol` は相対残差の閾値):
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.solve_jacobi(b, max_iter, tol)` | `std::vector<T>` | 例外(`vcp::state_error`) |
 | `A.solve_gauss_seidel(b, max_iter, tol)` | `std::vector<T>` | 例外(`vcp::state_error`) |
@@ -739,7 +739,7 @@ vcp::matrix<double, vcp::mats2<double> > X = lss(A, B);   // 密な右辺 B
 | `A.solve_bicgstab_with_info(b, max_iter, tol, use_relative_residual, preconditioner)` | `vcp::linear_solve_result<T>` | `converged = false` |
 | `A.solve_gmres_with_info(b, max_iter, tol, restart, use_relative_residual, preconditioner)` | `vcp::linear_solve_result<T>` | `converged = false` |
 
-- 短縮形は、`linear_solve_options` の対応する欄を埋めて `solve` /
+- 短縮形は、`linear_solve_options` の対応するメンバを設定して `solve` /
   `solve_with_info` を呼ぶのと同じです。`solve_gmres` の `restart` は 30 です。
 - `_with_info` の短縮形の `use_relative_residual`(既定 `true`)、
   `check_symmetric`(既定 `true`)、`preconditioner`(既定
@@ -756,7 +756,7 @@ if (h.valid()) {
 }
 ```
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.lu_factorize_with_info()` | `lu_factor_handle_type` | ハンドルの `valid()` が `false` |
 | `A.lu_factorize_with_info(opt)` | `lu_factor_handle_type` | 同上(`opt` は `vcp::sparse_lu_options<T>`) |
@@ -766,8 +766,8 @@ if (h.valid()) {
 | `h.solve_with_info(b)` | `vcp::linear_solve_result<T>` | `converged = false`(解は零ベクトル) |
 | `h.solve(b)` | `std::vector<T>` | 例外(`vcp::state_error`) |
 
-ハンドルは、分解のときのオプション(反復改良の有無など)を覚えていて、
-解くときには変えられません。`h.info()` は分解の記録で、主な欄は
+ハンドルは、分解のときのオプション(反復改良の有無など)を保持していて、
+解くときには変えられません。`h.info()` は分解の情報で、主なメンバは
 `success`・`status`・`method_used`(実際に使った分解法)・`n`・`nnz_L`・
 `nnz_U` です。
 
@@ -775,7 +775,7 @@ if (h.valid()) {
 
 `vcp::linear_solve_options<T>`:
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `method` | `auto_select` | 解法(下の表) |
 | `max_iter` | 1000 | 反復法の反復回数の上限。0 は例外(直接法でも検査されます) |
@@ -809,28 +809,28 @@ auto r = A.solve_with_info(b, opt);
 反復法(`conjugate_gradient`・`bicgstab`・`gmres`・`jacobi`・`gauss_seidel`)と
 前処理は、まだ実験的な実装です。
 
-`vcp::sparse_lu_options<T>`(疎 LU のオプション)は、次の 4 か所から渡ります。
+`vcp::sparse_lu_options<T>`(疎 LU のオプション)は、次の 4 通りの方法で渡します。
 
 - `linear_solve_options<T>` の `sparse_lu`(`solve` など)
 - `lu_factorize_with_info(opt)` の引数
 - `lu_extract_options<T>` の `slu`(「LU 分解」の節)
 - `eig_options<T>` の `shift_invert_lu`(「固有値問題」の節)
 
-ふつう使う欄:
+通常使うメンバ:
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `method` | `auto_select` | 分解法。`auto_select` / `baseline_gp` / `supernodal` / `supernode_panel`。`auto_select` は `supernode_panel` に解決されます(`equilibration = true` のときは `baseline_gp`) |
-| `ordering` | `auto_select` | 順序付け。`auto_select` / `natural` / `rcm` / `amd` / `colamd` / `nested_dissection` / `nested_dissection_ml`。`auto_select` は `nested_dissection_ml` に解決されます。将来の版で選択が変わり得るため、再現性が必要な場合は明示してください |
+| `ordering` | `auto_select` | 順序付け。`auto_select` / `natural` / `rcm` / `amd` / `colamd` / `nested_dissection` / `nested_dissection_ml`。`auto_select` は `nested_dissection_ml` に解決されます。将来、選択が変わり得るため、再現性が必要な場合は明示してください |
 | `pivoting` | `threshold_partial` | ピボット選択。`none` / `diagonal` / `threshold_partial` |
 | `equilibration` | `false` | 行と列のスケーリング |
 | `iterative_refinement` | `true` | 解いたあとの反復改良 |
 | `iterative_refinement_max_iterations` | 20 | 反復改良の回数の上限 |
 | `iterative_refinement_tolerance` | 機械イプシロン | 反復改良の目標(相対残差) |
 
-調整用の欄(ふつうは既定値のまま使います):
+調整用のメンバ(通常は既定値のまま使います):
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `absolute_pivot_tolerance` | 0 | ピボットを受け入れる絶対値の閾値 |
 | `zero_tolerance` | 機械イプシロン | 零とみなす閾値 |
@@ -852,7 +852,7 @@ auto r = A.solve_with_info(b, opt);
 
 `vcp::linear_solve_result<T>`:
 
-| 欄 | 意味 |
+| メンバ | 意味 |
 | --- | --- |
 | `x` | 解 |
 | `solution` | `x` と同じ内容 |
@@ -864,7 +864,7 @@ auto r = A.solve_with_info(b, opt);
 | `initial_residual_norm` | 最初の残差 |
 | `method` | 使った解法 |
 
-- `converged` が `false` のとき、残差の欄の値は意味を持ちません。
+- `converged` が `false` のとき、残差のメンバの値は意味を持ちません。
   読まないでください。
 - 直接法が失敗したとき(特異な行列など)、`x` は零ベクトルです。反復法が
   収束しなかったときは、`x` に途中の近似が入ります。
@@ -881,7 +881,7 @@ auto r = A.solve_with_info(b, opt);
 | 共役勾配法に非対称の行列(`check_symmetric = true`) | `vcp::domain_error` |
 | Jacobi 法・Gauss–Seidel 法・Jacobi 前処理で対角に零がある | `vcp::numerical_error` |
 
-`solve` などの例外を投げる版は、これに加えて、解けなかったとき(直接法の
+`solve` などの例外を投げる関数は、これに加えて、解けなかったとき(直接法の
 分解の失敗、反復法の不収束)に `vcp::state_error` を投げます。
 
 ハンドルの `h.status()` は `vcp::sparse_lu_status` です。
@@ -907,28 +907,28 @@ auto r = A.solve_with_info(b, opt);
 | --- | --- | --- | --- | --- |
 | `solve` / `solve_with_info` / `lss` / `lss_with_info` | VCP の実装。解法は `method` | UMFPACK に委譲(直接法) | `spumar` と同じ | 保証つき。解の包含を返す |
 | 短縮形(`solve_cg` など) | その解法で解く | UMFPACK に委譲(名前の解法は使わない) | `spumar` と同じ | 保証つき(名前の解法は使わない) |
-| 複数の右辺 | 疎 LU なら分解 1 回を全部の列で使う | UMFPACK の分解 1 回を全部の列で使う | `spumar` と同じ | 分解 1 回を全部の列で使う |
+| 複数の右辺 | 疎 LU なら分解 1 回をすべての列で使う | UMFPACK の分解 1 回をすべての列で使う | `spumar` と同じ | 分解 1 回をすべての列で使う |
 | `lu_factorize_with_info` | VCP の実装 | 分解を UMFPACK に委譲。ハンドルで解くのは VCP の実装 | `spumar` と同じ | 区間演算で実行(保証の主張なし) |
 | 結果の `method` | 使った解法(`auto_select` は `sparse_lu` になる) | 指定した値のまま(既定なら `auto_select`) | `spumar` と同じ | 指定した値のまま |
 | 結果の `iterations` | 反復回数、または反復改良の回数 | UMFPACK が行った反復改良の回数 | `spumar` と同じ | 0 |
 | 解けなかったとき | `converged = false` | `converged = false`(解は零ベクトル) | `spumar` と同じ | 例外(`_with_info` でも) |
 
-オプションの欄の効き方:
+オプションのメンバの効果:
 
-| `linear_solve_options` の欄 | `spmats` | `spumar` | `spcmodumar` | `spimats` |
+| `linear_solve_options` のメンバ | `spmats` | `spumar` | `spcmodumar` | `spimats` |
 | --- | --- | --- | --- | --- |
-| `method` | 効く | 無視される | 無視される | 無視される |
-| `max_iter` | 反復法で効く | 0 の検査だけ | 0 の検査だけ | 0 の検査だけ |
-| `tol` | 反復法で効く | 正かどうかの検査だけ | 正かどうかの検査だけ | 正かどうかの検査だけ |
-| `check_symmetric` | 共役勾配法で効く | 無視される | 無視される | 無視される |
-| `use_relative_residual` | 反復法で効く | 無視される | 無視される | 無視される |
-| `restart` | GMRES 法で効く | 無視される | 無視される | 無視される |
-| `preconditioner` | 共役勾配法・BiCGSTAB 法・GMRES 法で効く | 無視される | 無視される | 無視される |
-| `sparse_lu` の全部の欄 | 疎 LU で効く | 無視される(UMFPACK の設定は「`spumar` の詳細」の節) | 無視される | 無視される |
+| `method` | 有効 | 無視される | 無視される | 無視される |
+| `max_iter` | 反復法で有効 | 0 の検査だけ | 0 の検査だけ | 0 の検査だけ |
+| `tol` | 反復法で有効 | 正かどうかの検査だけ | 正かどうかの検査だけ | 正かどうかの検査だけ |
+| `check_symmetric` | 共役勾配法で有効 | 無視される | 無視される | 無視される |
+| `use_relative_residual` | 反復法で有効 | 無視される | 無視される | 無視される |
+| `restart` | GMRES 法で有効 | 無視される | 無視される | 無視される |
+| `preconditioner` | 共役勾配法・BiCGSTAB 法・GMRES 法で有効 | 無視される | 無視される | 無視される |
+| `sparse_lu` のすべてのメンバ | 疎 LU で有効 | 無視される(UMFPACK の設定は「`spumar` の詳細」の節) | 無視される | 無視される |
 
 `lu_factorize_with_info(opt)` の `sparse_lu_options` は、`spmats` と `spimats`
 では VCP の疎 LU に渡ります。`spumar` と `spcmodumar` では分解が UMFPACK なので、
-効くのは `iterative_refinement` とその回数・許容値(ハンドルで解くときの
+有効なのは `iterative_refinement` とその回数・許容値(ハンドルで解くときの
 反復改良)と `equilibration` の検査だけです(「`spumar` の詳細」の節)。
 
 `spimats` の `solve` の詳しい振る舞い(例外の種類、包含の意味)は
@@ -941,7 +941,7 @@ auto r = A.solve_with_info(b, opt);
 
 正方行列 A に対し、行置換 P、列置換 Q、単位下三角行列 L(対角の 1 を明示
 格納)、上三角行列 U を、次を満たすように構成します。MATLAB の
-`[L,U,P,Q] = lu(A)` と同じ向きです。
+`[L,U,P,Q] = lu(A)` と同じ規約です。
 
 ```
 P A Q = L U
@@ -960,12 +960,12 @@ A.lu(L, U, p, q);                  // 置換ベクトル版
 auto r = A.lu_with_info(L, U, p, q /*, opt*/);
 ```
 
-### 版の一覧
+### 機能の一覧
 
 `L`・`U`・`P`・`Q` は疎行列(出力)、`p`・`q` は
 `std::vector<index_type>`(出力)、`opt` は `vcp::lu_extract_options<T>` です。
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.lu(L, U, P, Q)` | `void` | 例外(`vcp::numerical_error`) |
 | `A.lu(L, U, P, Q, opt)` | `void` | 例外(`vcp::numerical_error`) |
@@ -992,7 +992,7 @@ std::vector<double> x2;
 vcp::lu_apply_result r1 = A.lu_solve_with_info(L, U, p, q, b, x2);
 ```
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.lu_solve(L, U, p, q, b)` | `std::vector<T>` | 例外(大きさの不一致は `vcp::dimension_error`、そのほかは `vcp::numerical_error`) |
 | `A.lu_solve_with_info(L, U, p, q, b, x)` | `vcp::lu_apply_result` | status |
@@ -1000,16 +1000,16 @@ vcp::lu_apply_result r1 = A.lu_solve_with_info(L, U, p, q, b, x2);
 | `A.lu_inverse_row_with_info(L, U, p, q, i, row)` | `vcp::lu_apply_result` | status |
 
 これらは引数の因子だけを使って計算します(呼び出しに使う行列 A の値は
-読みません)。置換ベクトルの版だけがあります。
+読みません)。置換ベクトルで受ける呼び出し方だけがあります。
 
 ### オプション
 
 オプション `vcp::lu_extract_options<T>` は、疎 LU のオプション
 `sparse_lu_options<T>` をメンバ `slu` に持ちます。
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
-| `slu` | 既定の構築 | 疎 LU のオプション。全部の欄は「線形方程式」の節の「オプション」の表 |
+| `slu` | 既定の構築 | 疎 LU のオプション。すべてのメンバは「線形方程式」の節の「オプション」の表 |
 
 ```cpp
 vcp::spmatrix<double>::lu_extract_options_type opt;
@@ -1023,7 +1023,7 @@ opt.slu.ordering = vcp::sparse_lu_ordering::colamd;
 
 `lu_extract_result_type`(`vcp::lu_extract_result<T, index_type>`):
 
-| 欄 | 意味 |
+| メンバ | 意味 |
 | --- | --- |
 | `status` | 下の表 |
 | `nnz_L` / `nnz_U` | L・U の格納要素の数(`success` のときだけ意味を持つ) |
@@ -1060,9 +1060,9 @@ opt.slu.ordering = vcp::sparse_lu_ordering::colamd;
 | --- | --- | --- | --- | --- |
 | `lu` / `lu_with_info` | VCP の実装 | UMFPACK に委譲 | `spumar` と同じ | 区間演算で実行(保証の主張なし) |
 | `lu_solve` / `lu_inverse_row` と `_with_info` | VCP の実装 | VCP の実装(委譲しない) | `spumar` と同じ | 区間演算で実行(保証の主張なし) |
-| `slu.method` / `slu.ordering` / `slu.pivoting` | 効く | 無視される(因子は変わらない) | `spumar` と同じ | 効く |
+| `slu.method` / `slu.ordering` / `slu.pivoting` | 有効 | 無視される(因子は変わらない) | `spumar` と同じ | 有効 |
 | `slu.equilibration = true` | `unsupported_options` | `unsupported_options` | `unsupported_options` | `unsupported_options` |
-| `slu` のほかの欄 | 効く | 無視される | 無視される | 効く |
+| `slu` のほかのメンバ | 有効 | 無視される | 無視される | 有効 |
 | 結果の `method_used` | 実際に使った分解法(既定なら `supernode_panel`) | 指定した値のまま(既定なら `auto_select`) | `spumar` と同じ | 実際に使った分解法 |
 
 `spumar`・`spcmodumar` では、因子は UMFPACK が決めた順序付けとピボット選択で
@@ -1098,11 +1098,11 @@ A.ldl(L, D, p);
 auto r = A.ldl_with_info(L, D, p /*, opt*/);
 ```
 
-### 版の一覧
+### 機能の一覧
 
 `L`・`D`・`P` は疎行列(出力)、`p` は `std::vector<index_type>`(出力)です。
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.ldl(L, D, P)` | `void` | 例外(`vcp::numerical_error`) |
 | `A.ldl(L, D, P, opt)` | `void` | 例外(`vcp::numerical_error`) |
@@ -1125,7 +1125,7 @@ auto ir  = A.inertia();             // 失敗時に例外
 auto ir2 = A.inertia_with_info();   // status を返す
 ```
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.inertia()` | `inertia_result_type` | 例外(`vcp::numerical_error`) |
 | `A.inertia(opt)` | `inertia_result_type` | 例外(`vcp::numerical_error`) |
@@ -1145,7 +1145,7 @@ if (h.valid()) {
 }
 ```
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.ldl_shift_setup_with_info()` | `ldl_shift_handle_type` | ハンドルの `valid()` が `false` |
 | `A.ldl_shift_setup_with_info(opt)` | `ldl_shift_handle_type` | 同上 |
@@ -1187,20 +1187,20 @@ if (h.valid()) {
 
 ### オプション
 
-`vcp::ldl_options<T>`。ふつう使う欄:
+`vcp::ldl_options<T>`。通常使うメンバ:
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `method` | `auto_select` | 分解法。`auto_select` / `baseline_dynamic` / `supernodal`。`auto_select` は `baseline_dynamic` に解決されます |
 | `pivoting` | `bk` | ピボット選択。`bk`(Bunch–Kaufman。1×1/2×2 と対称な入れ替え)/ `none`(入れ替えなし) |
-| `ordering` | `auto_select` | 順序付け。`auto_select` / `natural` / `rcm` / `amd` / `nested_dissection` / `nested_dissection_ml`。`auto_select` は `nested_dissection_ml` に解決されます。選ばれた順序付けは `ordering_used` に記録されます。将来の版で選択が変わり得るため、再現性が必要な場合は明示してください |
+| `ordering` | `auto_select` | 順序付け。`auto_select` / `natural` / `rcm` / `amd` / `nested_dissection` / `nested_dissection_ml`。`auto_select` は `nested_dissection_ml` に解決されます。選ばれた順序付けは `ordering_used` に記録されます。将来、選択が変わり得るため、再現性が必要な場合は明示してください |
 | `check_symmetry` | `true` | 対称性の検査。下三角だけを与える場合は `false` |
 | `symmetry_tol` | 1e-12 | 対称性の許容誤差 |
 | `zero_pivot_tol` | 0 | 零ピボットとみなす閾値 |
 
-調整用の欄(ふつうは既定値のまま使います):
+調整用のメンバ(通常は既定値のまま使います):
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `ldl_min_block_size` | 32 | `method = supernodal` で密ブロックの演算を使う最小の幅 |
 | `diag_kernel` | `auto_select` | `method = supernodal` の対角ブロックの更新の実装。`auto_select` / `gemmtr` / `gemm` |
@@ -1219,16 +1219,16 @@ if (h.valid()) {
 
 `vcp::inertia_options<T>`:
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `zero_tol` | 0 | D の要素を零とみなす閾値(`ldl.zero_pivot_tol` とは別の値) |
 | `ldl` | 既定の構築 | 内部の LDLᵀ 分解のオプション(`ldl_options<T>`) |
 
 ### 戻り値と status
 
-`ldl_result_type`(`vcp::ldl_result<T, index_type>`)の主な欄:
+`ldl_result_type`(`vcp::ldl_result<T, index_type>`)の主なメンバ:
 
-| 欄 | 意味 |
+| メンバ | 意味 |
 | --- | --- |
 | `status` | 下の表 |
 | `n_pivots_1x1` / `n_pivots_2x2` | 1×1・2×2 のピボットの数 |
@@ -1240,9 +1240,9 @@ if (h.valid()) {
 | `ordering_used` / `method_used` | 実際に使った順序付け・分解法 |
 | `pivot_mode_used` | 実際に使ったピボット選択 |
 
-診断の欄:
+診断用のメンバ:
 
-| 欄 | 意味 |
+| メンバ | 意味 |
 | --- | --- |
 | `dense_delegated` | 小さい行列で、密行列の実装に任せたか |
 | `diag_kernel_used` | `supernodal` で使った対角ブロックの実装 |
@@ -1273,7 +1273,7 @@ if (h.valid()) {
 
 `inertia_result_type`(`vcp::inertia_result<index_type>`):
 
-| 欄 | 意味 |
+| メンバ | 意味 |
 | --- | --- |
 | `n_pos` / `n_neg` / `n_zero` | 正・負・零の固有値の個数 |
 | `status` | 下の表(`vcp::inertia_status`) |
@@ -1309,7 +1309,7 @@ if (h.valid()) {
 | `ldl` / `ldl_with_info` | VCP の実装 | VCP の実装(委譲しない) | VCP の実装(委譲しない) | 区間演算で実行(保証の主張なし) |
 | `inertia` / `inertia_with_info` | VCP の実装 | VCP の実装 | VCP の実装 | 区間演算で実行(保証の主張なし) |
 | `ldl_shift_setup_with_info` とハンドル | VCP の実装 | VCP の実装 | VCP の実装 | 区間演算で実行(保証の主張なし) |
-| `ldl_options` / `inertia_options` の全部の欄 | 効く | 効く | 効く | 効く |
+| `ldl_options` / `inertia_options` のすべてのメンバ | 有効 | 有効 | 有効 | 有効 |
 | 既定の `ordering_used` / `method_used` | `nested_dissection_ml` / `baseline_dynamic` | 同じ | 同じ | 同じ |
 
 `spimats` では、幅のない区間(点)だけからなる行列なら `spmats` と同じように
@@ -1342,9 +1342,9 @@ vcp::spmatrix<double> L1 = Cholesky(A);      // A = L1 L1ᵀ(順序付けなし)
 vcp::spmatrix<double> L2 = Cholesky(A, p);   // 既定の順序付け
 ```
 
-### 版の一覧
+### 機能の一覧
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.chol(L, p)` | `void` | 例外(`vcp::numerical_error`) |
 | `A.chol(L, p, opt)` | `void` | 例外(`vcp::numerical_error`) |
@@ -1376,7 +1376,7 @@ vcp::spmatrix<double> L2 = Cholesky(A, p);   // 既定の順序付け
 
 `vcp::chol_options<T>`:
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `method` | `auto_select` | 分解法。指定できるのは `auto_select` と `simplicial_uplooking` です。`supernodal` は `method_used` に記録されるだけの値で、指定すると `invalid_options` になります |
 | `ordering` | `auto_select` | 順序付け。`auto_select` / `natural` / `rcm` / `amd` / `nested_dissection` / `nested_dissection_ml`。`auto_select` の解決先は policy で違います(「policy ごとの違い」)。選ばれた順序付けは `ordering_used` に記録されます。`natural` を指定すると置換なしで分解します |
@@ -1390,7 +1390,7 @@ vcp::spmatrix<double> L2 = Cholesky(A, p);   // 既定の順序付け
 
 `vcp::spd_options<T>`(`is_spd` のオプション):
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `nosymcheck` | `false` | 入口の対称性の検査を省く(対称であることは呼び出す側が責任を持つ) |
 | `ordering` | `auto_select` | 内部の Cholesky 分解の順序付け |
@@ -1399,7 +1399,7 @@ vcp::spmatrix<double> L2 = Cholesky(A, p);   // 既定の順序付け
 
 `chol_result_type`(`vcp::chol_result<T, index_type>`):
 
-| 欄 | 意味 |
+| メンバ | 意味 |
 | --- | --- |
 | `status` | 下の表 |
 | `failure_at` | 正定値でないと分かった位置(なければ −1。MATLAB の flag は `failure_at + 1`) |
@@ -1436,12 +1436,12 @@ vcp::spmatrix<double> L2 = Cholesky(A, p);   // 既定の順序付け
 | `chol` / `chol_with_info` / `Cholesky` | VCP の実装 | VCP の実装(委譲しない) | CHOLMOD に委譲 | 区間演算で実行(保証の主張なし) |
 | `is_spd` | VCP の実装の Cholesky 分解が成功したか(近似の判定) | `spmats` と同じ | CHOLMOD の Cholesky 分解が成功したか(近似の判定) | 保証つき。`true` は、区間内のすべての対称行列が正定値であることの証明 |
 | `ordering = auto_select` の解決先 | `nested_dissection_ml` | `nested_dissection_ml` | `amd` | `nested_dissection_ml` |
-| `ordering = nested_dissection_ml` | 効く | 効く | 効く(VCP の順序を CHOLMOD に与える) | 効く |
-| `ordering` のほかの値 | 効く | 効く | CHOLMOD の対応する設定に渡る(「`spcmodumar` の詳細」の節) | 効く |
-| `method = simplicial_uplooking` | 効く | 効く | CHOLMOD の simplicial の分解を指定する | 効く |
-| `check_symmetry` / `symmetry_tol` | 効く | 効く | 効く | 効く |
-| `pd_tol` | 効く | 効く | 0 以外は `invalid_options` | 効く |
-| `ndml_*` | `nested_dissection_ml` で効く | 同じ | 同じ | `spmats` と同じ |
+| `ordering = nested_dissection_ml` | 有効 | 有効 | 有効(VCP の順序を CHOLMOD に与える) | 有効 |
+| `ordering` のほかの値 | 有効 | 有効 | CHOLMOD の対応する設定に渡る(「`spcmodumar` の詳細」の節) | 有効 |
+| `method = simplicial_uplooking` | 有効 | 有効 | CHOLMOD の simplicial の分解を指定する | 有効 |
+| `check_symmetry` / `symmetry_tol` | 有効 | 有効 | 有効 | 有効 |
+| `pd_tol` | 有効 | 有効 | 0 以外は `invalid_options` | 有効 |
+| `ndml_*` | `nested_dissection_ml` で有効 | 同じ | 同じ | `spmats` と同じ |
 | `method_used` | `simplicial_uplooking` | `simplicial_uplooking` | `simplicial_uplooking` または `supernodal`(CHOLMOD が選ぶ) | `simplicial_uplooking` |
 | `spd_options::ordering` | 内部の Cholesky 分解に渡る | 同じ | CHOLMOD への委譲に渡る | 判定の前に行列へ適用する |
 
@@ -1464,13 +1464,13 @@ Cholesky 分解の内部のアルゴリズムは [kernels/tsparse_ldl.md](kernel
 | FSAI(対称正定値) | `fsai_with_info` | U は単位上三角、D は対角 | `fsai_apply`: z = P U D⁻¹ Uᵀ Pᵀ r |
 | 適応 FSAI | `fsai_adaptive_with_info` | FSAI と同じ | `fsai_apply` を使う |
 
-### 版の一覧
+### 機能の一覧
 
 `Z`・`W`・`D`・`U` は疎行列(構成の関数では出力)、`perm` は
 `std::vector<index_type>`、`r`・`z` は `std::vector<T>`、`est` は実数の変数
 (出力)です。
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.ainv_with_info(Z, W, D)` | `ainv_result_type` | status |
 | `A.ainv_with_info(Z, W, D, opt)` | `ainv_result_type` | status |
@@ -1486,9 +1486,9 @@ Cholesky 分解の内部のアルゴリズムは [kernels/tsparse_ldl.md](kernel
 | `A.fsai_adaptive_with_info(U, D, perm, U0, perm0, opt)` | `fsai_adaptive_result_type` | status |
 
 - いずれも status を返し、例外は投げません(行列が正方でないときも
-  `invalid_input` を返します)。例外を投げる版はありません。
+  `invalid_input` を返します)。例外を投げる関数はありません。
 - `perm` は new→old の置換ベクトルで、置換行列は `P(perm[k], k) = 1` です。
-- `U0`・`perm0` を取る版は、すでにある因子(たとえば `fsai_with_info` の
+- `U0`・`perm0` を取る呼び出し方は、すでにある因子(たとえば `fsai_with_info` の
   結果)を初期値にして適応 FSAI を行います。`perm0` をそのまま使い、
   `opt.ordering` は無視されます。
 - 推定値 `est` は ‖I − R A‖∞ の近似で、保証はありません。
@@ -1497,7 +1497,7 @@ Cholesky 分解の内部のアルゴリズムは [kernels/tsparse_ldl.md](kernel
 
 `vcp::ainv_options<T>`:
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `drop_tolerance` | 1e-2 | 絶対値がこれより小さい fill-in を捨てる(0 なら捨てない) |
 | `max_nnz_per_column` | 0 | 因子の 1 列の要素数の上限(0 は無制限。対角の 1 は数えない) |
@@ -1506,7 +1506,7 @@ Cholesky 分解の内部のアルゴリズムは [kernels/tsparse_ldl.md](kernel
 
 `vcp::fsai_options<T>`:
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `pattern_power` | 1 | 因子のパターンを A の何乗のパターンから作るか |
 | `prefilter_tolerance` | 0 | パターンを作る前に、相対的に小さい要素を捨てる閾値(0 は捨てない) |
@@ -1519,13 +1519,13 @@ Cholesky 分解の内部のアルゴリズムは [kernels/tsparse_ldl.md](kernel
 
 `vcp::fsai_adaptive_options<T>`:
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `max_iterations` | 10 | 1 行あたりの、パターンを広げる回数の上限 |
 | `entries_per_step` | 5 | 1 回に足す要素の候補の数 |
 | `exit_tolerance` | 1e-3 | 行の更新を打ち切る閾値 |
 | `inner_drop_tolerance` | 0 | 更新の途中で、相対的に小さい要素を捨てる閾値(0 は捨てない) |
-| `ordering` | `natural` | 順序付け。`U0`・`perm0` を取る版では無視されます |
+| `ordering` | `natural` | 順序付け。`U0`・`perm0` を取る呼び出し方では無視されます |
 | `postfilter_tolerance` | 0 | 最後に、相対的に小さい要素を捨てる閾値(0 は捨てない) |
 | `postfilter_max_nnz_per_row` | 0 | 因子の 1 行の要素数の上限(0 は無制限) |
 | `pivot_small_threshold` | 1e-14 | 絶対値がこれ以下のピボットを持ち上げる |
@@ -1546,7 +1546,7 @@ Cholesky 分解の内部のアルゴリズムは [kernels/tsparse_ldl.md](kernel
 
 `ainv_result_type`(`vcp::ainv_result<T, index_type>`):
 
-| 欄 | 意味 |
+| メンバ | 意味 |
 | --- | --- |
 | `status` | 上の表 |
 | `n_pivot_modifications` | ピボットを持ち上げた回数 |
@@ -1555,7 +1555,7 @@ Cholesky 分解の内部のアルゴリズムは [kernels/tsparse_ldl.md](kernel
 
 `fsai_result_type`(`vcp::fsai_result<T, index_type>`):
 
-| 欄 | 意味 |
+| メンバ | 意味 |
 | --- | --- |
 | `status` | 上の表 |
 | `nnz_U` | U の要素数 |
@@ -1567,7 +1567,7 @@ Cholesky 分解の内部のアルゴリズムは [kernels/tsparse_ldl.md](kernel
 
 `fsai_adaptive_result_type`(`vcp::fsai_adaptive_result<T, index_type>`):
 
-| 欄 | 意味 |
+| メンバ | 意味 |
 | --- | --- |
 | `status` | 上の表 |
 | `nnz_U` | U の要素数 |
@@ -1583,14 +1583,14 @@ Cholesky 分解の内部のアルゴリズムは [kernels/tsparse_ldl.md](kernel
 | 項目 | `spmats` | `spumar` | `spcmodumar` | `spimats` |
 | --- | --- | --- | --- | --- |
 | `ainv_*` / `fsai_*` / `fsai_adaptive_*` | VCP の実装 | VCP の実装(委譲しない) | VCP の実装(委譲しない) | 区間演算で実行(保証の主張なし) |
-| オプションの全部の欄 | 効く | 効く | 効く | 効く |
+| オプションのすべてのメンバ | 有効 | 有効 | 有効 | 有効 |
 
 近似逆行列の内部のアルゴリズムは [kernels/sparse_approx_inverse.md](kernels/sparse_approx_inverse.md) を参照してください。
 
 ## 固有値問題
 
 疎行列の固有値問題では、求める個数 k を指定します。結果を密行列で受ける
-自由関数の `eigs` が、ふつうの書き方です。
+MATLAB 風の自由関数 `eigs` もあります。
 
 ```cpp
 vcp::matrix<double, vcp::mats2<double> > E, V;
@@ -1600,7 +1600,7 @@ eigs(A, E, V, k, opt);      // 固有値と固有ベクトル。V は n x k
 eigs(A, B, E, V, k, opt);   // 一般化固有値問題 A x = λ B x
 ```
 
-収束したかどうかを確かめたいとき、収束の情報がほしいとき、前処理を渡したい
+収束したかどうかを確かめたいとき、収束の情報が必要なとき、前処理を渡したい
 ときは、メンバ関数を使います。
 
 ```cpp
@@ -1615,14 +1615,14 @@ auto rg = A.eigs_with_info(B, k, opt);   // 一般化固有値問題 A x = λ B 
 例外のとき、E と V は呼び出しの前のままです。収束しなかった理由や途中の値を
 見たいときは、`A.eigs_with_info` を使ってください。
 
-### 版の一覧
+### 機能の一覧
 
 `E`・`V` は密行列 `vcp::matrix`(出力)、`B` は疎行列、`opt` は
 `vcp::eig_options<T>`、`M` は前処理です。
 
 自由関数(結果を密行列で受ける):
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `eigs(A, E, k)` | `void` | 例外(`vcp::state_error`) |
 | `eigs(A, E, k, opt)` | `void` | 同上 |
@@ -1638,12 +1638,12 @@ E の第 j 行の固有値の固有ベクトルです。E は min(k, n)×1、V �
 (`spimats` は固有ベクトルを返さないので、V は n×0)。
 自由関数は、対応するメンバ `eigs_with_info` を呼び、メンバの `A.eigs` と同じ
 判定(収束していて、min(k, n) 個が返っていること)を通ったときだけ、その
-`eigenvalues` と `eigenvectors` を E と V に詰めます。判定を通らなければ
+`eigenvalues` と `eigenvectors` を E と V に格納します。判定を通らなければ
 例外を投げ、E と V は書き換えません。
 
 メンバ関数:
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.eigs(k)` | `std::vector<T>` | 例外(`vcp::state_error`) |
 | `A.eigs(k, opt)` | `std::vector<T>` | 例外(`vcp::state_error`) |
@@ -1657,12 +1657,12 @@ E の第 j 行の固有値の固有ベクトルです。E は min(k, n)×1、V �
 `A.eigs` は、収束しなかったとき、または返った固有値が min(k, n) 個に
 足りないときに例外を投げます。
 
-全部の固有値がほしいときは、k に n を指定します(`A.eigs_with_info(n)`)。
+すべての固有値が必要なときは、k に n を指定します(`A.eigs_with_info(n)`)。
 n が 300 以下なら、既定のオプションで密行列の解法が選ばれます。
 
-前処理 M を渡す版(shift-invert の内側の反復に M を使う):
+前処理 M を渡す呼び出し方(shift-invert の内側の反復に M を使う):
 
-| 呼び方 | 戻り値の型 | 失敗のとき |
+| 呼び出し方 | 戻り値の型 | 失敗のとき |
 | --- | --- | --- |
 | `A.eigs(k, opt, M)` | `std::vector<T>` | 例外(`vcp::state_error`) |
 | `A.eigs_with_info(k, opt, M)` | `vcp::eig_result<T>` | `converged = false` と `status` |
@@ -1671,7 +1671,7 @@ n が 300 以下なら、既定のオプションで密行列の解法が選ば�
 
 M は、`apply(r, z)`(`r` は `const std::vector<T>&`、`z` は
 `std::vector<T>&`。`z` に前処理をかけた結果を書く)を持つ型なら何でも
-渡せます。既製のものは次の 4 つです。
+渡せます。VCP が用意している前処理は次の 4 つです。
 
 | クラス | 作り方 | 内容 |
 | --- | --- | --- |
@@ -1690,7 +1690,7 @@ M を渡すと、計算せずに `status = "unsupported_preconditioner_for_metho
 
 既定のオプションを返す関数:
 
-| 呼び方 | 戻り値の型 |
+| 呼び出し方 | 戻り値の型 |
 | --- | --- |
 | `A.default_eigs_options()` | `eig_options_type` |
 
@@ -1701,7 +1701,7 @@ M を渡すと、計算せずに `status = "unsupported_preconditioner_for_metho
 
 `vcp::eig_options<T>`:
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `method` | `auto_select` | 解法(下の表) |
 | `structure` | `auto_detect` | 構造の指定。`auto_detect` / `general` / `symmetric` / `hermitian` |
@@ -1767,9 +1767,9 @@ M を渡すと、計算せずに `status = "unsupported_preconditioner_for_metho
 
 ### 戻り値と status
 
-`vcp::eig_result<T>` の主な欄:
+`vcp::eig_result<T>` の主なメンバ:
 
-| 欄 | 意味 |
+| メンバ | 意味 |
 | --- | --- |
 | `eigenvalues` | 固有値(複素共役の対を返すときは実部) |
 | `eigenvalues_imag` | 固有値の虚部。空なら、全部が実数 |
@@ -1779,7 +1779,7 @@ M を渡すと、計算せずに `status = "unsupported_preconditioner_for_metho
 | `message` / `failure_reason` | 失敗の理由の説明 |
 | `requested_count` | 求めた個数 k |
 | `returned_count` | 返した個数。どの status でも `eigenvalues.size()` と同じです |
-| `converged_count` | 解法が収束と判定した個数(密行列の解法は全部の固有値を解くので、`returned_count` より大きいことがあります) |
+| `converged_count` | 解法が収束と判定した個数(密行列の解法はすべての固有値を解くので、`returned_count` より大きいことがあります) |
 | `used_method` | 実際に使った解法の名前(`auto_select` で選ばれた解法は `auto_select(...)` の形) |
 | `residuals_absolute` / `residuals_relative` | 固有対ごとの残差 |
 | `residual_norm_absolute` / `residual_norm_relative` | 残差の最大値 |
@@ -1787,9 +1787,9 @@ M を渡すと、計算せずに `status = "unsupported_preconditioner_for_metho
 | `matrix_vector_products` | 行列とベクトルの積の回数 |
 | `linear_solves` | 連立一次方程式を解いた回数(shift-invert) |
 
-診断の欄:
+診断用のメンバ:
 
-| 欄 | 意味 |
+| メンバ | 意味 |
 | --- | --- |
 | `complex_pair_count` | 返した複素共役の対の数 |
 | `complex_eigenvalues` | 複素数の固有値(複素数の要素型のとき) |
@@ -1831,8 +1831,8 @@ M を渡すと、計算せずに `status = "unsupported_preconditioner_for_metho
 - 自由関数の `eigs` とメンバの `A.eigs` は、`converged == false` のとき
   例外を投げます。
 - `converged == true` は、返した各固有対が残差の判定を満たすことを意味します。
-  Krylov 部分空間法は開始ベクトルに直交する固有空間を見られないため、
-  「求める側の k 個をすべて見つけた」ことは保証しません。
+  Krylov 部分空間法は開始ベクトルに直交する固有空間を見つけられないため、
+  「求める k 個をすべて見つけた」ことは保証しません。
 
 k と n:
 
@@ -1868,7 +1868,7 @@ k と n:
 | --- | --- | --- | --- | --- |
 | `eigs` / `eigs_with_info`(標準) | VCP の実装 | ARPACK に委譲(下の表) | `spumar` と同じ | 保証つき。対称行列の固有値の包含 |
 | `eigs` / `eigs_with_info`(一般化) | VCP の実装(解ける指定は「オプション」の表) | ARPACK に委譲(下の表) | `spumar` と同じ | 保証つき。対称行列の固有値の包含 |
-| 前処理 M つき | shift-invert の内側の GMRES に M を使う | shift-invert のとき、ARPACK と M つき GMRES で解く | `spumar` と同じ | 保証つき(M は近似の段にだけ渡る) |
+| 前処理 M つき | shift-invert の内側の GMRES に M を使う | shift-invert のとき、ARPACK と M つき GMRES で解く | `spumar` と同じ | 保証つき(M は近似計算の段階にだけ渡る) |
 | 固有ベクトル | 返す | 返す | 返す | 返さない(`eigenvectors` は空、V は n×0) |
 | 非対称の行列 | 解ける | 解ける | 解ける | `vcp::domain_error` |
 | 収束・保証に失敗したとき | `converged = false` | `converged = false`(`eigenvalues` は空) | `spumar` と同じ | 例外(`_with_info` でも) |
@@ -1896,21 +1896,21 @@ k ≤ n − 2 のとき):
   委譲されるので、`spmats` と違って B が対角でなくても解けます。
 - 複素共役の対を返せるのは標準の固有値問題だけです。一般化では返しません。
 
-`eig_options` の欄の効き方:
+`eig_options` のメンバの効果:
 
-| 欄 | `spmats` | `spumar`・`spcmodumar` | `spimats` |
+| メンバ | `spmats` | `spumar`・`spcmodumar` | `spimats` |
 | --- | --- | --- | --- |
-| `method` | 効く(解法の選択) | `dense_fallback_explicit` だけ効く(VCP の実装に切り替わる)。ほかの値は無視される | 近似の段に渡る |
-| `structure` | 効く | 効く。`symmetric` / `hermitian` なら対称用、`general` なら非対称用の ARPACK のルーチンを使う。`auto_detect` は `is_symmetric()` で決める | 近似の段に渡る。行列は厳密に対称でなければならない |
-| `target` | 効く | 効く(上の表) | 効く |
-| `tol` | 効く | ARPACK に渡る | 近似の段に渡る |
-| `shift` / `use_shift` | 効く | 効く | 近似の段に渡る(下の注意) |
-| `max_iter` | 効く | 効く(ARPACK の再開の回数に換算する。少し超えることがある) | 近似の段に渡る |
-| `subspace_dim` | 効く | 無視される(ARPACK の次元は `spumar_options` の `ncv`) | 近似の段に渡る |
-| `allow_dense_conversion` / `max_dense_size` | 効く | 無視される(n が小さくても ARPACK) | 近似の段に渡る |
-| `orthogonalization` / `random_seed` / `random_start` / `compute_residual_history` | 効く | 無視される | 近似の段に渡る |
-| `shift_invert_solver` / `shift_invert_lu` | 効く | 無視される(常に UMFPACK) | 近似の段に渡る |
-| `allow_complex_pairs` | 効く | 標準の固有値問題で効く | 意味を持たない(対称行列だけを扱う) |
+| `method` | 有効(解法の選択) | `dense_fallback_explicit` だけ有効(VCP の実装に切り替わる)。ほかの値は無視される | 近似計算の段階に渡る |
+| `structure` | 有効 | 有効。`symmetric` / `hermitian` なら対称用、`general` なら非対称用の ARPACK のルーチンを使う。`auto_detect` は `is_symmetric()` で決める | 近似計算の段階に渡る。行列は厳密に対称でなければならない |
+| `target` | 有効 | 有効(上の表) | 有効 |
+| `tol` | 有効 | ARPACK に渡る | 近似計算の段階に渡る |
+| `shift` / `use_shift` | 有効 | 有効 | 近似計算の段階に渡る(下の注意) |
+| `max_iter` | 有効 | 有効(ARPACK の再開の回数に換算する。少し超えることがある) | 近似計算の段階に渡る |
+| `subspace_dim` | 有効 | 無視される(ARPACK の次元は `spumar_options` の `ncv`) | 近似計算の段階に渡る |
+| `allow_dense_conversion` / `max_dense_size` | 有効 | 無視される(n が小さくても ARPACK) | 近似計算の段階に渡る |
+| `orthogonalization` / `random_seed` / `random_start` / `compute_residual_history` | 有効 | 無視される | 近似計算の段階に渡る |
+| `shift_invert_solver` / `shift_invert_lu` | 有効 | 無視される(常に UMFPACK) | 近似計算の段階に渡る |
+| `allow_complex_pairs` | 有効 | 標準の固有値問題で有効 | 意味を持たない(対称行列だけを扱う) |
 
 近似計算の policy(`spmats`・`spumar`・`spcmodumar`)に共通の注意:
 
@@ -1922,10 +1922,10 @@ k ≤ n − 2 のとき):
 `spumar`・`spcmodumar` の注意(ARPACK に委譲される場合):
 
 - 重複した固有値(同じ値の固有値が 2 個以上あるもの)は、その一部が返らない
-  ことがあります。このとき、返らなかった分の代わりに、求める側から数えて
+  ことがあります。このとき、返らなかった分の代わりに、求める順に数えて
   次の固有値が入り、`converged` は `true`、`status` は `"converged"` の
   ままです。返った固有対は、どれも残差の判定を満たす固有対ですが、
-  「求める側の k 個」としては 1 個入れ替わっています。ARPACK の結果からは、
+  「求める k 個」としては 1 個入れ替わっています。ARPACK の結果からは、
   これを検出できません。起きるかどうかは丸め誤差に左右され、同じ行列・同じ
   オプションでも、実行の環境によって結果が変わることがあります。固有値を
   漏れなく求めたことの保証が必要なときは、`spimats` を使ってください
@@ -1934,7 +1934,7 @@ k ≤ n − 2 のとき):
   (行列とベクトルの積の回数で 1000)では収束しないことがあります。この
   ときは `converged = false` が返り、`eigenvalues` は空です(誤った値は
   返りません)。`max_iter` か `spumar_options` の `ncv` を大きくしてください。
-  `smallest_algebraic`(既定)で零に近い固有値がほしいときは、
+  `smallest_algebraic`(既定)で零に近い固有値が必要なときは、
   `smallest_magnitude` を指定するか、`use_shift = true` にする方法もあります
   (shift-invert になり、少ない回数で収束することがあります)。
 
@@ -1944,15 +1944,15 @@ k ≤ n − 2 のとき):
 - 返る個数が k より少ないことがあります(固有値を分離できなかった場合)。
   `A.eigs` と自由関数の `eigs` はそのとき例外を投げ、`A.eigs_with_info` は
   少ない個数を返します。
-- シフトに近い固有値がほしいときは、`target = target_real`(または
+- シフトに近い固有値が必要なときは、`target = target_real`(または
   `target_magnitude`)と `shift` を指定してください。`spimats` では、どの
-  固有値を保証するかは `target` で決まり、`use_shift` と `shift` は近似の段への
-  手がかりにだけ使われます(近似の段の shift-invert は、`target` によらず
+  固有値を保証するかは `target` で決まり、`use_shift` と `shift` は近似計算の段階への
+  手がかりにだけ使われます(近似計算の段階の shift-invert は、`target` によらず
   `shift` に近い固有値を求めます)。そのため、`use_shift = true` だけを指定して
-  `target` を既定(最小側)のままにすると、近似の段が最小の固有値を求めず、
+  `target` を既定(最小側)のままにすると、近似計算の段階が最小の固有値を求めず、
   要求より少ない個数の、幅の広い区間が返ることがあります(返る区間は正しい
   包含です)。
-- 全部の固有値の包含がほしいときは、k に n を指定します。
+- すべての固有値の包含が必要なときは、k に n を指定します。
 
 固有値問題の内部のアルゴリズムは [kernels/tsparse_eigs.md](kernels/tsparse_eigs.md) を参照してください。
 
@@ -1990,7 +1990,7 @@ int main() {
     std::vector<I> x = A.solve(b);    // 解の包含(保証に失敗したら例外)
     std::cout << "x[0] in " << x[0] << "\n";
 
-    std::vector<I> lam = A.eigs(2);   // 小さい側の固有値 2 個の包含
+    std::vector<I> lam = A.eigs(2);   // 小さいほうから 2 個の固有値の包含
     std::cout << "lambda[0] in " << lam[0] << "\n";
 
     std::cout << "is_spd = " << A.is_spd() << "\n";
@@ -2053,7 +2053,7 @@ g++ -std=c++20 -ffp-contract=off -frounding-math -I/path/to/libs example.cpp
   同じ保証つきの手順で解きます(`max_iter` と `tol` は、正の値かどうかだけを
   検査します)。`solve_cg` などの短縮形も同じです。
 - 結果の `x` は区間で、真の解を含みます。`iterations` は 0、`method` は
-  指定した値のままです。残差の欄は使いません。
+  指定した値のままです。残差のメンバは使いません。
 - 複数の右辺を取る `lss` / `lss_with_info` は、分解を 1 回だけ行います。
   どれかの列で保証に失敗すると、例外を投げます。
 
@@ -2067,7 +2067,7 @@ g++ -std=c++20 -ffp-contract=off -frounding-math -I/path/to/libs example.cpp
   固有値を含みます。それが求めた順位の固有値であるかどうかは
   `rank_certified` で分かります。固有ベクトルは返しません。
 - `index_lo[j]`〜`index_hi[j]` は、`eigenvalues[j]` が含む固有値の番号
-  (全部の固有値を小さい順に並べたときの番号。1 始まり)です。
+  (すべての固有値を小さい順に並べたときの番号。1 始まり)です。
 - `rank_certified` は、返した固有値が求めた順位(最小、最大、`shift` に最も
   近い、など)のものであることを証明できたかどうかです(1: 証明できた、
   −1: 証明できなかった、0: 検査していない)。
@@ -2079,7 +2079,7 @@ g++ -std=c++20 -ffp-contract=off -frounding-math -I/path/to/libs example.cpp
 - k = 0 は `vcp::invalid_argument` です。k が n より大きいときは n 個を
   返します。
 - 成功したときの `status` は空の文字列、`used_method` は `spimats_veigs` です。
-- `eig_options` の欄は、内部の近似計算(`AP`)に渡ります。前処理 M も近似
+- `eig_options` のメンバは、内部の近似計算(`AP`)に渡ります。前処理 M も近似
   計算にだけ使われ、保証には関わりません。
 - 内部の近似計算(`AP`)が固有値を取りこぼしたときは、次のように振る舞います
   (`AP = vcp::spumar` の ARPACK は、重複した固有値の一部を返さないことが
@@ -2120,8 +2120,8 @@ g++ -std=c++20 -ffp-contract=off -frounding-math -I/path/to/libs example.cpp
   `success` になります。
 - 幅のある区間を含む行列では、`ldl`・`chol` は対称性の検査が通らず
   `not_symmetric` になり、`inertia` は `factorization_failed` になります。
-- 連立一次方程式の解の包含がほしいときは `solve` を、正定値性の証明が
-  ほしいときは `is_spd` を、固有値の包含がほしいときは `eigs` を使って
+- 連立一次方程式の解の包含が必要なときは `solve` を、正定値性の証明が
+  必要なときは `is_spd` を、固有値の包含が必要なときは `eigs` を使って
   ください。
 
 `is_symmetric()` は、区間の両端が一致するかどうかで厳密に判定します。
@@ -2155,13 +2155,13 @@ int stage = A.last_verify_info.stage;
 
 `vcp::spimats_options`:
 
-| 欄 | 既定値 | 意味 |
+| メンバ | 既定値 | 意味 |
 | --- | --- | --- |
 | `keep_ap_eigenvectors` | `false` | 近似固有ベクトルを `last_verify_info` に残す |
 | `target_rank_check` | `record` | 返した固有値が求めた順位のものかを検査するか。`off`(検査しない)/ `record`(検査して結果を記録する)/ `require`(証明できなければ `vcp::verification_error`) |
 
 `last_verify_info` には近似計算の結果などが点型のまま記録されます。これは
-計算の記録であり、対象の行列についての主張ではありません。主な欄は、
+計算の記録であり、対象の行列についての主張ではありません。主なメンバは、
 進行の段階 `stage`(4 が成功)、近似解 `ap_lss_result`、近似固有値
 `ap_eigenvalues` です。
 
@@ -2171,7 +2171,7 @@ int stage = A.last_verify_info.stage;
 
 `vcp::spumar` は `spmats<double>` を継承し、疎 LU を UMFPACK に、疎固有値を
 ARPACK に委譲する policy です。添字の型は `std::int64_t` で、UMFPACK は
-64 ビットの添字の版(`umfpack_dl_*`)を呼びます。`vcp::spmats<double, int>` の
+64 ビットの添字の関数(`umfpack_dl_*`)を呼びます。`vcp::spmats<double, int>` の
 行列を `vcp::spumar` に渡すことはできません(添字の型が違います)。
 
 ARPACK に渡す次元は `int` です。次元が `int` に収まらない行列の固有値は
@@ -2245,13 +2245,13 @@ g++ -std=c++20 -ffp-contract=off -frounding-math -I/path/to/libs example.cpp -lu
 - `lu` / `lu_with_info` は、UMFPACK のスケーリングを切って分解するので、
   返った因子で `P A Q = L U` が成り立ちます。
 - `lu_factorize_with_info`(ハンドル)は、`lu_with_info` と同じ UMFPACK の
-  分解を 1 回行い、得た因子をハンドルに入れます。ハンドルの `solve` /
+  分解を 1 回行い、得た因子をハンドルに保持します。ハンドルの `solve` /
   `solve_with_info` は、その因子を使って `spmats` の実装で解きます(UMFPACK の
   求解は使いません)。引数の `sparse_lu_options` の扱いは次のとおりです。
   - `method` / `ordering` / `pivoting` などは、`lu_with_info` と同じく適用
     されません。
   - `iterative_refinement = true`(既定)のときは、解くたびに `spmats` と同じ
-    反復改良が動きます。回数の上限と許容値の欄も効きます。
+    反復改良が動きます。回数の上限と許容値のメンバも有効です。
   - `equilibration = true` のときは、例外を投げずに無効なハンドル
     (`valid()` が `false`、`status()` が `invalid_input`)を返します。
     `spmats` のハンドルは `equilibration` を受け付けるので、ここは policy で
@@ -2262,7 +2262,7 @@ g++ -std=c++20 -ffp-contract=off -frounding-math -I/path/to/libs example.cpp -lu
   `nnz_U` が意味を持ちます(`nnz_L`・`nnz_U` は UMFPACK の因子の非零の数で、
   `lu_with_info` の結果と同じ値)。`method_used` には指定した値がそのまま
   入ります(既定なら `auto_select`)。`growth_factor` など UMFPACK から
-  得られない欄は意味を持ちません。
+  得られないメンバは意味を持ちません。
 
 ### `spumar` のオプション
 
@@ -2272,13 +2272,13 @@ g++ -std=c++20 -ffp-contract=off -frounding-math -I/path/to/libs example.cpp -lu
 | フィールド | 既定 | 意味 |
 | --- | --- | --- |
 | `ncv` | 0(自動) | ARPACK の部分空間の次元。0 のときは min(n, max(2k + 1, 20))、指定したときは min(n, max(`ncv`, k + 2)) |
-| `umf_irstep` | −1(UMFPACK の既定) | UMFPACK の反復改良回数。`solve` 系にだけ効く |
+| `umf_irstep` | −1(UMFPACK の既定) | UMFPACK の反復改良回数。`solve` 系にだけ有効 |
 | `umf_pivot_tol` | −1.0(UMFPACK の既定) | UMFPACK のピボット閾値 |
 
 `spmatrix` 経由で使う場合は、`vcp::spumar::set_default_options(o)` で
 プロセス全体の既定値を設定します。この関数はスレッド安全ではありません。
 
-| 呼び方 | 内容 |
+| 呼び出し方 | 内容 |
 | --- | --- |
 | `vcp::spumar::set_default_options(o)` | これから作る行列の既定値を `o` にする |
 | `vcp::spumar::get_default_options()` | 今の既定値を返す |
@@ -2293,10 +2293,10 @@ vcp::spumar::set_default_options(o);
 vcp::spmatrix<double, vcp::spumar> A;   // この行列から ncv = 30 が使われる
 ```
 
-既定値は、行列を作るときに写し取られます。`set_default_options` を呼ぶ前に
-作った行列には効きません。行列を複製すると、オプションも複製されます。
+既定値は、行列を作るときにコピーされます。`set_default_options` を呼ぶ前に
+作った行列には反映されません。行列を複製すると、オプションも複製されます。
 
-`last_delegate_info.backend` は、直前の呼び出しがどこへ行ったかを表します
+`last_delegate_info.backend` は、直前の呼び出しをどの実装が処理したかを表します
 (`"umfpack"`、`"arpack"`、VCP の実装に戻ったときは
 `"spmats-base-fallback"`)。`muar_opt` と `last_delegate_info` は `spmatrix`
 からは見えないので、使うときは policy のオブジェクト `vcp::spumar` を直接
@@ -2309,7 +2309,7 @@ UMFPACK・ARPACK への委譲の仕組みは [kernels/sparse_external.md](kernel
 `vcp::spcmodumar` は `vcp::spumar` を継承し、さらに疎 Cholesky 分解
 (`chol` / `chol_with_info`)を CHOLMOD に委譲する policy です。`spumar` の
 委譲(UMFPACK・ARPACK)はそのまま引き継ぎます。添字の型は `std::int64_t` で、
-CHOLMOD は 64 ビットの添字の版(`cholmod_l_*`)を呼びます。
+CHOLMOD は 64 ビットの添字の関数(`cholmod_l_*`)を呼びます。
 
 ```cpp
 #include <iostream>
@@ -2378,9 +2378,9 @@ g++ -std=c++20 -ffp-contract=off -frounding-math -I/path/to/libs example.cpp -lu
 - `method_used` に記録される `supernodal` は `spcmodumar` だけの値です。
 - supernodal 経路の `nnz_L` は明示的に格納した零を含むため、simplicial
   経路の値と直接比べられません。
-- `check_symmetry` と `symmetry_tol` は `spmats` と同じように効きます。
-  `ndml_*` の欄は、`ordering = nested_dissection_ml` のときに `spmats` と同じ
-  ように効きます。
+- `check_symmetry` と `symmetry_tol` は `spmats` と同じように使われます。
+  `ndml_*` のメンバは、`ordering = nested_dissection_ml` のときに `spmats` と同じ
+  ように使われます。
 - `is_spd` は CHOLMOD の分解が成功したかどうかを返します。
 
 CHOLMOD への委譲の仕組みは [kernels/sparse_external.md](kernels/sparse_external.md) を参照してください。

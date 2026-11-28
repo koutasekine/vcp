@@ -23,7 +23,7 @@
 #include <vcp/tsparse/tsparse_format.hpp>
 #include <vcp/tsparse/tsparse_scalar.hpp>
 
-// SLU-8R.1: tblas/tlapack required for sparse_lu_dense_kernel<T> implementations.
+// tblas/tlapack required for sparse_lu_dense_kernel<T> implementations.
 // These are pure template headers; they define things in namespace vcp.
 // They MUST be included before namespace vcp opens to avoid double-namespace nesting.
 #include <vcp/tblas/tblas.hpp>
@@ -36,7 +36,7 @@ namespace vcp {
 // ===========================================================================
 
 enum class sparse_lu_method {
-    // SLU-D1: auto_select is resolved at the numeric dispatches by the
+    // auto_select is resolved at the numeric dispatches by the
     // shared helper sparse_lu_detail::resolve_auto_method (single
     // definition, referenced by BOTH sparse_lu_numeric and
     // sparse_lu_factorize_with_info).  Resolution rule (full text):
@@ -45,21 +45,20 @@ enum class sparse_lu_method {
     //   in which case -> baseline_gp (the supernode_panel path answers
     //   those option sets with not_implemented; auto keeps solving them).
     // supernodal is NEVER selected by auto_select.
-    // Escape hatches (SLU-D1 D-2): (i) method = baseline_gp restores the
-    // pre-D1 default path; (ii) heavy scalar types (e.g. mpfr, a few
-    // percent slower on supernode_panel, accepted by D-3) should use (i).
+    // Escape hatches: (i) method = baseline_gp selects the
+    // baseline GP path; (ii) heavy scalar types (e.g. mpfr, a few
+    // percent slower on supernode_panel) should use (i).
     // Extension point: once supernode_panel implements
     // equilibration, widening the promotion is just removing the condition
     // in resolve_auto_method.
     auto_select,
     baseline_gp,
     supernodal,
-    // SLU-SP1 (appended LAST; existing enumerator values unchanged):
+    // Appended LAST (existing enumerator values unchanged):
     // left-looking supernode-panel path with zero-padding GEMM updates
-    // (design SLU-SP1 §2, Li 2005 §2.3 technique ported to the sequential
-    // left-looking factorization).  Since SLU-D1 this is the auto_select
-    // resolution target for the default option set (see auto_select above);
-    // explicit requests behave exactly as before.
+    // (Li 2005 Section 2.3 technique ported to the sequential
+    // left-looking factorization).  This is the auto_select
+    // resolution target for the default option set (see auto_select above).
     supernode_panel
 };
 
@@ -69,13 +68,13 @@ enum class sparse_lu_ordering {
     rcm,
     amd,
     colamd,
-    // SLU-MF4: nested dissection (recursive graph bisection, self-contained).
+    // Nested dissection (recursive graph bisection, self-contained).
     // Produces large separators -> wide dense fronts -> larger average front
     // width k for the multifrontal numeric source.  Pattern-only column
     // permutation Q (col_perm[new]=old), like rcm/amd/colamd.  Opt-in; the
     // existing orderings are unchanged.
     nested_dissection,
-    // ORD-1 (pure addition, ruling D-1): multilevel nested dissection
+    // Multilevel nested dissection
     // (dependency-free, METIS-class target; tsparse_order_ndml_impl.hpp).
     // The existing nested_dissection is kept unchanged for reproducibility.
     nested_dissection_ml
@@ -115,8 +114,8 @@ enum class pivot_decision {
     inconclusive
 };
 
-// SLU-8R.4.1: Within-panel factorization event status.
-// Reports the worst event seen during §17.2(B) within-panel factorization.
+// Within-panel factorization event status.
+// Reports the worst event seen during within-panel factorization.
 // Priority (highest = most severe): zero_pivot > rejected_pivot > inconclusive_pivot > near_zero_warning > success > not_run.
 // Any status != success (and != not_run) means a notable event occurred; status must NOT be
 // silently consumed as "success" even when the factor-level solve still uses CSC baseline.
@@ -130,7 +129,7 @@ enum class within_panel_factor_status {
     failed              // other failure (storage invalid, etc.)
 };
 
-// SLU-8R.5.1 / B2+ Option A: Storage-native solve dispatch status.
+// Storage-native solve dispatch status.
 // Records WHY the supernodal solve used native vs fallback path.
 // Set at factorization time (before any solve() call) via set_supernodal_solve_info_().
 // Exposed in sparse_lu_info::supernodal_solve_status_value.
@@ -141,9 +140,9 @@ enum class within_panel_factor_status {
 // Semantics:
 //   not_attempted:             method != supernodal (baseline/auto path)
 //   storage_native_success:    supernodal_solve_native == true; A_eff-origin
-//                              true-numeric storage accepted; native §18.2 solve used
+//                              true-numeric storage accepted; native solve used
 //   fallback_csc_used:         fallback for unknown reason (catch-all)
-//   true_numeric_source_false: production transitional storage (key R.5 fallback reason)
+//   true_numeric_source_false: production transitional storage (key fallback reason)
 //   invalid_storage:           storage.valid == false or source_of_truth_storage == false
 //   unsupported_shape:         supernodes.empty()
 //   zero_pivot:                retained for genuine A_eff-origin pivot failure (reflected
@@ -155,20 +154,20 @@ enum class within_panel_factor_status {
 //                              true_numeric_source has been accepted.
 enum class supernodal_solve_status {
     not_attempted,               // baseline/auto path; supernodal solve not entered
-    storage_native_success,      // native §18.2 solve will be used (supernodal_solve_native==true)
+    storage_native_success,      // native solve will be used (supernodal_solve_native==true)
     fallback_csc_used,           // fallback to CSC (catch-all reason)
-    true_numeric_source_false,   // production transitional storage (key R.5 fallback reason)
+    true_numeric_source_false,   // production transitional storage (key fallback reason)
     invalid_storage,             // storage not valid or not source_of_truth
     unsupported_shape,           // supernodes.empty()
     zero_pivot,                  // genuine A_eff-origin pivot failure (true_numeric_source==false)
     failed                       // genuine storage or solve failure
 };
 
-// SLU-8R.5.5: Supernodal numeric source origin kind.
+// Supernodal numeric source origin kind.
 // Tracks where the numeric values in panel_values / U_segments came from.
 //   none:                     not yet assigned (pre-bootstrap or invalid storage)
 //   csc_bootstrap_transitional: values copied from baseline CSC L/U (bootstrap only)
-//   a_eff_true_numeric:       values computed from A_eff origin (SLU-8R.5.5)
+//   a_eff_true_numeric:       values computed from A_eff origin
 //   injected_true_numeric:    values injected by test factory (oracle)
 enum class supernodal_numeric_source_kind {
     none,
@@ -177,7 +176,7 @@ enum class supernodal_numeric_source_kind {
     injected_true_numeric
 };
 
-// SLU-8R.5.5: True numeric factorization status.
+// True numeric factorization status.
 // Records outcome of the A_eff-origin supernodal factorization attempt.
 //   not_attempted:          factorize_supernodal_from_a_eff not called
 //   success:                A_eff-origin factorization succeeded + residual passed
@@ -185,7 +184,7 @@ enum class supernodal_numeric_source_kind {
 //   missing_a_entry:        A_eff value required for panel init but not found in A_csc
 //   pivot_failure:          zero pivot during within-panel factorization
 //   residual_not_checked:   sparse residual could not run (degenerate n / malformed
-//                           CSC); NOT accepted as true-numeric (SLU-8R.8: no skip-accept)
+//                           CSC); NOT accepted as true-numeric (no skip-accept)
 //   residual_failed:        factorization ran but ||L*U - A_eff|| / scale too large
 //   used_csc_numeric_source: CSC numeric values were copied (prohibited in true-numeric)
 //   failed:                 other failure (storage invalid, etc.)
@@ -248,7 +247,7 @@ struct sparse_lu_options {
     std::size_t supernode_relaxation;
     std::size_t panel_size;
 
-    // O4.1a: iterative refinement (IR) controls (opt-in; only read when
+    // Iterative refinement (IR) controls (opt-in; only read when
     // iterative_refinement == true).  These fields are additive and do NOT
     // change any default behavior: the factorization never reads them, and the
     // default solve path is unaffected.  IR is a solve-time post-process applied
@@ -260,15 +259,15 @@ struct sparse_lu_options {
     std::size_t iterative_refinement_max_iterations;
     real_type   iterative_refinement_tolerance;
 
-    // SLU-MF: select the numeric source for method=supernodal.
+    // Select the numeric source for method=supernodal.
     //   false (default): multifrontal driver (production numeric source).
-    //   true:            retained left-looking A_eff-origin driver (SLU-8R.5.5),
-    //                    kept for diagnostic before/after comparison only.
+    //   true:            left-looking A_eff-origin driver,
+    //                    kept for diagnostic comparison only.
     // Additive and non-destructive: read ONLY on the method=supernodal path;
     // baseline_gp / auto_select are unaffected.
     bool supernodal_numeric_diagnostic_leftlooking;
 
-    // SLU-MF2: use the self-symbolic dense-front structure builder for the
+    // Use the self-symbolic dense-front structure builder for the
     // multifrontal numeric source (method=supernodal) instead of the GP-exact
     // CSC bootstrap structure. The self-symbolic structure contains the dense
     // multifrontal (relaxed-amalgamation / AMD) fill, so wide fronts run native
@@ -277,7 +276,7 @@ struct sparse_lu_options {
     // fallback structure when this is false or the builder returns invalid.
     bool supernodal_self_symbolic;
 
-    // SLU-MF3: use the in-place frontal-update multifrontal driver, which
+    // Use the in-place frontal-update multifrontal driver, which
     // accumulates each front's Schur complement directly into its parent front's
     // persistent dense buffer, eliminating the separate contribution-block
     // copy-out (cb_emit) and forwarding-replay, and reusing front buffers instead
@@ -288,26 +287,26 @@ struct sparse_lu_options {
     // false, when the structure is not self-symbolic, or on any scatter miss.
     bool supernodal_inplace_frontal;
 
-    // SLU-MF7: opt-in of the in-place multifrontal post-factorization residual
+    // Opt-in of the in-place multifrontal post-factorization residual
     // acceptance gate (||L*U - A_eff|| / scale).  DEFAULT false = the residual
     // check does NOT run (a column-accumulator L*U reconstruction that, on narrow
     // fronts, can cost several times the numeric factorization itself; approximate
     // solvers do not require this self-verification).  Set true to enable the gate:
     // the factorization is accepted only when rel_res <= 1e-6 or abs_res <= 1e-6,
-    // and falls back to the GP path when the check fails — byte-identical to the
-    // original native path.  Read ONLY on the in-place self-symbolic native path.
+    // and falls back to the GP path when the check fails.
+    // Read ONLY on the in-place self-symbolic native path.
     bool supernodal_native_check_residual;
 
-    // SLU-SP1 (appended LAST; additive, default changes nothing): maximum
+    // Appended LAST (additive, default changes nothing): maximum
     // supernode width of the opt-in method=supernode_panel path.  Supernodes
     // may span panel boundaries up to this cap (Li 2005 maxsup).  Read ONLY
     // by the supernode_panel numeric; every other path ignores it.
     std::size_t supernode_panel_maxsup;
 
-    // ORD-1 (appended LAST; additive): parameters of ordering =
+    // Appended LAST (additive): parameters of ordering =
     // nested_dissection_ml, read ONLY on that ordering.  A negative value
     // means "use the library default" (sparse_order_ndml_params, the single
-    // OR-2 calibration source); every other ordering ignores these fields.
+    // calibration source); every other ordering ignores these fields.
     long long ndml_coarsen_stop;
     int       ndml_fm_passes;
     int       ndml_balance_pct;
@@ -324,11 +323,8 @@ struct sparse_lu_options {
           equilibration(false),
           iterative_refinement(true),
           blas_min_block_size(16),
-          // SLU-14R.5: default 0 = fundamental-supernode partition (no relaxed
+          // Default 0 = fundamental-supernode partition (no relaxed
           // amalgamation).  Relaxation is opt-in via supernode_relaxation > 0.
-          // The field was previously read nowhere (default 4 was inert); keeping
-          // the default at no-merge preserves the SLU-14R.4 rollback baseline
-          // exactly (directive SLU-14R.5 §3 L1 / §7).
           supernode_relaxation(0),
           panel_size(8),
           iterative_refinement_max_iterations(20),
@@ -372,86 +368,79 @@ struct sparse_lu_info {
 
     // Status flags for the supernodal factorization path (method=supernodal).
     //
-    // TWO-TIER FLAG SYSTEM — read this note before interpreting individual flags.
+    // TWO-TIER FLAG SYSTEM -- read this note before interpreting individual flags.
     //
     //   Genuine-state flags (track actual operational status):
-    //     supernodal_storage_is_numeric_source — true iff the A_eff-origin interleaved
-    //       factorization (SLU-8R.5.5) succeeded and supernodal storage is the numeric
+    //     supernodal_storage_is_numeric_source -- true iff the A_eff-origin interleaved
+    //       factorization succeeded and supernodal storage is the numeric
     //       source of truth.
-    //     supernodal_solve_native              — true iff §18.2 storage-native solve
+    //     supernodal_solve_native              -- true iff storage-native solve
     //       is in use (requires supernodal_storage_is_numeric_source == true).
-    //     supernodal_true_numeric_success      — true iff A_eff-origin factorization
+    //     supernodal_true_numeric_success      -- true iff A_eff-origin factorization
     //       succeeded and the ||L*U - A_eff|| residual check passed.
     //     When all three are true, genuine supernodal numeric source + solve are active.
     //
-    //   Historical / frozen conformance markers — ALWAYS false:
+    //   Markers that are ALWAYS false:
     //     true_supernodal_numeric
     //     supernode_panel_update_is_numeric_source
     //     within_panel_factorization_is_numeric_source
-    //     A false frozen marker does NOT mean the feature is absent.
-    //     These markers tracked prototype-phase sub-goals defined in SLU-8R.0–8R.4.
-    //     Genuine numeric source was achieved via the A_eff-origin interleaved driver
-    //     (SLU-8R.5.5), which bypasses the prototype conformance gates those markers
-    //     were designed to flip.  They are hard-coded false at all assignment sites
+    //     A false marker does NOT mean the feature is absent.
+    //     They are hard-coded false at all assignment sites
     //     and must not be flipped; do not read them as "feature not implemented."
     //
     // uses_supernodal_prototype: true iff method=supernodal was requested and the
-    //   factorization entered the supernodal path (SLU-10 + SLU-8R.1+ chain).
+    //   factorization entered the supernodal path.
     //   The CSC baseline GP factorization runs first as numeric foundation; supernodal
-    //   storage is then bootstrapped (SLU-8R.2) and an A_eff-origin interleaved
-    //   factorization is attempted (SLU-8R.5.5).  False for baseline/auto paths.
+    //   storage is then bootstrapped and an A_eff-origin interleaved
+    //   factorization is attempted.  False for baseline/auto paths.
     //
-    // true_supernodal_numeric: ALWAYS false.  Historical SLU-8R.0 prototype conformance
-    //   marker.  Was designed to flip true only when the two-stage prototype approach
-    //   (CSC-bootstrap-first §17.2 pipeline) completed and became sole numeric source —
-    //   a design gate superseded by the A_eff-origin interleaved driver (SLU-8R.5.5).
+    // true_supernodal_numeric: ALWAYS false.
     //   Hard-coded false at all assignment sites; must not be flipped.  Genuine
     //   operational status is reported by supernodal_true_numeric_success and
     //   supernodal_storage_is_numeric_source.
     //
     // dense_kernel_connected: true iff the production path called
-    //   sparse_lu_dense_kernel<T> on real data (SLU-8R.1+).
+    //   sparse_lu_dense_kernel<T> on real data.
     //   True for method=supernodal when the dense kernel adapter was invoked during
-    //   the transitional §17.2(A)/(B) runs or the A_eff-origin factorization.
+    //   the panel update / within-panel factorization or the A_eff-origin factorization.
     //   False for baseline/auto paths.
     //
-    // SLU-8R.0.1:
+    // Note:
     //   dense_kernel_connected == true means: the production Sparse LU path has
     //   called the dense kernel adapter and real dense kernel work can be measured.
     //   dense_kernel_connected == true does NOT imply:
-    //     - true_supernodal_numeric (historical prototype conformance gate; always false)
+    //     - true_supernodal_numeric (always false)
     //     - dense kernel time is the main factorization component
     //     - A_eff-origin factorization succeeded (check supernodal_true_numeric_success)
-    //     - §17.2(A)/(B) supernode-panel update / within-panel factorization done
-    //     - §18.2 storage-native supernodal solve in use (check supernodal_solve_native)
-    //     - SLU-8 full conformance (as defined by the prototype-era design gate)
+    //     - supernode-panel update / within-panel factorization done
+    //     - storage-native supernodal solve in use (check supernodal_solve_native)
     bool uses_supernodal_prototype;
     bool true_supernodal_numeric;
     bool dense_kernel_connected;
 
-    // SLU-8R.2: supernodal storage source-of-truth conversion diagnostics.
+    // Supernodal storage source-of-truth conversion diagnostics.
     //
     // has_supernodal_storage: true iff the factor owns a supernodal_lu_storage
     //   object (storage_kind == supernodal and supernodal storage is valid).
-    //   True for method=supernodal after SLU-8R.2; false for baseline/auto.
+    //   True for method=supernodal; false for baseline/auto.
     //   Note: storage_kind == supernodal means supernodal storage exists.
-    //         It does NOT mean §17.2 true supernodal numeric is complete.
+    //         It does NOT mean the true supernodal numeric factorization is complete.
     //
     // supernodal_storage_bootstrapped_from_csc: true iff supernodal storage was
-    //   populated from baseline CSC L/U (SLU-8R.2 transition), not by §17.2.
+    //   populated from baseline CSC L/U, not by the supernodal factorization.
     //
     // supernodal_storage_is_numeric_source: true iff A_eff-origin interleaved
-    //   factorization (SLU-8R.5.5) succeeded; equivalent to true_numeric_source
+    //   factorization succeeded; equivalent to true_numeric_source
     //   in supernodal_lu_storage.  Set by set_true_numeric_info_.
     //
-    // SLU-8R.5 solve diagnostics (factorization-time, not per-call):
-    //   supernodal_solve_native: true iff solve() will use storage-native §18.2 path.
+    // Solve diagnostics (factorization-time, not per-call):
+    //   supernodal_solve_native: true iff solve() will use storage-native path.
     //     Requires: has_supernodal_storage,
     //               accepted source_of_truth supernodal storage,
     //               storage.true_numeric_source == true.
     //     info_.within_panel_status may describe the transitional CSC-bootstrapped
-    //     §17.2(B) run and does not gate native solve once A_eff-origin
-    //     true_numeric_source storage has been accepted (B2+ Option A).
+    //     within-panel factorization run and does not gate native solve once A_eff-origin
+    //     true_numeric_source storage has been accepted.
     //     For production transitional storage (true_numeric_source == false):
     //       supernodal_solve_native == false (CSC fallback used).
     //     For accepted A_eff-origin storage (true_numeric_source == true):
@@ -461,10 +450,10 @@ struct sparse_lu_info {
     //   supernodal_solve_used_csc_factor_data: true iff CSC L/U is the actual solve source.
     //   supernodal_solve_used_injected_storage: true for test factory factors.
     //
-    // SLU-8R.5.1: supernodal_solve_status_value records WHY native/fallback was chosen.
+    // supernodal_solve_status_value records WHY native/fallback was chosen.
     //   not_attempted:             baseline/auto method
     //   storage_native_success:    native solve will be used
-    //   true_numeric_source_false: key R.5 reason — production transitional storage fallback
+    //   true_numeric_source_false: production transitional storage fallback
     //   invalid_storage:           storage validation failed
     //   zero_pivot / failed:       fatal within-panel status
     //   fallback_csc_used:         fallback, other reason
@@ -476,19 +465,16 @@ struct sparse_lu_info {
     bool supernodal_solve_fallback_csc;
     bool supernodal_solve_used_csc_factor_data;
     bool supernodal_solve_used_injected_storage;
-    supernodal_solve_status supernodal_solve_status_value; // SLU-8R.5.1: fallback reason enum
+    supernodal_solve_status supernodal_solve_status_value; // fallback reason enum
 
     std::size_t supernodal_panel_value_count;  // panel_values.size() for method=supernodal
     std::size_t supernodal_u_segment_count;    // U_segments.row_ind.size()
     std::size_t supernodal_storage_bytes;      // approximate byte footprint of supernodal storage
 
-    // [SLU-CLN1 C1, 2026-07-05] The transitional §17.2(A)/(B) prototype
-    // diagnostics (supernode_panel_update_* / within_panel_* fields,
-    // symmetric_pruning_* hooks) were REMOVED together with the prototype
-    // pass.  Production §17.2 diagnostics are the supernodal_true_numeric_*
+    // The supernodal factorization diagnostics are the supernodal_true_numeric_*
     // counters below.
 
-    // SLU-8R.5.5: True numeric source switch diagnostics.
+    // True numeric source switch diagnostics.
     //
     // supernodal_true_numeric_attempted: true iff factorize_supernodal_from_a_eff was called.
     // supernodal_true_numeric_success:   true iff A_eff-origin factorization succeeded + residual passed.
@@ -501,10 +487,10 @@ struct sparse_lu_info {
     // supernodal_true_numeric_supernodes_processed: supernodes completed in interleaved driver.
     // supernodal_true_numeric_panel_update_count: (k,j) panel update pairs in interleaved driver.
     // supernodal_true_numeric_within_panel_count: within-panel factorizations in interleaved driver.
-    // supernodal_true_numeric_trsm_count: trsm calls in interleaved §17.2(A).
-    // supernodal_true_numeric_gemm_count: gemm calls in interleaved §17.2(A).
-    // supernodal_true_numeric_gemv_count: gemv calls in interleaved §17.2(A).
-    // supernodal_true_numeric_ger_count:  ger calls in interleaved §17.2(B).
+    // supernodal_true_numeric_trsm_count: trsm calls in interleaved panel update.
+    // supernodal_true_numeric_gemm_count: gemm calls in interleaved panel update.
+    // supernodal_true_numeric_gemv_count: gemv calls in interleaved panel update.
+    // supernodal_true_numeric_ger_count:  ger calls in interleaved within-panel factorization.
     // supernodal_factorization_residual_abs: absolute ||L*U - A_eff||_F residual.
     // supernodal_factorization_residual_rel: relative residual / ||A_eff||_F.
     bool        supernodal_true_numeric_attempted;
@@ -522,32 +508,32 @@ struct sparse_lu_info {
     std::size_t supernodal_true_numeric_gemm_count;
     std::size_t supernodal_true_numeric_gemv_count;
     std::size_t supernodal_true_numeric_ger_count;
-    // SLU-GT1 D2: residual diagnostics carry real_type (requirement-set
+    // Residual diagnostics carry real_type (requirement-set
     // arithmetic).  Valid ONLY when supernodal_factorization_residual_checked
     // is true; when the flag is false these fields are undefined and must not
     // be read.
     real_type   supernodal_factorization_residual_abs;
     real_type   supernodal_factorization_residual_rel;
 
-    // SLU-8R.6.1: Gate 2 repair — true-numeric path dedicated timing (nanoseconds).
+    // True-numeric path dedicated timing (nanoseconds).
     // These fields are EXCLUSIVELY for the A_eff-origin true-numeric factorization path.
     // They are SEPARATE from transitional-phase timing (run on CSC-bootstrapped
     // storage before the A_eff-origin step; diagnostic only):
-    //   dense_kernel_time_ticks        = SLU-8R.1 U-diagonal block kernel +
-    //                                    transitional §17.2(A)/(B) kernel ticks
-    //   supernode_panel_update_ticks   = transitional §17.2(A) kernel ticks
-    //   within_panel_update_ticks      = transitional §17.2(B) kernel ticks
+    //   dense_kernel_time_ticks        = U-diagonal block kernel +
+    //                                    panel update / within-panel kernel ticks
+    //   supernode_panel_update_ticks   = panel update kernel ticks
+    //   within_panel_update_ticks      = within-panel factorization kernel ticks
     // No forced nonzero: real measurements only.
     std::size_t supernodal_true_numeric_total_ticks;          // factorize_supernodal_from_a_eff wall-clock
-    std::size_t supernodal_true_numeric_dense_kernel_ticks;   // §17.2(A)+(B) dense kernel sum in true-numeric
-    std::size_t supernodal_true_numeric_panel_update_ticks;   // §17.2(A) dense kernel in true-numeric
-    std::size_t supernodal_true_numeric_within_panel_ticks;   // §17.2(B) dense kernel in true-numeric
+    std::size_t supernodal_true_numeric_dense_kernel_ticks;   // panel update + within-panel dense kernel sum in true-numeric
+    std::size_t supernodal_true_numeric_panel_update_ticks;   // panel update dense kernel in true-numeric
+    std::size_t supernodal_true_numeric_within_panel_ticks;   // within-panel factorization dense kernel in true-numeric
 
-    // SLU-SN-OPT: numeric-time breakdown (nanoseconds, same clock). Partitions
-    // supernodal_true_numeric_total_ticks into factorization phases.  axis-1 is
-    // reported against factorization_ticks (= total - residual), since the
+    // Numeric-time breakdown (nanoseconds, same clock). Partitions
+    // supernodal_true_numeric_total_ticks into factorization phases.
+    // factorization_ticks = total - residual, since the
     // residual sanity check is a post-factorization verification phase, not part
-    // of the LU factorization ("分解時間", design §17.2 line 894).
+    // of the LU factorization.
     std::size_t supernodal_true_numeric_init_scatter_ticks;
     std::size_t supernodal_true_numeric_symbolic_ticks;
     std::size_t supernodal_true_numeric_panel_nonkernel_ticks;
@@ -555,32 +541,32 @@ struct sparse_lu_info {
     std::size_t supernodal_true_numeric_residual_ticks;
     std::size_t supernodal_true_numeric_factorization_ticks;
 
-    // SLU-MF3: multifrontal assembly breakdown (subset of panel_nonkernel_ticks).
+    // Multifrontal assembly breakdown (subset of panel_nonkernel_ticks).
     std::size_t supernodal_true_numeric_mf_aeff_ticks;
     std::size_t supernodal_true_numeric_mf_extend_add_ticks;
     std::size_t supernodal_true_numeric_mf_cb_emit_ticks;
 
-    // SLU-PERF (design §17.2 line 894 accounting): dense-kernel FLOP location.
+    // Dense-kernel FLOP location.
     //
     // These are FLOATING-POINT OPERATION COUNTS (not time), accumulated at every
     // dense-kernel adapter call site in the A_eff-origin true-numeric path. They
     // are independent of BLAS implementation quality (MKL vs reference): they
     // measure WHERE the arithmetic work is, not how fast it runs.
     //
-    // FLOP conventions (per design §17.2 measurement spec):
+    // FLOP conventions:
     //   gemm(m,n,k) -> 2*m*n*k      gemv(m,n) -> 2*m*n
     //   trsm(m,n)   -> m*m*n        ger(m,n)  -> 2*m*n
     //
-    // The §17.2(A) panel update emits trsm + gemm/gemv; the §17.2(B) within-panel
+    // The panel update emits trsm + gemm/gemv; the within-panel
     // factorization emits ger (rank-1, BLAS-2). gemm is the only BLAS-3 kernel,
     // so its share of total dense-kernel FLOP is the primary "work is concentrated
-    // in large gemm" discriminator for the line-894 verdict.
+    // in large gemm" discriminator.
     double      supernodal_true_numeric_flop_trsm;
     double      supernodal_true_numeric_flop_gemm;
     double      supernodal_true_numeric_flop_gemv;
     double      supernodal_true_numeric_flop_ger;
 
-    // gemm call-shape accounting (§17.2(A) only). m=n_off, n=w_j, k=n_inter.
+    // gemm call-shape accounting (panel update only). m=n_off, n=w_j, k=n_inter.
     // Sums let the harness report average gemm shape; max reports the largest call;
     // gemm_dim_hist buckets calls by min(m,n,k) so a "thin supernode / tiny gemm"
     // regime is visible directly. Buckets:
@@ -664,21 +650,21 @@ struct sparse_lu_info {
 };
 
 // ===========================================================================
-// O4.1a: iterative refinement (IR) diagnostics
+// Iterative refinement (IR) diagnostics
 //
 // Returned (optionally) by sparse_lu_solve_refined().  IR is a SOLVE-TIME
 // post-process: it reuses an existing factorization and never modifies it, so
 // its diagnostics live here rather than in sparse_lu_info (which is set at
 // factorization time).
 //
-// Honesty contract:
+// Contract:
 //   - performed  : true iff opt.iterative_refinement was honored and the IR loop
 //                  ran (false => the call reduced to the plain solve, byte-
 //                  identical to fac.solve(b)).
 //   - converged  : true iff the relative residual reached the tolerance within
 //                  the iteration budget.  When false, the returned solution is
 //                  the BEST iterate seen (minimum ||b - A x||); the caller is
-//                  told non-convergence honestly (status != success), never a
+//                  told non-convergence (status != success), never a
 //                  silent claim of success.
 //   - residuals  : measured in the working type T (T-agnostic; no mixed/higher
 //                  precision residual).
@@ -762,11 +748,11 @@ struct supernode_desc {
     // Index range into supernodal_lu_storage::U_segments for this supernode.
     // U_segments.seg_ptr[u_segment_start] .. U_segments.seg_ptr[u_segment_start + u_segment_count]
     // gives off-diagonal U entries (rows < first_col) stored column-by-column.
-    // Column association within segments is implicit (see supernodal_solve_impl §18.2).
+    // Column association within segments is implicit (see supernodal_solve_impl).
     Index u_segment_start;
     Index u_segment_count;
 
-    // SLU-8R.3.1: per-column entry count within the U_segment for this supernode.
+    // Per-column entry count within the U_segment for this supernode.
     // u_seg_col_ptr[c] = cumulative entry count for local cols 0..c-1 (relative to segment start).
     // u_seg_col_ptr[num_cols] = u_segment_count.
     // Absolute U_segments index for local col c:
@@ -805,7 +791,7 @@ struct supernodal_lu_storage {
     // Sparse off-diagonal U contributions outside the diagonal block.
     // seg_ptr[s]..seg_ptr[s+1] indexes row_ind/values for supernode s.
     // Entries stored column-by-column (col_begin first) within each segment.
-    // Column association is implicit (see supernodal_solve_impl §18.2).
+    // Column association is implicit (see supernodal_solve_impl).
     u_segment_storage<T, Index> U_segments;
 
     // Permutations and equilibration scaling (copied from baseline CSC L/U for bootstrap).
@@ -823,33 +809,28 @@ struct supernodal_lu_storage {
     std::vector<T> Dr;
     std::vector<T> Dc;
 
-    // SLU-8R.2 transition status flags.
+    // Status flags.
     //
     // valid: true iff this storage object has been successfully populated.
     //
     // bootstrapped_from_csc: true iff values were derived from baseline CSC L/U
-    //   (SLU-8R.2 transition). False once §17.2(A)/(B) fills this directly.
+    //   (bootstrap). False once the supernodal factorization fills this directly.
     //
     // source_of_truth_storage: true iff the factor object owns this as its
     //   supernodal storage representation.  Does NOT imply true_numeric_source.
     //
-    // true_numeric_source: false until §17.2(A)/(B) supernodal numeric path
-    //   writes directly to this storage.  MUST remain false in SLU-8R.2.
+    // true_numeric_source: false until the supernodal numeric path
+    //   writes directly to this storage.
     //
-    // SLU-8R.7.1: storage/info diagnostic contract cleanup.
-    //   The §17.2(A) diagnostic-only flag `panel_update_applied` was REMOVED from
-    //   storage.  After the SLU-8R.7 re-bootstrap, the final supernodal storage is
-    //   the A_eff-origin true-numeric SOURCE storage, not the prototype diagnostic
-    //   storage; a storage-resident §17.2(A) flag would be reset by re-bootstrap and
-    //   diverge from the authoritative info-side flags.  §17.2(A)/(B) diagnostics
-    //   are now authoritative in sparse_lu_info
+    // The panel update / within-panel factorization diagnostics
+    //   are authoritative in sparse_lu_info
     //   (info.supernode_panel_update_applied / info.supernode_panel_update_executed).
     bool valid;
     bool bootstrapped_from_csc;
     bool source_of_truth_storage;
     bool true_numeric_source;
 
-    // SLU-8R.5.5: value origin tracking.
+    // Value origin tracking.
     // values_initialized_from_A: true iff panel_values/U_segments set from A_eff.
     // values_initialized_from_csc_numeric: true iff values came from CSC L/U bootstrap.
     // numeric_source_kind: detailed classification of value origin.
@@ -857,11 +838,10 @@ struct supernodal_lu_storage {
     bool values_initialized_from_csc_numeric;
     supernodal_numeric_source_kind numeric_source_kind;
 
-    // SLU-MF6: per-front U-right column sets (Ur_s), exported by the self-symbolic
+    // Per-front U-right column sets (Ur_s), exported by the self-symbolic
     // builder (build_supernodal_self_symbolic_storage) so the in-place
     // multifrontal driver does not rebuild them from the U_segments transpose.
-    // The builder already computes this set per front; it was previously
-    // discarded. Empty unless this storage is self-symbolic (source_of_truth).
+    // Empty unless this storage is self-symbolic (source_of_truth).
     // When size() == supernodes.size(), mf_uright_of[s] is exactly the column set
     // the driver would otherwise recompute (sorted ascending, unique, cols > the
     // supernode's pivot range). Does not affect baseline_gp / solve (unused there).
@@ -878,7 +858,7 @@ struct supernodal_lu_storage {
 };
 
 // ===========================================================================
-// SLU-7: Symbolic supernode metadata descriptor
+// Symbolic supernode metadata descriptor
 // Carries supernode partition, column map, supernode parent forest, and
 // structural row patterns.  Built by sparse_lu_build_supernode_symbolic_csc.
 // ===========================================================================
@@ -907,11 +887,11 @@ struct sparse_lu_supernode_symbolic {
 };
 
 // ===========================================================================
-// SLU-8: Symbolic supernode reach metadata descriptor
+// Symbolic supernode reach metadata descriptor
 // Carries per-supernode ancestor reach in the supernode etree, child lists,
 // and symbolic panel row patterns. Built by sparse_lu_build_supernode_reach_symbolic.
 //
-// SLU-8 symbolic panel row pattern.
+// Symbolic panel row pattern.
 // This metadata is a structural over-approximation used for future
 // supernodal symbolic planning. It is not the final numeric row structure
 // after threshold partial pivoting.
@@ -933,7 +913,7 @@ struct sparse_lu_supernode_reach_symbolic {
     std::vector<Index> child_ptr;      // size nsup + 1
     std::vector<Index> child_ind;      // sorted unique, values in [0, nsup)
 
-    // SLU-8 symbolic panel row pattern.
+    // Symbolic panel row pattern.
     // This metadata is a structural over-approximation used for future
     // supernodal symbolic planning. It is not the final numeric row structure
     // after threshold partial pivoting.
@@ -946,14 +926,14 @@ struct sparse_lu_supernode_reach_symbolic {
 };
 
 // ===========================================================================
-// SLU-10: Numeric supernode metadata descriptor
+// Numeric supernode metadata descriptor
 // Carries supernode numeric block descriptors derived from actual CSC L/U factors.
 // Built by build_supernode_numeric_from_csc after baseline sparse GP factorization.
 //
 // IMPORTANT: This struct carries CSC-derived metadata only; it is NOT the genuine
 // supernodal numeric source.  All row patterns / values derive from actual CSC L/U.
 // Symbolic panel_row_ind is NOT used as the final numeric row structure.
-// Genuine supernodal numeric source is supernodal_lu_storage (via SLU-8R.5.5).
+// Genuine supernodal numeric source is supernodal_lu_storage.
 // ===========================================================================
 
 template <class T, class Index>
@@ -963,7 +943,7 @@ struct sparse_lu_supernode_numeric {
 
     bool valid;
 
-    // Supernode partition mirrors SLU-7 partition.
+    // Supernode partition mirrors the symbolic supernode partition.
     std::vector<Index> supernode_ptr;        // size nsup + 1
     std::vector<Index> column_to_supernode;  // size n
 
@@ -988,7 +968,7 @@ struct sparse_lu_supernode_numeric {
 };
 
 // ===========================================================================
-// SLU-11: Supernode numeric metadata diagnostics
+// Supernode numeric metadata diagnostics
 // Returned by sparse_lu_make_supernode_numeric_diagnostics and
 // sparse_lu_factorization::supernode_numeric_diagnostics().
 // Provides a summary of the supernode numeric metadata state and its
@@ -1009,7 +989,7 @@ struct sparse_lu_supernode_numeric_diagnostics {
     Index diag_block_count;     // number of diagonal blocks (== nsup)
     Index diag_block_value_count; // total entries in diag_block_values
 
-    // csc_backed: true for metadata built from CSC L/U (SLU-10).
+    // csc_backed: true for metadata built from CSC L/U.
     // Always true for valid supernodal numeric metadata derived from CSC L/U.
     bool csc_backed;
 
@@ -1048,7 +1028,7 @@ struct sparse_lu_symbolic_result {
     Index n;
 
     bool             success; // false = symbolic failed or not yet run
-    sparse_lu_status status;  // set by sparse_lu_symbolic; not_implemented in SLU-0
+    sparse_lu_status status;  // set by sparse_lu_symbolic
 
     std::vector<Index> col_perm;           // col_perm[new_col]     = old_col
     std::vector<Index> inv_col_perm;       // inv_col_perm[old_col] = new_col
@@ -1056,7 +1036,7 @@ struct sparse_lu_symbolic_result {
     std::vector<Index> col_etree;          // elimination tree parent, -1 sentinel
     std::vector<Index> relaxed_supernodes; // symbolic candidate supernode boundaries
 
-    sparse_lu_supernode_symbolic<Index>      supernode_info;       // SLU-7 symbolic metadata
+    sparse_lu_supernode_symbolic<Index>      supernode_info;       // symbolic supernode metadata
 
     Index estimated_fill_upper_bound;
     bool  structural_singularity;
@@ -1087,7 +1067,7 @@ struct sparse_lu_scalar_policy {
     }
 
     // Legacy: !(abs_value(x) > tol). Does not throw on negative tol.
-    // Certified-only idiom (SLU-GT1 P1): for interval types this is
+    // Certified-only idiom: for interval types this is
     // "cannot certify abs_value(x) > tol", which falls to the safe side.
     // For totally ordered types it is identical to abs_value(x) <= tol.
     static bool is_zero(const T& x, const real_type& tol) {
@@ -1095,7 +1075,7 @@ struct sparse_lu_scalar_policy {
     }
 
     // Near-zero: !(abs_value(x) > tol). Throws if tol < 0 (invalid input).
-    // Certified-only idiom (SLU-GT1 P1); same semantics as is_zero above.
+    // Certified-only idiom; same semantics as is_zero above.
     static bool is_near_zero(const T& x, const real_type& tol) {
         if (tol < real_type(0)) {
             vcp::throw_error<vcp::invalid_argument>(
@@ -1146,7 +1126,7 @@ struct sparse_lu_scalar_policy {
 };
 
 // ===========================================================================
-// SLU-3: Pivot parameter validation and acceptable-pivot helper
+// Pivot parameter validation and acceptable-pivot helper
 // ===========================================================================
 
 // Throws invalid_argument if threshold or absolute_tol are out of valid range.
@@ -1169,7 +1149,7 @@ void sparse_lu_validate_pivot_parameters(Real threshold, Real absolute_tol)
 //   2. abs_value(pivot) >= threshold * abs_value(column_max)
 // Throws invalid_argument if threshold not in [0,1] or absolute_tol < 0.
 //
-// SLU-GT1 P1 note: condition 1 is written as !(abs_pivot > absolute_tol) ->
+// Note: condition 1 is written as !(abs_pivot > absolute_tol) ->
 // reject.  The comparison is a certainly-> relation, so for interval scalars a
 // pivot whose magnitude cannot be certified positive (e.g. an interval
 // containing 0) is rejected here, BEFORE any division can occur.  This is the
@@ -1217,21 +1197,20 @@ inline Real sparse_lu_partial_pivot_ratio() {
 } // namespace sparse_lu_detail
 
 // ===========================================================================
-// sparse_lu_dense_kernel<T>  -- SLU-8R.1 dense kernel adapter
+// sparse_lu_dense_kernel<T>  -- dense kernel adapter
 //
 // Delegates to vcp::tblas (gemm/trsm/gemv/ger) and vcp::tlapack (getrf/getrs).
 // tblas / tlapack are NOT modified.
 //
-// SLU-8R.1: connected to production factorization path (method=supernodal).
+// Connected to the production factorization path (method=supernodal).
 //   - info.dense_kernel_connected is true when production path called the adapter.
 //   - info.dense_kernel_time_ticks is the measured time of adapter calls.
-//   - info.true_supernodal_numeric is always false (historical conformance marker).
+//   - info.true_supernodal_numeric is always false.
 //
 // dense_kernel_connected == true does NOT imply:
-//   - true_supernodal_numeric (historical prototype conformance gate; always false)
-//   - §17.2(A)/(B) supernode-panel update / within-panel factorization done
-//   - §18.2 storage-native supernodal solve in use (check supernodal_solve_native)
-//   - SLU-8 full conformance (as defined by the prototype-era design gate)
+//   - true_supernodal_numeric (always false)
+//   - supernode-panel update / within-panel factorization done
+//   - storage-native supernodal solve in use (check supernodal_solve_native)
 //
 // ipiv convention: 0-based (matches tgetrf/tgetrs in tlapack).
 // All methods: column-major storage.
@@ -1259,12 +1238,12 @@ struct sparse_lu_dense_kernel {
         const T* L, std::size_t lda,
         T* B, std::size_t ldb);
 
-    // Triangular solve (full LAPACK-style, SLU-8R.1+).
+    // Triangular solve (full LAPACK-style).
     // Solves op(A)*X = alpha*B (side='L') or X*op(A) = alpha*B (side='R') in-place.
     // A: triangular (uplo, diag).  op(A) = A ('N') or A^T ('T','C').
     // m: rows of B, n: cols of B.  A is m x m for side='L', n x n for side='R'.
-    // For §17.2(A)/(B) and §18.2: ('L','L','N','U') = unit-lower forward,
-    //                              ('L','U','N','N') = non-unit upper backward.
+    // Typical uses: ('L','L','N','U') = unit-lower forward,
+    //               ('L','U','N','N') = non-unit upper backward.
     static void trsm(
         char side, char uplo, char trans, char diag,
         std::size_t m, std::size_t n,
@@ -1288,8 +1267,8 @@ struct sparse_lu_dense_kernel {
     // Dense LU factorization (LAPACK getrf equivalent).
     // Returns INFO: 0 = success, >0 = zero pivot at INFO-th step.
     // ipiv: 0-based pivot array (size min(rows,cols)).
-    // SLU-8R.1 scope: small dense blocks only (NOT supernodal pivoting wholesale).
-    // Active panel-height pivot search (§17.2(B)) is NOT delegated here.
+    // Scope: small dense blocks only (NOT supernodal pivoting wholesale).
+    // Active panel-height pivot search (within-panel factorization) is NOT delegated here.
     static int getrf(
         std::size_t rows, std::size_t cols,
         T* data, std::size_t lda, int* ipiv);
@@ -1304,7 +1283,7 @@ struct sparse_lu_dense_kernel {
         const int* ipiv, T* b, std::size_t ldb);
 };
 
-// SLU-8R.1: include out-of-line implementations (uses tblas/tlapack in namespace vcp).
+// Include out-of-line implementations (uses tblas/tlapack in namespace vcp).
 #include <vcp/tsparse/detail/tsparse_sparse_lu_dense_kernel_impl.hpp>
 
 // ===========================================================================
@@ -1327,7 +1306,7 @@ solve_baseline_storage(
     Index n,
     const std::vector<T>& b);
 
-// SLU-12: supernode-aware solve path -- forward declaration for solve() dispatch
+// Supernode-aware solve path -- forward declaration for solve() dispatch
 template <class T, class Index>
 std::vector<T>
 solve_baseline_storage_supernode_aware(
@@ -1336,7 +1315,7 @@ solve_baseline_storage_supernode_aware(
     const sparse_lu_supernode_symbolic<Index>& supernode_info,
     const std::vector<T>& b);
 
-// SLU-14: diag-block solve path -- forward declaration for solve() dispatch
+// Diag-block solve path -- forward declaration for solve() dispatch
 template <class T, class Index>
 std::vector<T>
 solve_baseline_storage_supernode_aware_diag_block(
@@ -1346,13 +1325,10 @@ solve_baseline_storage_supernode_aware_diag_block(
     const sparse_lu_supernode_numeric<T, Index>& sn_numeric,
     const std::vector<T>& b);
 
-// SLU-8R.3: §17.2(A) supernode-panel update statistics.
+// Supernode-panel update statistics.
 // Accumulates counts and timing for trsm + gemm/gemv adapter calls during
 // panel updates.  Shared struct: filled by the production true-numeric driver
-// and by test helpers.  (Its original consumer, the transitional driver
-// run_supernode_panel_leftlooking_update + set_panel_update_info_, was
-// removed by SLU-CLN1, 2026-07-05.)
-// SLU-8R.3.1: added driver_called, update_applied, dense_kernel_called.
+// and by test helpers.
 struct supernode_panel_update_stats {
     std::size_t panel_count;         // supernodes with non-empty update sets
     std::size_t update_count;        // total (k,j) pairs applied
@@ -1361,7 +1337,7 @@ struct supernode_panel_update_stats {
     std::size_t gemv_count;          // gemv calls (w_j==1) via dense kernel adapter
     std::size_t scatter_count;       // scatter-back operations
     std::size_t dense_kernel_ticks;  // nanoseconds for trsm+gemm/gemv
-    // SLU-PERF: dense-kernel FLOP accounting (BLAS-implementation-independent).
+    // Dense-kernel FLOP accounting (BLAS-implementation-independent).
     double      flop_trsm;           // sum of m*m*n over trsm calls
     double      flop_gemm;           // sum of 2*m*n*k over gemm calls
     double      flop_gemv;           // sum of 2*m*n over gemv calls
@@ -1373,8 +1349,8 @@ struct supernode_panel_update_stats {
     std::size_t gemm_max_k;
     std::size_t gemm_dim_hist[8];    // bucket by min(m,n,k); see sparse_lu_info
     bool used_conservative_reach;    // false: exact U-segment criterion used
-    bool symmetric_pruning_active;   // ALWAYS false in SLU-8R.3 (hook only)
-    bool driver_called;              // [SLU-CLN1] historical; prototype driver removed (production driver does not set this)
+    bool symmetric_pruning_active;   // ALWAYS false (hook only)
+    bool driver_called;              // not set by the production driver
     bool update_applied;             // update_count > 0 && scatter_count > 0
     bool dense_kernel_called;        // trsm > 0 && (gemm + gemv) > 0
 
@@ -1395,7 +1371,7 @@ struct supernode_panel_update_stats {
     }
 };
 
-// SLU-PERF: gemm shape histogram bucket by smallest dimension min(m,n,k).
+// gemm shape histogram bucket by smallest dimension min(m,n,k).
 //   [0]=1 [1]=2 [2]=3..4 [3]=5..8 [4]=9..16 [5]=17..32 [6]=33..64 [7]=65+
 inline int gemm_dim_bucket(std::size_t d) {
     if (d <= 1u)  return 0;
@@ -1408,15 +1384,14 @@ inline int gemm_dim_bucket(std::size_t d) {
     return 7;
 }
 
-// SLU-8R.4: §17.2(B) within-panel factorization statistics.
-// Defined here (not in the impl file) so that sparse_lu_factorization::set_within_panel_factor_info_
-// can use it inline inside the class body.
-// Accumulates counts and timing for §17.2(B) pivot search, row swap, scale, and ger calls.
+// Within-panel factorization statistics.
+// Defined here (not in the impl file).
+// Accumulates counts and timing for pivot search, row swap, scale, and ger calls.
 struct within_panel_factor_stats {
-    bool executed;           // [SLU-CLN1] set by factorize_within_panel_single (production §17.2(B))
+    bool executed;           // set by factorize_within_panel_single
     bool completed;          // all panels completed without zero-pivot abort
-    bool is_numeric_source;  // always false (historical sub-phase marker; transitional stats)
-    bool used_getrf;         // always false (§25 prohibition on getrf as pivot search)
+    bool is_numeric_source;  // always false
+    bool used_getrf;         // always false (getrf is not used as pivot search)
 
     std::size_t panel_count;                // supernodes processed
     std::size_t pivot_search_count;         // explicit pivot searches over active rows
@@ -1425,15 +1400,15 @@ struct within_panel_factor_stats {
     std::size_t row_swap_count;             // row swaps applied
     std::size_t scale_count;               // columns where L-multiplier scaling applied
     std::size_t ger_count;                 // rank-1 ger updates via dense_kernel adapter
-    std::size_t gemm_count;               // batch gemm updates (unused in SLU-8R.4)
+    std::size_t gemm_count;               // batch gemm updates (unused)
     std::size_t scalar_update_count;      // reserved
     std::size_t zero_pivot_count;          // pivot columns with abs(p) <= zero_tolerance
     std::size_t near_zero_pivot_count;     // pivot columns with abs(p) <= near_zero_tolerance
     std::size_t inconclusive_pivot_count;  // non-finite in active column
     std::size_t dense_kernel_ticks;        // nanoseconds for ger adapter calls
-    double      flop_ger;                  // SLU-PERF: sum of 2*m*n over ger calls
+    double      flop_ger;                  // sum of 2*m*n over ger calls
 
-    // SLU-8R.4.1: worst event seen (priority: zero_pivot > rejected > inconclusive > near_zero > success).
+    // Worst event seen (priority: zero_pivot > rejected > inconclusive > near_zero > success).
     // != success when any abnormal pivot event occurs.  != not_run when factorization ran.
     within_panel_factor_status worst_status;
 
@@ -1448,10 +1423,10 @@ struct within_panel_factor_stats {
           worst_status(within_panel_factor_status::not_run) {}
 };
 
-// SLU-8R.5.5: Supernodal true numeric factorization statistics.
+// Supernodal true numeric factorization statistics.
 // Returned by factorize_supernodal_from_a_eff().
 // Defined here (in sparse_lu_detail) so set_true_numeric_info_ can use it inline.
-// SLU-GT1 D2: templated on R = real_type of the module scalar so the residual
+// Templated on R = real_type of the module scalar so the residual
 // report fields carry R (requirement-set arithmetic, no double conversion).
 // Only factorization_residual_abs/rel are R; flop_* stay double (counters).
 template <class R>
@@ -1465,33 +1440,32 @@ struct supernodal_true_numeric_stats {
     supernodal_true_numeric_status status;
 
     std::size_t supernodes_processed;
-    std::size_t panel_update_count;     // (k,j) update pairs in interleaved §17.2(A)
+    std::size_t panel_update_count;     // (k,j) update pairs in interleaved panel update
     std::size_t within_panel_count;     // within-panel factorizations (nsup if success)
-    std::size_t trsm_count;             // trsm calls during §17.2(A)
-    std::size_t gemm_count;             // gemm calls during §17.2(A)
-    std::size_t gemv_count;             // gemv calls during §17.2(A)
-    std::size_t ger_count;              // ger calls during §17.2(B)
+    std::size_t trsm_count;             // trsm calls during panel update
+    std::size_t gemm_count;             // gemm calls during panel update
+    std::size_t gemv_count;             // gemv calls during panel update
+    std::size_t ger_count;              // ger calls during within-panel factorization
     std::size_t a_entry_scatter_count;  // entries written during A_eff initialization
     std::size_t a_entry_missing_count;  // structural zero positions in A_eff init
     R factorization_residual_abs;
     R factorization_residual_rel;
 
-    // SLU-8R.6.1: Gate 2 repair — true-numeric path dedicated timing (nanoseconds).
+    // True-numeric path dedicated timing (nanoseconds).
     // Measured by std::chrono::steady_clock in factorize_supernodal_from_a_eff.
     // No forced nonzero: these reflect real call durations only.
     // bridge / prototype timing (dense_kernel_time_ticks, supernode_panel_update_ticks,
     // within_panel_update_ticks) is SEPARATE; these fields are true-numeric-path-only.
     std::size_t total_ticks;                      // wall-clock for entire A_eff factorization
     std::size_t dense_kernel_ticks;               // sum of dense kernel adapter timing in true-numeric
-    std::size_t panel_update_dense_kernel_ticks;  // §17.2(A) portion of dense_kernel_ticks
-    std::size_t within_panel_dense_kernel_ticks;  // §17.2(B) portion of dense_kernel_ticks
+    std::size_t panel_update_dense_kernel_ticks;  // panel update portion of dense_kernel_ticks
+    std::size_t within_panel_dense_kernel_ticks;  // within-panel factorization portion of dense_kernel_ticks
 
-    // SLU-SN-OPT: numeric-time breakdown (nanoseconds, same clock as total_ticks).
-    // These partition total_ticks into the factorization phases so axis-1
+    // Numeric-time breakdown (nanoseconds, same clock as total_ticks).
+    // These partition total_ticks into the factorization phases so the ratio
     // (dense_kernel_time / numeric_time) can be reported against the PURE
     // factorization time (factorization_ticks), excluding the post-factorization
-    // verification step (residual_ticks).  Design §17.2 line 894 speaks of
-    // "分解時間" (factorization time); the residual sanity check is a separate
+    // verification step (residual_ticks).  The residual sanity check is a separate
     // acceptance/verification phase, not part of the LU factorization itself.
     //   total_ticks = init_scatter_ticks + symbolic_ticks
     //               + panel_nonkernel_ticks + within_nonkernel_ticks
@@ -1499,20 +1473,20 @@ struct supernodal_true_numeric_stats {
     //   factorization_ticks = total_ticks - residual_ticks
     std::size_t init_scatter_ticks;     // Step 1: A_eff -> panel/U scatter
     std::size_t symbolic_ticks;         // compute_panel_update_set over all supernodes
-    std::size_t panel_nonkernel_ticks;  // §17.2(A) gather/scatter/Z-build (excl dense kernel)
-    std::size_t within_nonkernel_ticks; // §17.2(B) gather/pivot/scale/scatter (excl dense kernel)
+    std::size_t panel_nonkernel_ticks;  // panel update gather/scatter/Z-build (excl dense kernel)
+    std::size_t within_nonkernel_ticks; // within-panel factorization gather/pivot/scale/scatter (excl dense kernel)
     std::size_t residual_ticks;         // Step 3: post-factorization residual check
     std::size_t factorization_ticks;    // total_ticks - residual_ticks (pure factorization)
 
-    // SLU-MF3: fine-grained breakdown of panel_nonkernel_ticks (multifrontal
+    // Fine-grained breakdown of panel_nonkernel_ticks (multifrontal
     // assembly). Lets us separate the A_eff scatter, the children extend-add, and
     // the Schur-complement contribution-block emit/copy-out, so the in-place
-    // frontal update can be targeted and measured (before/after).
+    // frontal update can be targeted and measured.
     std::size_t mf_aeff_ticks;          // (a) A_eff scatter into the frontal matrix
     std::size_t mf_extend_add_ticks;    // (b) children contribution-block extend-add
     std::size_t mf_cb_emit_ticks;       // (6) Schur-complement contribution-block emit
 
-    // SLU-PERF: dense-kernel FLOP accounting (see sparse_lu_info for conventions).
+    // Dense-kernel FLOP accounting (see sparse_lu_info for conventions).
     double      flop_trsm;
     double      flop_gemm;
     double      flop_gemv;
@@ -1548,7 +1522,7 @@ struct supernodal_true_numeric_stats {
     }
 };
 
-// SLU-8R.5: §18.2 storage-native supernodal solve diagnostics.
+// Storage-native supernodal solve diagnostics.
 // Defined here (in sparse_lu_detail, before class body) so solve() can
 // declare a local stats object inline without a separate forward declaration.
 // Accumulates counts of dense kernel adapter calls and timing for native solve.
@@ -1575,13 +1549,13 @@ struct supernodal_storage_solve_stats {
           ticks(0), nrhs(0) {}
 };
 
-// SLU-8R.5 / B2+ Option A: Forward declarations for §18.2 native solve helpers.
+// Forward declarations for native solve helpers.
 // Implementations in vcp/tsparse/detail/tsparse_sparse_lu_supernodal_solve_impl.hpp.
 //
 // Native supernodal solve eligibility is based on the accepted A_eff-origin
 // storage contract (valid / source_of_truth_storage / true_numeric_source /
 // nonempty supernodes).  info_.within_panel_status may describe the transitional
-// CSC-bootstrapped §17.2(B) run; it must not gate native solve once
+// CSC-bootstrapped within-panel factorization run; it must not gate native solve once
 // storage.true_numeric_source has been accepted.
 template <class T, class Index>
 bool can_use_supernodal_storage_solve(
@@ -1598,19 +1572,19 @@ supernodal_storage_solve_single_rhs(
 
 } // namespace sparse_lu_detail
 
-// SLU-12: supernode numeric invariant validator -- forward declaration for solve() preconditions
+// Supernode numeric invariant validator -- forward declaration for solve() preconditions
 template <class T, class Index>
 bool sparse_lu_is_valid_supernode_numeric(
     Index n,
     const sparse_lu_supernode_symbolic<Index>& supernodes,
     const sparse_lu_supernode_numeric<T, Index>& numeric);
 
-// SLU-12: factor-level CSC consistency check -- forward declaration for solve() preconditions
+// Factor-level CSC consistency check -- forward declaration for solve() preconditions
 template <class T, class Index>
 bool sparse_lu_verify_supernode_numeric_against_csc(
     const sparse_lu_factorization<T, Index>& fac);
 
-// Forward declaration for the SLU-2 test factory (defined in detail include).
+// Forward declaration for the baseline test factory (defined in detail include).
 template <class T, class Index>
 sparse_lu_factorization<T, Index>
 sparse_lu_make_baseline_factor_for_testing(
@@ -1634,7 +1608,7 @@ sparse_lu_make_failed_factor(
     sparse_lu_status status,
     sparse_lu_method method_used);
 
-// SLU-8R.5: forward declarations for §18.2 solve free functions.
+// Forward declarations for storage-native solve free functions.
 // Defined in vcp/tsparse/detail/tsparse_sparse_lu_supernodal_solve_impl.hpp (included below).
 template <class T, class Index>
 sparse_lu_factorization<T, Index>
@@ -1649,7 +1623,7 @@ sparse_lu_supernodal_storage_solve(
     const std::vector<T>&                             b,
     sparse_lu_detail::supernodal_storage_solve_stats* stats_out = 0);
 
-// SLU-8R.5.1: multi-RHS native solve — solves for each column in B.
+// Multi-RHS native solve -- solves for each column in B.
 // Returns X[j] = A^{-1}*B[j] for j in [0, B.size()). stats.nrhs == B.size().
 // This is the canonical multi-RHS entry point; not a wrapper over sequential calls.
 template <class T, class Index>
@@ -1684,10 +1658,10 @@ sparse_lu_factorize(
     const Matrix& A,
     const sparse_lu_options<typename Matrix::value_type>& opt);
 
-// SLU-8R.5.5: forward declaration for A_eff-origin true numeric factorization.
+// Forward declaration for A_eff-origin true numeric factorization.
 // Defined in vcp/tsparse/detail/tsparse_sparse_lu_true_numeric_impl.hpp (included below).
 // Takes A_csc (column-permuted A), csc_lu (for row_perm/Dr/Dc), supernodal storage,
-// and opt.  Modifies storage in-place (may-modify contract, SLU-8R.5.5.2 Option B):
+// and opt.  Modifies storage in-place (may-modify contract):
 //   on success: sets true_numeric_source=true, numeric_source_kind=a_eff_true_numeric.
 //   on failure: panel_values/U_segments may be modified (zeroed + A_eff scatter);
 //               true_numeric_source remains false, native solve disabled.
@@ -1700,7 +1674,7 @@ sparse_lu_factorize_supernodal_from_a_eff(
     supernodal_lu_storage<T, Index>&       storage,
     const sparse_lu_options<T>&            opt);
 
-// SLU-9: supernode-aware triangular solve helper (forward declaration)
+// Supernode-aware triangular solve helper (forward declaration)
 template <class T, class Index>
 std::vector<T>
 sparse_lu_solve_supernode_aware(
@@ -1729,81 +1703,81 @@ public:
 
     const sparse_lu_info<T, Index>& info() const { return info_; }
 
-    // SLU-10: returns true iff this factor was produced via the explicit
+    // Returns true iff this factor was produced via the explicit
     // supernodal prototype path (method=supernodal).  False for all baseline paths.
     bool uses_supernodal_prototype() const { return uses_supernodal_prototype_; }
 
-    // SLU-8R.2: returns true iff factor owns a valid supernodal_lu_storage object.
-    // True for method=supernodal after SLU-8R.2 bootstrap.
+    // Returns true iff factor owns a valid supernodal_lu_storage object.
+    // True for method=supernodal after the bootstrap.
     // storage_kind()==supernodal iff has_supernodal_storage()==true.
     // Note: has_supernodal_storage==true does NOT imply true_supernodal_numeric.
     bool has_supernodal_storage() const {
         return supernodal_.valid && supernodal_.source_of_truth_storage;
     }
 
-    // SLU-8R.2: returns const reference to the supernodal storage object.
+    // Returns const reference to the supernodal storage object.
     // Caller must check has_supernodal_storage() before use.
     const supernodal_lu_storage<T, Index>& supernodal_storage() const {
         return supernodal_;
     }
 
-    // SLU-8R.2: returns true iff supernodal storage was bootstrapped from CSC L/U.
-    // True in SLU-8R.2 transition; false once §17.2 fills storage directly.
+    // Returns true iff supernodal storage was bootstrapped from CSC L/U.
+    // False once the supernodal factorization fills the storage directly.
     bool supernodal_storage_bootstrapped_from_csc() const {
         return supernodal_.bootstrapped_from_csc && supernodal_.valid;
     }
 
-    // SLU-8R.5.5: returns true iff A_eff-origin interleaved factorization succeeded
+    // Returns true iff A_eff-origin interleaved factorization succeeded
     // and supernodal storage is the numeric source of truth (true_numeric_source == true).
     bool supernodal_storage_is_numeric_source() const {
         return supernodal_.true_numeric_source;
     }
 
-    // SLU-8R.5 / B2+ Option A: returns true iff this factor supports storage-native
+    // Returns true iff this factor supports storage-native
     // supernodal solve.  True when valid supernodal storage exists as source_of_truth
     // and storage.true_numeric_source == true.
     // Set by set_supernodal_solve_info_() at factorization time.
     // info_.within_panel_status does NOT affect this flag; that status may describe
-    // the transitional CSC-bootstrapped §17.2(B) run and must not gate native solve
+    // the transitional CSC-bootstrapped within-panel factorization run and must not gate native solve
     // once A_eff-origin true_numeric_source storage has been accepted.
     bool supernodal_solve_native() const {
         return info_.supernodal_solve_native;
     }
 
-    // SLU-10: returns the numeric supernode metadata built from actual CSC L/U.
+    // Returns the numeric supernode metadata built from actual CSC L/U.
     // valid() is false for non-supernodal factors.
     const sparse_lu_supernode_numeric<T, Index>& supernode_numeric_info() const {
         return supernode_numeric_info_;
     }
 
-    // SLU-11: returns the symbolic supernode metadata stored in this factor.
+    // Returns the symbolic supernode metadata stored in this factor.
     // Used by validator tests to call sparse_lu_is_valid_supernode_numeric.
     const sparse_lu_supernode_symbolic<Index>& supernode_info() const {
         return supernode_info_;
     }
 
-    // [SLU-RQ1] reach retention removed; derive from supernode_info() on demand.
+    // The reach is not retained; derive it from supernode_info() on demand.
 
-    // SLU-11: diagnostic-only accessor for the CSC-backed baseline LU storage.
+    // Diagnostic-only accessor for the CSC-backed baseline LU storage.
     // Allows verification helpers to access the actual L/U factors.
     const baseline_lu_storage<T, Index>& baseline_storage() const {
         return baseline_;
     }
 
-    // SLU-11: returns diagnostics for the supernode numeric metadata.
+    // Returns diagnostics for the supernode numeric metadata.
     // For baseline/auto factors (uses_supernodal_prototype==false), returns
     // a diagnostics struct with valid==false.
     // Defined out-of-line after sparse_lu_make_supernode_numeric_diagnostics.
     sparse_lu_supernode_numeric_diagnostics<Index> supernode_numeric_diagnostics() const;
 
-    // SLU-12: returns true iff fac.solve(b) will use the supernode-aware CSC path.
+    // Returns true iff fac.solve(b) will use the supernode-aware CSC path.
     // True for valid explicit supernodal prototype factors with valid numeric metadata.
     // False for baseline/auto factors and failed factors.
     bool solve_uses_supernode_aware_path() const {
         return valid() && uses_supernodal_prototype_ && supernode_numeric_info_.valid;
     }
 
-    // SLU-14: returns true iff fac.solve(b) will use the validated diag-block
+    // Returns true iff fac.solve(b) will use the validated diag-block
     // U local solve prototype.  True exactly when solve_uses_supernode_aware_path()
     // is true: same preconditions apply (valid factor, explicit supernodal, valid
     // numeric metadata).  False for baseline/auto factors and failed factors.
@@ -1813,15 +1787,15 @@ public:
 
     // Solve A*x = b using the stored factor.
     //
-    // Dispatch priority (SLU-8R.5.5.1):
+    // Dispatch priority:
     //   1. storage_kind_==supernodal && true_numeric_source==true
-    //        -> §18.2 storage-native supernodal solve (highest priority)
+    //        -> storage-native supernodal solve (highest priority)
     //           Bypasses uses_supernodal_prototype_ so that accepted A_eff-origin
     //           storage always uses the native path, bypassing the transitional CSC-backed solve.
     //   2. uses_supernodal_prototype_ && true_numeric_source==false
-    //        -> transitional CSC-backed supernode-aware solve (SLU-12/14)
+    //        -> transitional CSC-backed supernode-aware solve
     //   3. storage_kind_==baseline_csc
-    //        -> baseline CSC solve (SLU-2)
+    //        -> baseline CSC solve
     //
     // Throws if factor is not valid or no valid solve path exists.
     std::vector<T> solve(const std::vector<T>& b) const {
@@ -1830,22 +1804,20 @@ public:
                 "sparse_lu_factorization::solve: factor is not valid (status=",
                 sparse_lu_status_to_string(info_.status), ")");
         }
-        // [SLU-CLN2 C1, 2026-07-05] Validate the RHS size once for ALL dispatch
-        // priorities.  Priority 1 (supernodal native) previously called the
-        // size-unchecked internal helper directly, silently returning an
-        // indeterminate solution from an out-of-bounds read when
-        // b.size() != n (issue_SLU_native_solve_rhs_size_gap.md).
+        // Validate the RHS size once for ALL dispatch
+        // priorities.  The supernodal native helper does not check the size, and
+        // b.size() != n would read out of bounds.
         if (static_cast<Index>(b.size()) != info_.n) {
             vcp::throw_error<vcp::invalid_argument>(
                 "sparse_lu_factorization::solve: b.size() != n");
         }
-        // SLU-8R.5.5.1 DISPATCH PRIORITY 1: §18.2 storage-native supernodal solve.
+        // DISPATCH PRIORITY 1: storage-native supernodal solve.
         // Checked BEFORE uses_supernodal_prototype_ so that accepted A_eff-origin
         // storage (true_numeric_source==true) always uses the native path.
         // can_use_supernodal_storage_solve() rejects transitional storage
         // (true_numeric_source==false), so bootstrap storage falls through below.
-        // B2+ Option A: info_.within_panel_status is NOT passed; the transitional
-        // §17.2(B) status must not gate native solve once true_numeric_source
+        // info_.within_panel_status is NOT passed; the transitional
+        // within-panel factorization status must not gate native solve once true_numeric_source
         // has been accepted.
         if (storage_kind_ == sparse_lu_storage_kind::supernodal) {
             std::string fallback_reason;
@@ -1858,7 +1830,7 @@ public:
             // true_numeric_source==false or invalid storage:
             // fall through to transitional prototype or CSC fallback below.
         }
-        // SLU-8R.5.5.1 DISPATCH PRIORITY 2: transitional supernodal prototype.
+        // DISPATCH PRIORITY 2: transitional supernodal prototype.
         // Reached only when true_numeric_source==false (native solve not available)
         // or when storage_kind_!=supernodal.
         // For accepted true-numeric storage (true_numeric_source==true), Priority 1
@@ -1884,14 +1856,14 @@ public:
                     "sparse_lu_factorization::solve: "
                     "supernode numeric metadata is inconsistent with CSC L/U factors");
             }
-            // SLU-14: dispatch to diag-block solve (uses validated diag_block_values
+            // Dispatch to diag-block solve (uses validated diag_block_values
             // for U diagonal blocks; CSC data for off-diagonal contributions).
             // Numerically equivalent to solve_baseline_storage_supernode_aware
             // when diag_block_values is CSC-consistent (verified above).
             return sparse_lu_detail::solve_baseline_storage_supernode_aware_diag_block(
                 baseline_, info_.n, supernode_info_, supernode_numeric_info_, b);
         }
-        // SLU-8R.5.5.1 DISPATCH PRIORITY 3: baseline CSC solve.
+        // DISPATCH PRIORITY 3: baseline CSC solve.
         // Also last-resort fallback for supernodal without native solve and no prototype.
         switch (storage_kind_) {
         case sparse_lu_storage_kind::baseline_csc:
@@ -1918,7 +1890,7 @@ public:
                 sparse_lu_status_to_string(info_.status), ")");
         }
         vcp::throw_error<vcp::state_error>(
-            "sparse_lu_factorization::solve_multiple_rhs: not implemented (SLU-9)");
+            "sparse_lu_factorization::solve_multiple_rhs: not implemented");
         return DenseMatrix(); // unreachable (throw_error is [[noreturn]])
     }
 
@@ -1927,16 +1899,16 @@ private:
     baseline_lu_storage<T, Index>       baseline_;
     supernodal_lu_storage<T, Index>     supernodal_;
     sparse_lu_info<T, Index>            info_;
-    sparse_lu_supernode_symbolic<Index> supernode_info_; // SLU-9: stored for supernode-aware solve
+    sparse_lu_supernode_symbolic<Index> supernode_info_; // stored for supernode-aware solve
 
-    // SLU-10: supernodal prototype fields
+    // Supernodal prototype fields
     bool                                       uses_supernodal_prototype_;
     sparse_lu_supernode_numeric<T, Index>      supernode_numeric_info_;
 
     // Package-internal setter used by API free functions
     void set_info_(const sparse_lu_info<T, Index>& i) { info_ = i; }
 
-    // SLU-2 testing hook: injects manually constructed baseline storage.
+    // Testing hook: injects manually constructed baseline storage.
     // NOT a numeric factorization result; growth_factor is set to 0 sentinel.
     void set_baseline_storage_for_internal_use_(
         Index n,
@@ -1952,11 +1924,11 @@ private:
         info.nnz_L        = static_cast<Index>(storage.L.row_ind.size());
         info.nnz_U        = static_cast<Index>(storage.U.row_ind.size());
         info.growth_factor = real_type(0);
-        // SLU-8R.0: test-injection path -- not a supernodal prototype.
+        // Test-injection path -- not a supernodal prototype.
         info.uses_supernodal_prototype = false;
         info.true_supernodal_numeric   = false;
         info.dense_kernel_connected    = false;
-        // SLU-8R.2: no supernodal storage for baseline test-injection path.
+        // No supernodal storage for baseline test-injection path.
         info.has_supernodal_storage                   = false;
         info.supernodal_storage_bootstrapped_from_csc = false;
         info.supernodal_storage_is_numeric_source     = false;
@@ -1969,28 +1941,27 @@ private:
         info.supernodal_panel_value_count             = 0;
         info.supernodal_u_segment_count               = 0;
         info.supernodal_storage_bytes                 = 0;
-        // [SLU-CLN1 C1] transitional §17.2(A)/(B) prototype fields removed.
         info_ = info;
     }
 
-    // SLU-9: store symbolic supernode metadata for supernode-aware solve.
+    // Store symbolic supernode metadata for supernode-aware solve.
     void set_supernode_info_(const sparse_lu_supernode_symbolic<Index>& si) {
         supernode_info_ = si;
     }
 
-    // SLU-10: store supernodal prototype numeric metadata and mark factor accordingly.
+    // Store supernodal prototype numeric metadata and mark factor accordingly.
     // Must be called AFTER set_baseline_storage_with_diagnostics_ so info_ is valid.
     //
-    // SLU-8R.1: Added kernel_called and kernel_ticks parameters for production
+    // kernel_called and kernel_ticks carry the production
     //   dense kernel connection tracking.
     //
     //   dense_kernel_connected = kernel_called:
     //     true iff production path called sparse_lu_dense_kernel<T> on real data.
-    //     Does NOT imply true_supernodal_numeric (historical marker; always false).
+    //     Does NOT imply true_supernodal_numeric (always false).
     //     Does NOT imply genuine A_eff-origin factorization (check supernodal_true_numeric_success).
-    //     Does NOT imply §18.2 storage-native solve in use (check supernodal_solve_native).
+    //     Does NOT imply storage-native solve in use (check supernodal_solve_native).
     //
-    //   true_supernodal_numeric remains false: historical conformance marker; always false.
+    //   true_supernodal_numeric remains false (always false).
     //   uses_supernodal_prototype remains true: supernodal path was entered.
     void set_supernodal_prototype_info_(
         const sparse_lu_supernode_numeric<T, Index>& sn_num,
@@ -2000,10 +1971,10 @@ private:
         uses_supernodal_prototype_ = true;
         supernode_numeric_info_    = sn_num;
         info_.method_used             = sparse_lu_method::supernodal;
-        // SLU-8R.1: prototype status flags.
+        // Prototype status flags.
         info_.uses_supernodal_prototype = true;
-        info_.true_supernodal_numeric   = false; // historical conformance marker; always false
-        // SLU-8R.1: dense_kernel_connected = true only if production adapter was called.
+        info_.true_supernodal_numeric   = false; // always false
+        // dense_kernel_connected = true only if production adapter was called.
         // At this point, CSC baseline is numeric source; A_eff-origin step follows later.
         info_.dense_kernel_connected    = kernel_called;
         info_.dense_kernel_time_ticks   = kernel_ticks;
@@ -2014,14 +1985,14 @@ private:
         }
     }
 
-    // SLU-8R.2: store bootstrapped supernodal storage and update diagnostics.
+    // Store bootstrapped supernodal storage and update diagnostics.
     // Must be called AFTER set_supernodal_prototype_info_ so info_ is already valid.
     //
     // Sets storage_kind_=supernodal if sn_storage.valid.
     // Updates has_supernodal_storage, supernodal_storage_bootstrapped_from_csc,
     // supernodal_storage_is_numeric_source, supernodal_solve_native, and size fields.
     //
-    // SLU-8R.2 constraints:
+    // Constraints:
     //   sn_storage.true_numeric_source is false at this bootstrap stage.
     //   supernodal_solve_native is finalized later by set_supernodal_solve_info_().
     void set_supernodal_storage_info_(
@@ -2035,9 +2006,9 @@ private:
             sn_storage.valid && sn_storage.source_of_truth_storage;
         info_.supernodal_storage_bootstrapped_from_csc = sn_storage.bootstrapped_from_csc;
         // At this bootstrap stage, true_numeric_source is false; storage values come
-        // from CSC L/U.  A_eff-origin step (SLU-8R.5.5) sets true_numeric_source.
+        // from CSC L/U.  A_eff-origin step sets true_numeric_source.
         info_.supernodal_storage_is_numeric_source = sn_storage.true_numeric_source;
-        // SLU-8R.5: supernodal_solve_native is finalized by set_supernodal_solve_info_().
+        // supernodal_solve_native is finalized by set_supernodal_solve_info_().
         // For production transitional storage (true_numeric_source==false), it will be false.
         info_.supernodal_solve_native                 = false; // finalized by set_supernodal_solve_info_()
         info_.supernodal_solve_attempted              = false; // finalized by set_supernodal_solve_info_()
@@ -2062,13 +2033,10 @@ private:
         info_.supernodal_storage_bytes = bytes;
     }
 
-    // [SLU-CLN1 C1, 2026-07-05] set_panel_update_info_ /
-    // set_within_panel_factor_info_ (transitional §17.2(A)/(B) prototype
-    // diagnostics capture) REMOVED together with the prototype pass and the
-    // prototype-only info fields.  Production §17.2 diagnostics are the
+    // The supernodal factorization diagnostics are the
     // supernodal_true_numeric_* counters (set_true_numeric_info_ below).
 
-    // SLU-8R.5.5: store true-numeric factorization diagnostics.
+    // Store true-numeric factorization diagnostics.
     // Called AFTER factorize_supernodal_from_a_eff() returns, passing the
     // modified sn_storage so that supernodal_ is refreshed with the
     // updated true_numeric_source / numeric_source_kind flags.
@@ -2102,12 +2070,12 @@ private:
         info_.supernodal_true_numeric_ger_count               = tns.ger_count;
         info_.supernodal_factorization_residual_abs           = tns.factorization_residual_abs;
         info_.supernodal_factorization_residual_rel           = tns.factorization_residual_rel;
-        // SLU-8R.6.1: true-numeric path dedicated timing (separated from bridge/prototype).
+        // True-numeric path dedicated timing (separated from bridge/prototype).
         info_.supernodal_true_numeric_total_ticks             = tns.total_ticks;
         info_.supernodal_true_numeric_dense_kernel_ticks      = tns.dense_kernel_ticks;
         info_.supernodal_true_numeric_panel_update_ticks      = tns.panel_update_dense_kernel_ticks;
         info_.supernodal_true_numeric_within_panel_ticks      = tns.within_panel_dense_kernel_ticks;
-        // SLU-SN-OPT: numeric-time phase breakdown.
+        // Numeric-time phase breakdown.
         info_.supernodal_true_numeric_init_scatter_ticks      = tns.init_scatter_ticks;
         info_.supernodal_true_numeric_symbolic_ticks          = tns.symbolic_ticks;
         info_.supernodal_true_numeric_panel_nonkernel_ticks   = tns.panel_nonkernel_ticks;
@@ -2118,16 +2086,15 @@ private:
         info_.supernodal_true_numeric_mf_extend_add_ticks     = tns.mf_extend_add_ticks;
         info_.supernodal_true_numeric_mf_cb_emit_ticks        = tns.mf_cb_emit_ticks;
 
-        // SLU-PERF (design §17.2 line 894): fill the generic numeric_time_ticks
+        // Fill the generic numeric_time_ticks
         // with the A_eff-origin numeric-factorization wall-clock so that the
         // time-ratio dense_kernel_time_ticks/numeric_time_ticks can be formed in
         // the SAME unit (nanoseconds) and SAME clock (steady_clock) used for the
         // dense-kernel timing. Both come from factorize_supernodal_from_a_eff.
-        // numeric_time_ticks was previously left at 0 for the supernodal path.
         if (tns.attempted) {
             info_.numeric_time_ticks = tns.total_ticks;
         }
-        // SLU-PERF: dense-kernel FLOP location + gemm call-shape distribution.
+        // Dense-kernel FLOP location + gemm call-shape distribution.
         info_.supernodal_true_numeric_flop_trsm  = tns.flop_trsm;
         info_.supernodal_true_numeric_flop_gemm  = tns.flop_gemm;
         info_.supernodal_true_numeric_flop_gemv  = tns.flop_gemv;
@@ -2142,17 +2109,16 @@ private:
             info_.supernodal_true_numeric_gemm_dim_hist[hi] = tns.gemm_dim_hist[hi];
     }
 
-    // SLU-8R.5 / B2+ Option A: finalize supernodal solve diagnostic flags after
-    // all §17.2 info is set.  Must be called AFTER set_within_panel_factor_info_()
-    // so info_.within_panel_status is up-to-date.
+    // Finalize supernodal solve diagnostic flags after
+    // all the factorization info is set.
     //
-    // SLU-8R.5 / B2+ Option A contract:
+    // Contract:
     //   supernodal_solve_native = true when:
     //     - valid supernodal storage exists as source_of_truth
     //     - storage.true_numeric_source == true (A_eff-origin factorization accepted)
     //
     //   info_.within_panel_status may describe the transitional CSC-bootstrapped
-    //   §17.2(B) run and must NOT gate native solve once A_eff-origin
+    //   within-panel factorization run and must NOT gate native solve once A_eff-origin
     //   true_numeric_source storage has been accepted.  A_eff-origin pivot failure
     //   is already reflected in storage.true_numeric_source == false.
     //
@@ -2163,8 +2129,6 @@ private:
     // For A_eff-origin accepted storage (true_numeric_source == true):
     //   supernodal_solve_native = true
     //   supernodal_solve_fallback_csc = false
-    //
-    // Gate 6: tied to true_numeric_source, not merely to supernodal_solve_native.
     void set_supernodal_solve_info_() {
         const bool is_supernodal = (storage_kind_ == sparse_lu_storage_kind::supernodal);
         info_.supernodal_solve_attempted = is_supernodal;
@@ -2189,7 +2153,7 @@ private:
             return;
         }
 
-        // SLU-8R.5 key gate: production transitional storage must fallback
+        // Key gate: production transitional storage must fallback
         if (!supernodal_.true_numeric_source) {
             info_.supernodal_solve_native           = false;
             info_.supernodal_solve_fallback_csc     = true;
@@ -2199,11 +2163,11 @@ private:
             return;
         }
 
-        // NOTE: info_.within_panel_status reflects the TRANSITIONAL §17.2(B) run
+        // NOTE: info_.within_panel_status reflects the TRANSITIONAL within-panel factorization run
         // (on CSC-bootstrapped storage, executed before the A_eff-origin run).
         // By this point, true_numeric_source == true, meaning the A_eff-origin
         // factorization succeeded without any fatal pivot failure.  The A_eff
-        // §17.2(B) validates via residual; any zero_pivot seen in the transitional
+        // within-panel factorization validates via residual; any zero_pivot seen in the transitional
         // run does not apply to the A_eff-origin storage and must not gate native
         // solve.  The transitional status checks are therefore omitted here.
         // (T-generic fix: kv::mpfr<N> high-precision arithmetic can produce exact
@@ -2217,7 +2181,7 @@ private:
         info_.supernodal_solve_status_value = supernodal_solve_status::storage_native_success;
     }
 
-    // SLU-8R.5 testing hook: injects manually constructed supernodal storage.
+    // Testing hook: injects manually constructed supernodal storage.
     // NOT a numeric factorization result; use only in tests.
     //
     // Design intent: the injected storage is ASSUMED to contain correct L/U values.
@@ -2236,7 +2200,7 @@ private:
         supernodal_    = storage;
         // Force true_numeric_source = true for test factory (storage is assumed correct).
         // This enables can_use_supernodal_storage_solve() to return true, allowing
-        // the native §18.2 solve path to be tested.
+        // the native solve path to be tested.
         supernodal_.true_numeric_source = true;
         storage_kind_  = sparse_lu_storage_kind::supernodal;
         uses_supernodal_prototype_ = false;
@@ -2246,9 +2210,9 @@ private:
         info.status        = sparse_lu_status::success;
         info.n             = n;
         info.growth_factor = real_type(0);
-        // SLU-8R.5 test factory: not a supernodal prototype.
+        // Test factory: not a supernodal prototype.
         info.uses_supernodal_prototype = false;
-        info.true_supernodal_numeric   = false; // historical conformance marker; always false
+        info.true_supernodal_numeric   = false; // always false
         info.dense_kernel_connected    = false;
         // Supernodal storage flags: use forced true_numeric_source
         info.has_supernodal_storage =
@@ -2258,7 +2222,7 @@ private:
         info.supernodal_panel_value_count             = supernodal_.panel_values.size();
         info.supernodal_u_segment_count               = supernodal_.U_segments.row_ind.size();
         info.supernodal_storage_bytes                 = 0;
-        // SLU-8R.5: native solve available because true_numeric_source is forced true
+        // Native solve available because true_numeric_source is forced true
         const bool valid_for_native =
             supernodal_.valid && supernodal_.source_of_truth_storage &&
             !supernodal_.supernodes.empty() && supernodal_.true_numeric_source;
@@ -2267,15 +2231,14 @@ private:
         info.supernodal_solve_fallback_csc        = !valid_for_native;
         info.supernodal_solve_used_csc_factor_data = !valid_for_native;
         info.supernodal_solve_used_injected_storage = true; // test factory marker
-        // SLU-8R.5.1: fallback reason enum for injected storage
+        // Fallback reason enum for injected storage
         info.supernodal_solve_status_value = valid_for_native
             ? supernodal_solve_status::storage_native_success
             : supernodal_solve_status::invalid_storage;
-        // [SLU-CLN1 C1] transitional §17.2(A)/(B) prototype fields removed.
         info_ = info;
     }
 
-    // SLU-4.1: setter for production factorization results.
+    // Setter for production factorization results.
     // Accepts precomputed growth_factor (max|U| / max|A_eff|).
     void set_baseline_storage_with_diagnostics_(
         Index n,
@@ -2287,7 +2250,7 @@ private:
         sparse_lu_info<T, Index> info;
         info.success       = true;
         info.status        = sparse_lu_status::success;
-        // SLU-L1 L-3: the baseline GP numeric produced this factor; report it.
+        // The baseline GP numeric produced this factor; report it.
         // For method=supernodal the later set_supernodal_prototype_info_ call
         // overwrites this with sparse_lu_method::supernodal (existing behavior).
         info.method_used   = sparse_lu_method::baseline_gp;
@@ -2295,11 +2258,11 @@ private:
         info.nnz_L         = static_cast<Index>(storage.L.row_ind.size());
         info.nnz_U         = static_cast<Index>(storage.U.row_ind.size());
         info.growth_factor = growth_factor_val;
-        // SLU-8R.0: baseline/auto path -- not a supernodal prototype.
+        // baseline/auto path -- not a supernodal prototype.
         info.uses_supernodal_prototype = false;
-        info.true_supernodal_numeric   = false; // historical conformance marker; always false
+        info.true_supernodal_numeric   = false; // always false
         info.dense_kernel_connected    = false; // baseline path does not call dense kernel
-        // SLU-8R.2: no supernodal storage for baseline/auto path.
+        // No supernodal storage for baseline/auto path.
         info.has_supernodal_storage                   = false;
         info.supernodal_storage_bootstrapped_from_csc = false;
         info.supernodal_storage_is_numeric_source     = false;
@@ -2312,7 +2275,6 @@ private:
         info.supernodal_panel_value_count             = 0;
         info.supernodal_u_segment_count               = 0;
         info.supernodal_storage_bytes                 = 0;
-        // [SLU-CLN1 C1] transitional §17.2(A)/(B) prototype fields removed.
         info_ = info;
     }
 
@@ -2332,7 +2294,7 @@ private:
         const Matrix&,
         const sparse_lu_options<typename Matrix::value_type>&);
 
-    // SLU-2 test factory (all instantiations are friends)
+    // Test factory (all instantiations are friends)
     template <class T2, class Idx2>
     friend sparse_lu_factorization<T2, Idx2>
     sparse_lu_make_baseline_factor_for_testing(
@@ -2354,14 +2316,14 @@ private:
         sparse_lu_status status,
         sparse_lu_method method_used);
 
-    // SLU-9: supernode-aware solve helper needs access to private storage
+    // Supernode-aware solve helper needs access to private storage
     template <class T2, class Idx2>
     friend std::vector<T2>
     sparse_lu_solve_supernode_aware(
         const sparse_lu_factorization<T2, Idx2>& fac,
         const std::vector<T2>& b);
 
-    // SLU-8R.5: test factory and explicit native-solve free function
+    // Test factory and explicit native-solve free function
     template <class T2, class Idx2>
     friend sparse_lu_factorization<T2, Idx2>
     sparse_lu_make_supernodal_factor_for_testing(
@@ -2385,16 +2347,13 @@ namespace sparse_lu_detail {
 // validate_symbolic_options: checks pivot params, ordering, pivoting, method,
 // and future feature flags.
 // Returns invalid_input for invalid absolute_pivot_tolerance.
-// iterative_refinement (O4.1a) is
+// iterative_refinement is
 // accepted: it is a solve-time post-process and does not affect factorization.
 // rcm/amd/colamd orderings are all implemented
 // column pre-permutations and are accepted.
-// Explicit supernodal is allowed for all orderings (genuine numeric source via SLU-8R.5.5).
-// SLU-SP1: method == supernode_panel is ACCEPTED here (the symbolic phase --
-// column ordering / etree -- is shared with the other methods); the Phase 1
-// skeleton answers not_implemented at the NUMERIC dispatch in
-// sparse_lu_numeric / sparse_lu_factorize_with_info, replaced by the real
-// driver in Phase 2/3.
+// Explicit supernodal is allowed for all orderings.
+// method == supernode_panel is ACCEPTED here (the symbolic phase --
+// column ordering / etree -- is shared with the other methods).
 // Returns success for natural/auto_select/baseline_gp + valid params + defaults.
 template <class T>
 inline sparse_lu_status validate_symbolic_options(
@@ -2406,15 +2365,14 @@ inline sparse_lu_status validate_symbolic_options(
         return sparse_lu_status::invalid_input;
     }
     // Method and ordering validation.
-    // Ordering Track O1/O2/O3: rcm + amd + colamd are un-stubbed column
-    // pre-permutations (§2A).  The earlier "colamd out of scope per roadmap §2.1"
-    // note is corrected/withdrawn by the O3/O4 roadmap §0; colamd is now a
+    // rcm + amd + colamd are column
+    // pre-permutations; colamd is a
     // pattern-only A^T A column ordering.  All ordering modes are accepted for
     // both the supernodal and baseline branches; no ordering mode is rejected.
     // No pivoting mode is rejected here.
-    // O4.2a: equilibration is implemented for baseline_gp / natural|amd|colamd /
+    // Equilibration is implemented for baseline_gp / natural|amd|colamd /
     // threshold_partial.  Default (false) passes through.
-    // O4.1a: iterative_refinement is un-stubbed.  It is a SOLVE-TIME post-process
+    // iterative_refinement is a SOLVE-TIME post-process
     // (sparse_lu_solve_refined) that reuses the factorization and does NOT change
     // the factorization or the default solve path; the flag is therefore accepted
     // for every pivoting mode (incl. the default threshold_partial).
@@ -2430,14 +2388,14 @@ inline sparse_lu_status validate_symbolic_options(
 }
 
 // validate_options: comprehensive check for both symbolic and numeric path.
-// Delegates to validate_symbolic_options which covers all SLU-4 constraints.
+// Delegates to validate_symbolic_options, which covers all constraints.
 template <class T>
 inline sparse_lu_status validate_options(const sparse_lu_options<T>& opt) {
     return validate_symbolic_options(opt);
 }
 
 // ---------------------------------------------------------------------------
-// resolve_auto_method -- SLU-D1 shared auto_select resolution (design v1.2 D-1)
+// resolve_auto_method -- shared auto_select resolution
 //
 // SINGLE definition referenced by BOTH numeric dispatches (sparse_lu_numeric
 // and sparse_lu_factorize_with_info, which are independent implementations),
@@ -2448,8 +2406,7 @@ inline sparse_lu_status validate_options(const sparse_lu_options<T>& opt) {
 // Rule: auto_select -> supernode_panel, EXCEPT when
 //   equilibration
 // (option sets the supernode_panel dispatch answers with not_implemented)
-// -> baseline_gp, so every option set that solved before the promotion keeps
-// solving (STOP-1 ruling; auto keeps its "always solvable" semantics).
+// -> baseline_gp, so auto keeps its "always solvable" semantics.
 // Explicit method requests pass through unchanged; supernodal is NEVER
 // produced by resolution.  opt itself is never modified (local resolution).
 //
@@ -2568,7 +2525,7 @@ void sparse_lu_validate_etree_reach_inputs(
 } // namespace sparse_lu_detail
 
 // ===========================================================================
-// SLU-1: Input conversion and owning storage helpers
+// Input conversion and owning storage helpers
 // Included here, inside namespace vcp, after all storage types are defined.
 // The detail implementation header has no namespace vcp wrapper and is
 // injected into this namespace by this include.
@@ -2576,33 +2533,33 @@ void sparse_lu_validate_etree_reach_inputs(
 #include <vcp/tsparse/detail/tsparse_sparse_lu_convert_impl.hpp>
 
 // ===========================================================================
-// Ordering Track O1: RCM fill-reducing ordering (pattern-only, deterministic).
+// RCM fill-reducing ordering (pattern-only, deterministic).
 // Injected here after convert helpers (csc_storage / permutation helpers).
-// Produces a column permutation Q for the symbolic col_perm slot (§2A).
+// Produces a column permutation Q for the symbolic col_perm slot.
 // ===========================================================================
 #include <vcp/tsparse/detail/tsparse_sparse_lu_ordering_impl.hpp>
 
 // ===========================================================================
-// ORD-1: multilevel nested dissection ordering (dependency-free, METIS-class
+// Multilevel nested dissection ordering (dependency-free, METIS-class
 // target).  Injected right after the ordering implementation: it reuses the
 // A + A^T pattern-graph builder and the AMD entry (leaf ordering) from it.
 // ===========================================================================
 #include <vcp/tsparse/detail/tsparse_order_ndml_impl.hpp>
 
 // ===========================================================================
-// SLU-2: Baseline triangular solve helpers and test factory
+// Baseline triangular solve helpers and test factory
 // Injected here after convert helpers are available.
 // ===========================================================================
 #include <vcp/tsparse/detail/tsparse_sparse_lu_solve_impl.hpp>
 
 // ===========================================================================
-// SLU-4: Baseline numeric factorization helper
-// Injected here after SLU-2 solve helpers and scalar policy are in scope.
+// Baseline numeric factorization helper
+// Injected here after the solve helpers and scalar policy are in scope.
 // ===========================================================================
 #include <vcp/tsparse/detail/tsparse_sparse_lu_numeric_impl.hpp>
 
 // ===========================================================================
-// SLU-SP1: opt-in left-looking supernode-panel numeric (method =
+// Opt-in left-looking supernode-panel numeric (method =
 // supernode_panel).  Injected here with the same prerequisite set as the
 // GP numeric helper above (csc_storage, baseline_lu_storage, scalar policy,
 // pivot acceptability, permutation helpers).
@@ -2610,13 +2567,13 @@ void sparse_lu_validate_etree_reach_inputs(
 #include <vcp/tsparse/detail/tsparse_sparse_lu_supernode_panel_impl.hpp>
 
 // ===========================================================================
-// O4.2a: Two-sided max-norm equilibration helper.
+// Two-sided max-norm equilibration helper.
 // Uses csc_storage, tsparse_scalar, convert helpers.
 // ===========================================================================
 #include <vcp/tsparse/detail/tsparse_sparse_lu_equilibration_impl.hpp>
 
 // ===========================================================================
-// SLU-6: Symbolic elimination tree and column reachability helpers (public)
+// Symbolic elimination tree and column reachability helpers (public)
 // These are standalone symbolic utilities; production GP uses the internal
 // L-structure DFS (sparse_lu_column_reach_from_L in sparse_lu_detail).
 // ===========================================================================
@@ -2723,13 +2680,13 @@ sparse_lu_elimination_tree_csc(
 //
 // Computes column reachability for column j via elimination tree parent walks.
 // For each seed in active_rows with seed < j, walks the parent chain:
-//   seed → parent[seed] → parent[parent[seed]] → ...
+//   seed -> parent[seed] -> parent[parent[seed]] -> ...
 // until the node reaches >= j or -1 (root).  All visited nodes are in reach.
 //
 // Result: sorted in increasing order, no duplicates.
 //
-// Note: this is the etree-based approach (Approach B in design).  It is used
-// for standalone symbolic reach tests (Tests 3,4).  The production GP path
+// Note: this is the etree-based approach.  It is used
+// for standalone symbolic reach tests.  The production GP path
 // uses the internal sparse_lu_column_reach_from_L (L-structure DFS) instead,
 // which handles multi-off-diagonal columns correctly.
 // ---------------------------------------------------------------------------
@@ -2767,7 +2724,7 @@ sparse_lu_column_reach_from_etree(
 }
 
 // ===========================================================================
-// SLU-7: Symbolic supernode metadata helpers
+// Symbolic supernode metadata helpers
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
@@ -3128,7 +3085,7 @@ sparse_lu_build_supernode_symbolic_csc(
     }
     fundamental_sn_ptr.push_back(n);
 
-    // SLU-14R.5 relaxed amalgamation:
+    // Relaxed amalgamation:
     // Greedily merge adjacent fundamental supernodes when the merge adds no more
     // than supernode_relaxation panel slots per column relative to each
     // fundamental panel envelope.  supernode_relaxation == 0 preserves the
@@ -3275,36 +3232,36 @@ sparse_lu_build_supernode_symbolic_csc(
 }
 
 // ---------------------------------------------------------------------------
-// sparse_lu_build_supernode_symbolic_from_l   [SLU-SNA1 P1-B, D-2/D-4]
+// sparse_lu_build_supernode_symbolic_from_l
 //
 // Constructs supernode symbolic metadata for the SUPERNODAL path from the
 // ACTUAL GP L pattern (baseline CSC L, pivoted row space), replacing the
 // A-pattern approximation of sparse_lu_build_supernode_symbolic_csc as the
-// partition source of the supernodal pipeline (D-3: baseline paths keep the
+// partition source of the supernodal pipeline (baseline paths keep the
 // A-pattern builder).
 //
-// Motivation (SLU-SNA1 Phase 0): the A-pattern merge rule degenerates via
+// Motivation: the A-pattern merge rule degenerates via
 // trivially-satisfied empty-set comparisons (below sets both empty), producing
-// width-n (SNQ1) or width-0.065n (SNQ3) supernodes whose w x (w + |L union|)
+// width-n or width-0.065n supernodes whose w x (w + |L union|)
 // panel envelopes explode.  The L-pattern fundamental rule merges j and j+1 iff
 //   1. j+1 == min below(j)                (L parent adjacency; below(j) nonempty)
 //   2. below(j) \ {j+1} == below(j+1)     (exact SET equality, not counts)
 // where below(j) = { r : L(r, j) != 0 } (strictly lower, pivoted rows).
 // Condition 1 requires a nonempty below(j), so the empty-set degeneracy is
 // structurally impossible.  Condition 2 gives exact nesting within a supernode:
-//   below(first) ⊇ below(first+1) ⊇ ... ⊇ below(last),
+//   below(first) contains below(first+1) contains ... contains below(last),
 // hence the per-supernode L-row union consumed by the storage bootstrap
 // (build_supernode_numeric_from_csc -> l_row_ind) equals below(first_col)
-// exactly: the panel is the true fill envelope (D-4) with zero slack.
+// exactly: the panel is the true fill envelope with zero slack.
 //
 // Output mirrors sparse_lu_build_supernode_symbolic_csc:
 //   supernode_ptr / column_to_supernode : partition (fundamental + relaxation)
 //   parent[s]  = supernode of min below(last_col_of_s), or -1 (root)
 //   row_ind[s] = sorted unique ORIGINAL row ids (row_perm[new] = old) of
-//                { below(c) : c in supernode } ∪ diagonal block rows.
+//                { below(c) : c in supernode } union diagonal block rows.
 //     Mapping to original ids keeps the retained-supernode_info convention
-//     consumed by gate5 accountability (which maps back by inv_row_perm);
-//     coverage of the bootstrap panel rows holds with equality (design §7).
+//     (consumers map back by inv_row_perm);
+//     coverage of the bootstrap panel rows holds with equality.
 //   supernode_relaxation: same greedy amalgamation semantics as the A-pattern
 //     builder (added panel slots per column <= relaxation), evaluated on
 //     L-pattern rows.  Default 0 keeps the fundamental partition exactly.
@@ -3400,7 +3357,7 @@ sparse_lu_build_supernode_symbolic_from_l(
     // ---- Relaxed amalgamation (same semantics as the A-pattern builder):
     // greedily merge adjacent fundamental supernodes when the merge adds no
     // more than supernode_relaxation panel slots per column relative to each
-    // fundamental panel footprint ({c} ∪ below(c) per column, pivoted rows).
+    // fundamental panel footprint ({c} union below(c) per column, pivoted rows).
     std::vector<Index> sn_ptr = fundamental_sn_ptr;
     if (supernode_relaxation > 0u && fundamental_sn_ptr.size() > 2u) {
         const std::size_t nf = fundamental_sn_ptr.size() - 1u;
@@ -3558,7 +3515,7 @@ sparse_lu_build_supernode_symbolic_from_l(
 }
 
 // ===========================================================================
-// SLU-8: Symbolic supernode reach metadata builder
+// Symbolic supernode reach metadata builder
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
@@ -3606,8 +3563,8 @@ void sparse_lu_for_each_supernode_ancestor(
 //     c is added to the children of p.
 //   Children are sorted unique.
 //
-// Panel row pattern (SLU-8 symbolic panel row pattern):
-//   panel_row_pattern[s] = SLU-7 structural row pattern for supernode s.
+// Panel row pattern:
+//   panel_row_pattern[s] = structural row pattern for supernode s.
 //   This is a structural over-approximation for future supernodal symbolic
 //   planning. It is NOT the final numeric row structure under pivoting.
 //
@@ -3618,8 +3575,8 @@ void sparse_lu_for_each_supernode_ancestor(
 //
 // Template parameter Index must be signed (sentinel -1 used for roots).
 //
-// ON-DEMAND DIAGNOSTIC (SLU-RQ1): this builder materializes the full
-// ancestor reach, which is O(sum of ancestor-chain lengths) — O(nsup^2)
+// ON-DEMAND DIAGNOSTIC: this builder materializes the full
+// ancestor reach, which is O(sum of ancestor-chain lengths) -- O(nsup^2)
 // time and memory on chain etrees.  It is NOT called on any production
 // path; production code derives reach lazily via
 // sparse_lu_for_each_supernode_ancestor.  Intended for tests and
@@ -3695,8 +3652,8 @@ sparse_lu_build_supernode_reach_symbolic(
         result.child_ptr[s + 1u] = static_cast<Index>(result.child_ind.size());
     }
 
-    // Build symbolic panel row patterns from SLU-7 structural row patterns.
-    // SLU-8 symbolic panel row pattern.
+    // Build symbolic panel row patterns from the structural row patterns.
+    // Symbolic panel row pattern.
     // This metadata is a structural over-approximation used for future
     // supernodal symbolic planning. It is not the final numeric row structure
     // after threshold partial pivoting.
@@ -3709,7 +3666,7 @@ sparse_lu_build_supernode_reach_symbolic(
                 supernodes.row_ind[static_cast<std::size_t>(p)]);
         }
         result.panel_row_ptr[s + 1u] = static_cast<Index>(result.panel_row_ind.size());
-        // SLU-7 row_ind per supernode is already sorted unique; no additional sort needed.
+        // row_ind per supernode is already sorted unique; no additional sort needed.
     }
 
     result.valid = true;
@@ -3717,14 +3674,14 @@ sparse_lu_build_supernode_reach_symbolic(
 }
 
 // ===========================================================================
-// SLU-9: Supernode-aware triangular solve helper
-// Included here after SLU-7/8 declarations so sparse_lu_is_valid_supernode_symbolic
+// Supernode-aware triangular solve helper
+// Included here after the symbolic supernode declarations so sparse_lu_is_valid_supernode_symbolic
 // and sparse_lu_supernode_symbolic are in scope.
 // ===========================================================================
 #include <vcp/tsparse/detail/tsparse_sparse_lu_supernode_solve_impl.hpp>
 
 // ===========================================================================
-// SLU-10.1: Numeric supernode metadata validator
+// Numeric supernode metadata validator
 //
 // sparse_lu_is_valid_supernode_numeric: validates all invariants of a
 // sparse_lu_supernode_numeric<T, Index> object built for matrix size n and
@@ -3738,7 +3695,7 @@ sparse_lu_build_supernode_reach_symbolic(
 //   diag_block_ptr: size nsup+1, front==0, monotone, back==diag_block_values.size()
 //   each diag block size == width^2 (width = supernode column count)
 //
-// Placed before the SLU-10 impl include so build_supernode_numeric_from_csc
+// Placed before the supernode numeric impl include so build_supernode_numeric_from_csc
 // can use it as a postcondition check.
 // ===========================================================================
 template <class T, class Index>
@@ -3838,14 +3795,14 @@ bool sparse_lu_is_valid_supernode_numeric(
 }
 
 // ===========================================================================
-// SLU-10: Supernodal prototype numeric metadata builder
+// Supernodal prototype numeric metadata builder
 // Included here after sparse_lu_is_valid_supernode_numeric is defined so the
 // builder can use it as a postcondition check before setting valid = true.
 // ===========================================================================
 #include <vcp/tsparse/detail/tsparse_sparse_lu_supernode_numeric_impl.hpp>
 
 // ===========================================================================
-// SLU-8R.2: Supernodal storage bootstrap from CSC L/U
+// Supernodal storage bootstrap from CSC L/U
 // Included after tsparse_sparse_lu_supernode_numeric_impl.hpp so that
 // sparse_lu_supernode_numeric<T, Index> is in scope.
 // Provides bootstrap_supernodal_storage_from_csc in namespace sparse_lu_detail.
@@ -3853,27 +3810,24 @@ bool sparse_lu_is_valid_supernode_numeric(
 #include <vcp/tsparse/detail/tsparse_sparse_lu_supernodal_storage_bootstrap_impl.hpp>
 
 // ===========================================================================
-// SLU-8R.3: Supernode-panel left-looking update -- §17.2(A) implementation.
+// Supernode-panel left-looking update (panel update) implementation.
 // Included after tsparse_sparse_lu_supernodal_storage_bootstrap_impl.hpp so
 // that supernodal_lu_storage<T, Index> and sparse_lu_dense_kernel<T> are
 // fully defined and implemented (dense_kernel_impl.hpp included at line ~788).
 // Provides the shared panel-update machinery in namespace sparse_lu_detail:
 // compute_panel_update_set (3-arg), panel workspace gather/apply/scatter,
-// sparse_lu_build_col_to_supernode_, and the SN-OPT helpers.  These are called
+// sparse_lu_build_col_to_supernode_, and helpers.  These are called
 // by the production true-numeric driver (tsparse_sparse_lu_true_numeric_impl.hpp).
-// (The transitional §17.2(A) driver run_supernode_panel_leftlooking_update was
-// removed by SLU-CLN1, 2026-07-05.)
 //
 // SCOPE BOUNDARY:
-//   §17.2(A): IMPLEMENTED (supernode-panel update, trsm + gemm/gemv via adapter).
-//   §17.2(B): implemented in tsparse_sparse_lu_within_panel_factor_impl.hpp (below).
-//   true_supernodal_numeric: always false (historical conformance marker).
-//   Gate 6: resolved by A_eff-origin factorization in SLU-8R.5.5.
+//   panel update: IMPLEMENTED (supernode-panel update, trsm + gemm/gemv via adapter).
+//   within-panel factorization: implemented in tsparse_sparse_lu_within_panel_factor_impl.hpp (below).
+//   true_supernodal_numeric: always false.
 // ===========================================================================
 #include <vcp/tsparse/detail/tsparse_sparse_lu_supernode_panel_update_impl.hpp>
 
 // ===========================================================================
-// SLU-8R.4: §17.2(B) Within-panel factorization -- explicit pivot search.
+// Within-panel factorization -- explicit pivot search.
 // Included after tsparse_sparse_lu_supernode_panel_update_impl.hpp so that
 // supernodal_lu_storage<T, Index>, sparse_lu_dense_kernel<T>, and
 // sparse_lu_scalar_policy<T> are all in scope.
@@ -3881,33 +3835,29 @@ bool sparse_lu_is_valid_supernode_numeric(
 // (workspace, pivot search, row swap, L-multiplier scale, rank-1 update,
 // scatter) in namespace sparse_lu_detail, called per-panel by the production
 // true-numeric driver (tsparse_sparse_lu_true_numeric_impl.hpp).
-// (The transitional §17.2(B) driver run_within_panel_factorization was
-// removed by SLU-CLN1, 2026-07-05.)
 //
 // SCOPE BOUNDARY:
-//   §17.2(B): IMPLEMENTED (pivot search over active panel height, threshold pivoting,
+//   within-panel factorization: IMPLEMENTED (pivot search over active panel height, threshold pivoting,
 //             row swap, L-multiplier scale, ger rank-1 update via adapter).
-//   §18.2: storage-native solve is implemented (tsparse_sparse_lu_supernodal_solve_impl.hpp).
-//     Activated after A_eff-origin factorization (SLU-8R.5.5) sets true_numeric_source.
-//   true_supernodal_numeric: always false (historical conformance marker; genuine status
+//   storage-native solve: implemented (tsparse_sparse_lu_supernodal_solve_impl.hpp).
+//     Activated after A_eff-origin factorization sets true_numeric_source.
+//   true_supernodal_numeric: always false (genuine status
 //     tracked by supernodal_true_numeric_success).
-//   within_panel_factorization_is_numeric_source: always false (historical sub-phase marker).
-//   within_panel_used_getrf: always false (§25 prohibition on getrf as pivot search).
-//   Gate 6: resolved by A_eff-origin factorization in SLU-8R.5.5.
-//   issue_SLU8_contract_violation.md: OPEN.
+//   within_panel_factorization_is_numeric_source: always false.
+//   within_panel_used_getrf: always false (getrf is not used as pivot search).
 // ===========================================================================
 #include <vcp/tsparse/detail/tsparse_sparse_lu_within_panel_factor_impl.hpp>
-// SLU-8R.5: §18.2 storage-native supernodal solve implementation.
+// Storage-native supernodal solve implementation.
 // Provides: can_use_supernodal_storage_solve, supernodal_l_solve_single_rhs,
 // supernodal_u_solve_single_rhs, supernodal_storage_solve_single_rhs,
 // sparse_lu_make_supernodal_factor_for_testing, sparse_lu_supernodal_storage_solve.
 #include <vcp/tsparse/detail/tsparse_sparse_lu_supernodal_solve_impl.hpp>
-// SLU-8R.5.5: A_eff-origin true numeric supernodal factorization.
+// A_eff-origin true numeric supernodal factorization.
 // Provides: sparse_lu_factorize_supernodal_from_a_eff,
 //           sparse_lu_initialize_supernodal_from_a_eff,
 //           sparse_lu_compute_supernodal_factorization_residual.
 #include <vcp/tsparse/detail/tsparse_sparse_lu_true_numeric_impl.hpp>
-// SLU-MF: multifrontal numeric source (production) + numeric-source dispatcher.
+// Multifrontal numeric source (production) + numeric-source dispatcher.
 // Included after the left-looking driver so it can reuse a_eff_lookup and
 // compute_supernodal_lu_residual_sparse, and dispatch to the diagnostic driver.
 // Provides: sparse_lu_factorize_supernodal_multifrontal,
@@ -3915,7 +3865,7 @@ bool sparse_lu_is_valid_supernode_numeric(
 #include <vcp/tsparse/detail/tsparse_sparse_lu_multifrontal_impl.hpp>
 
 // ---------------------------------------------------------------------------
-// SLU-10.1: Public wrapper for sparse_lu_build_supernode_numeric_from_csc.
+// Public wrapper for sparse_lu_build_supernode_numeric_from_csc.
 // Exposes the detail builder for direct testing of malformed CSC input.
 // Parameter order: (n, sym, csc_lu) -- matches test expectations.
 // ---------------------------------------------------------------------------
@@ -3934,10 +3884,10 @@ sparse_lu_build_supernode_numeric_from_csc(
 // ---------------------------------------------------------------------------
 // sparse_lu_solve_supernode_aware
 //
-// SLU-9/SLU-13: Free function to solve A*x = b using stored L/U CSC factors,
+// Free function to solve A*x = b using stored L/U CSC factors,
 // traversing columns in supernode-grouped order.
 //
-// SLU-13 contract:
+// Contract:
 //   if fac.uses_supernodal_prototype() == true:
 //     Validates supernode numeric metadata and CSC consistency (same precondition
 //     checks as fac.solve(b)), then dispatches to supernode-aware CSC solve path.
@@ -3969,7 +3919,7 @@ sparse_lu_solve_supernode_aware(
             sparse_lu_status_to_string(fac.info_.status), ")");
     }
 
-    // SLU-13: explicit supernodal prototype path -- mirror fac.solve(b) preconditions
+    // Explicit supernodal prototype path -- mirror fac.solve(b) preconditions
     // to avoid unchecked metadata access.
     if (fac.uses_supernodal_prototype_) {
         if (!fac.supernode_numeric_info_.valid) {
@@ -3992,7 +3942,7 @@ sparse_lu_solve_supernode_aware(
             fac.baseline_, fac.info_.n, fac.supernode_info_, b);
     }
 
-    // SLU-13: non-supernodal (baseline/auto) path.
+    // Non-supernodal (baseline/auto) path.
     // Supernode-aware CSC solve with valid-metadata check and singleton fallback.
     // Mathematically equivalent to fac.solve(b) for baseline/auto factors.
     if (fac.storage_kind_ != sparse_lu_storage_kind::baseline_csc) {
@@ -4005,13 +3955,16 @@ sparse_lu_solve_supernode_aware(
 }
 
 // ===========================================================================
-// SLU-11: Supernode numeric metadata cross-check and diagnostics helpers
+// Supernode numeric metadata cross-check and diagnostics helpers
 // ===========================================================================
 
 namespace sparse_lu_detail {
 
 // ---------------------------------------------------------------------------
 // slu11_verify_row_patterns
+//
+// Internal use only; not meant to be called by users.  (The same holds for
+// slu11_verify_diag_blocks below.)
 //
 // Checks that numeric.l_row_ind / numeric.u_row_ind per supernode exactly
 // match the sorted unique union of the actual CSC L/U row indices for those
@@ -4129,7 +4082,7 @@ bool slu11_verify_diag_blocks(
                         break;
                     }
                 }
-                // SLU-11.1: required diagonal entry U(j,j) must exist in U CSC.
+                // Required diagonal entry U(j,j) must exist in U CSC.
                 // i == global row (col_begin+lr), j == global col (col_begin+lc)
                 if (i == j && !found) return false;
                 const std::size_t idx =
@@ -4146,7 +4099,7 @@ bool slu11_verify_diag_blocks(
 // ---------------------------------------------------------------------------
 // sparse_lu_verify_supernode_numeric_against_csc
 //
-// SLU-11: Cross-checks that sparse_lu_supernode_numeric row patterns and
+// Cross-checks that sparse_lu_supernode_numeric row patterns and
 // diagonal block values are consistent with the actual CSC L/U factors.
 //
 // Specifically verifies:
@@ -4201,14 +4154,14 @@ bool sparse_lu_verify_supernode_numeric_against_csc(
 // ---------------------------------------------------------------------------
 // sparse_lu_make_supernode_numeric_diagnostics
 //
-// SLU-11: Builds a sparse_lu_supernode_numeric_diagnostics<Index> from
+// Builds a sparse_lu_supernode_numeric_diagnostics<Index> from
 // explicit supernode numeric metadata and the actual CSC L/U storage.
 //
 // Populates:
 //   valid, n, nsup: from numeric metadata and symbolic partition
 //   nnz_L_rows_total, nnz_U_rows_total: from l_row_ind / u_row_ind sizes
 //   diag_block_count, diag_block_value_count: from diag_block ptr/values
-//   csc_backed: always true for valid SLU-10 numeric metadata
+//   csc_backed: always true for valid supernode numeric metadata
 //   actual_csc_consistent: row patterns AND diag blocks consistent with CSC
 //   diag_blocks_consistent: diag_block_values consistent with actual U CSC
 //   symbolic_panel_rows_used_as_numeric_rows: always false
@@ -4242,7 +4195,7 @@ sparse_lu_make_supernode_numeric_diagnostics(
     d.diag_block_count       = static_cast<Index>(nsup);
     d.diag_block_value_count = static_cast<Index>(numeric.diag_block_values.size());
 
-    // CSC-backed: true for valid SLU-10 prototype metadata (always built from CSC)
+    // CSC-backed: true for valid supernode numeric metadata (always built from CSC)
     d.csc_backed = true;
 
     // Numeric rows derive from actual CSC L/U; panel_row_ind is symbolic-only
@@ -4264,7 +4217,7 @@ sparse_lu_make_supernode_numeric_diagnostics(
 // ---------------------------------------------------------------------------
 // sparse_lu_factorization<T, Index>::supernode_numeric_diagnostics()
 //
-// SLU-11: Out-of-line definition; requires sparse_lu_make_supernode_numeric_diagnostics
+// Out-of-line definition; requires sparse_lu_make_supernode_numeric_diagnostics
 // to be defined before this point.  For baseline/auto factors that do not use
 // the supernodal prototype (uses_supernodal_prototype_==false), returns an
 // invalid diagnostics struct with valid==false.
@@ -4285,9 +4238,9 @@ sparse_lu_factorization<T, Index>::supernode_numeric_diagnostics() const
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
-// sparse_lu_symbolic -- SLU-1: builds the column permutation and col_etree
-// skeleton.  ordering=auto_select resolves to nested_dissection_ml (D-4,
-// 2026-08-01; SLU-L1 L-1 had resolved it to amd); an identity permutation is
+// sparse_lu_symbolic -- builds the column permutation and col_etree
+// skeleton.  ordering=auto_select resolves to nested_dissection_ml;
+// an identity permutation is
 // installed only for explicit ordering=natural.
 // Diagnostic variant: always returns sym.success/status
 // so that sparse_lu_numeric can propagate failure without extra throw paths.
@@ -4323,21 +4276,21 @@ sparse_lu_symbolic(
             return sym;
         }
 
-        // Column pre-permutation slot (§2A).  auto_select resolves to
-        // nested_dissection_ml (D-4 below; SLU-L1 L-1 (D-1) had resolved it to
-        // amd).  The escape hatch is an explicit ordering=natural, which keeps
-        // the identity permutation byte-identically.  Ordering Track O1
-        // (rcm), O2 (amd) on the A + A^T pattern,
-        // and O3 (colamd) on the A^T A column-intersection
+        // Column pre-permutation slot.  auto_select resolves to
+        // nested_dissection_ml.
+        // The escape hatch is an explicit ordering=natural, which keeps
+        // the identity permutation byte-identically.  The orderings
+        // rcm / amd on the A + A^T pattern,
+        // and colamd on the A^T A column-intersection
         // pattern install a deterministic, pattern-only fill-reducing permutation
         // Q here, leaving the downstream etree / supernode / numeric / solve /
         // storage pipeline unchanged.  Q enters ONLY this column slot; numeric
-        // threshold partial pivoting and row_perm are untouched (S-4).
+        // threshold partial pivoting and row_perm are untouched.
         const csc_storage<T, Index> A_csc_nat = sparse_lu_make_csc_storage(A);
-        // D-4 裁定 2026-08-01: auto_select は nested_dissection_ml に解決。4 機
-        // 実測 3D ldl 3.1-3.4x / chol 8.5-10.1x / lu 2.9-3.5x、fill・メモリ半減。
-        // 2D one-shot は順序コストで劣後するが主用途(handle 経由 σ 走査)では
-        // setup 償却で全次元純益。
+        // auto_select resolves to nested_dissection_ml.
+        // Measured: 3D ldl 3.1-3.4x / chol 8.5-10.1x / lu 2.9-3.5x, fill and memory halved.
+        // 2D one-shot loses because of the ordering cost, but in the main use (sigma scan through a handle)
+        // the setup is amortized and it is a net gain in all dimensions.
         const sparse_lu_ordering effective_ordering =
             (opt.ordering == sparse_lu_ordering::auto_select)
                 ? sparse_lu_ordering::nested_dissection_ml : opt.ordering;
@@ -4348,28 +4301,28 @@ sparse_lu_symbolic(
             (effective_ordering == sparse_lu_ordering::nested_dissection) ||
             (effective_ordering == sparse_lu_ordering::nested_dissection_ml);
         if (effective_ordering == sparse_lu_ordering::rcm) {
-            // S-1: pattern-only (reads col_ptr/row_ind, never values).
+            // Pattern-only (reads col_ptr/row_ind, never values).
             sym.col_perm = sparse_lu_rcm_ordering(
                 n, A_csc_nat.col_ptr, A_csc_nat.row_ind);
         } else if (effective_ordering == sparse_lu_ordering::amd) {
-            // S-1: pattern-only (reads col_ptr/row_ind, never values).
+            // Pattern-only (reads col_ptr/row_ind, never values).
             sym.col_perm = sparse_lu_amd_ordering(
                 n, A_csc_nat.col_ptr, A_csc_nat.row_ind);
         } else if (effective_ordering == sparse_lu_ordering::colamd) {
-            // S-1: pattern-only (reads col_ptr/row_ind, never values).  A^T A is
-            // NOT formed explicitly (design §634); rows act as quotient-graph
+            // Pattern-only (reads col_ptr/row_ind, never values).  A^T A is
+            // NOT formed explicitly; rows act as quotient-graph
             // elements.
             sym.col_perm = sparse_lu_colamd_ordering(
                 n, A_csc_nat.col_ptr, A_csc_nat.row_ind);
         } else if (effective_ordering == sparse_lu_ordering::nested_dissection) {
-            // SLU-MF4: pattern-only (reads col_ptr/row_ind, never values).
+            // Pattern-only (reads col_ptr/row_ind, never values).
             // Recursive graph bisection; separators numbered last -> wide fronts.
             sym.col_perm = sparse_lu_nested_dissection_ordering(
                 n, A_csc_nat.col_ptr, A_csc_nat.row_ind);
         } else if (effective_ordering == sparse_lu_ordering::nested_dissection_ml) {
-            // ORD-1: multilevel ND (pattern-only, deterministic, D-2).
+            // Multilevel ND (pattern-only, deterministic).
             // Negative option fields keep the library default of
-            // sparse_order_ndml_params (single OR-2 calibration source).
+            // sparse_order_ndml_params (single calibration source).
             sparse_order_ndml_params ndml_prm;
             if (opt.ndml_coarsen_stop >= 0) ndml_prm.coarsen_stop = opt.ndml_coarsen_stop;
             if (opt.ndml_fm_passes    >= 0) ndml_prm.fm_passes    = opt.ndml_fm_passes;
@@ -4378,15 +4331,15 @@ sparse_lu_symbolic(
             sym.col_perm = sparse_lu_nested_dissection_ml_ordering(
                 n, A_csc_nat.col_ptr, A_csc_nat.row_ind, ndml_prm);
         } else {
-            // natural (explicit): identity permutation, byte-identical legacy.
+            // natural (explicit): identity permutation.
             sym.col_perm = sparse_lu_identity_permutation(n);
         }
         // inv_col_perm[old] = new (validates Q is a proper permutation).
         sym.inv_col_perm = sparse_lu_inverse_permutation(sym.col_perm);
 
-        // SLU-6: compute A^T A column elimination tree from sparsity pattern.
+        // Compute A^T A column elimination tree from sparsity pattern.
         // parent[k] = -1 (root) or k < parent[k] < n.
-        // SLU-7: also build symbolic supernode metadata from A pattern and etree.
+        // Also build symbolic supernode metadata from A pattern and etree.
         // Production GP numeric path uses L-structure DFS (independent of col_etree).
         // The symbolic structure is built from the Q-permuted pattern so that it
         // matches the permuted CSC the numeric phase factorizes.
@@ -4438,12 +4391,12 @@ sparse_lu_symbolic_with_info(
 }
 
 // ---------------------------------------------------------------------------
-// O4: effective-matrix numeric driver.
+// Effective-matrix numeric driver.
 //
 // Builds the matrix the baseline numeric factorization runs on and returns the
 // factorization result with row_perm/Dr/Dc finalized:
-//   - default pivoting: A_eff = column-permuted A (byte-identical to the prior
-//     inline path); row_perm = the dynamic pivoting permutation; Dr/Dc empty.
+//   - default pivoting: A_eff = column-permuted A;
+//     row_perm = the dynamic pivoting permutation; Dr/Dc empty.
 // ---------------------------------------------------------------------------
 namespace sparse_lu_detail {
 
@@ -4474,7 +4427,7 @@ run_effective_baseline_numeric(
     effective_numeric_outcome<Matrix> r;
     const Index n = sym.n;
 
-    // O4.2a: equilibration path (opt-in; default is byte-identical).
+    // Equilibration path (opt-in; default is byte-identical).
     // Computes two-sided max-norm scaling Dr/Dc from original A, builds
     // Aeq = diag(Dr)*A*diag(Dc), then applies the column ordering permutation
     // and runs the existing baseline GP numeric.  Dr/Dc are stored in original
@@ -4498,8 +4451,7 @@ run_effective_baseline_numeric(
         return r;
     }
 
-    // Default path (pivoting untouched, S-C): byte-identical to the prior inline
-    // build + numeric call.
+    // Default path (pivoting untouched).
     r.A_eff     = sparse_lu_make_permuted_csc_storage(A, sym);
     r.max_abs_A = sparse_lu_max_abs_csc(r.A_eff);
     r.num = baseline_sparse_gp_lu_factorize(
@@ -4508,7 +4460,7 @@ run_effective_baseline_numeric(
 }
 
 // ---------------------------------------------------------------------------
-// SLU-L1 L-3 (D-3): structural nnz of a supernodal_lu_storage.
+// Structural nnz of a supernodal_lu_storage.
 //
 // Definition: number of STORED entries of the supernodal representation,
 // excluding alignment padding (panel rows in [row_count, leading_dimension)
@@ -4519,7 +4471,7 @@ run_effective_baseline_numeric(
 //        row_count-1, every column).
 //   - U: explicit diagonal; upper triangle (incl. diagonal) of the diagonal
 //        block + all U_segments entries (off-diagonal-block U rows).
-// Note (D-3, unverified): the panel is a dense model, so exact-zero fill
+// Note (unverified): the panel is a dense model, so exact-zero fill
 // created during elimination is still a stored entry here; MATLAB nnz is
 // value-based and could report fewer if such exact zeros exist.  Whether
 // they actually occur has NOT been verified.
@@ -4560,7 +4512,7 @@ sparse_lu_supernodal_structural_nnz_(
 } // namespace sparse_lu_detail
 
 // ---------------------------------------------------------------------------
-// sparse_lu_numeric -- numeric factorization given symbolic result (SLU-5)
+// sparse_lu_numeric -- numeric factorization given symbolic result
 // Propagates symbolic failure status; validates options independently.
 // Uses the same sparse GP baseline path as sparse_lu_factorize_with_info.
 // ---------------------------------------------------------------------------
@@ -4611,17 +4563,17 @@ sparse_lu_numeric(
             return fac;
         }
 
-        // SLU-D1: resolve auto_select via the shared helper (single
+        // Resolve auto_select via the shared helper (single
         // definition; see resolve_auto_method and the enum comment).
         // Explicit methods pass through unchanged; opt is not modified.
         const sparse_lu_method resolved_method =
             sparse_lu_detail::resolve_auto_method(opt);
-        // SLU-SP1 Phase 2: supernode_panel numeric (left-looking
-        // supernode-panel factorization; design §2; default since SLU-D1).
-        // Default-pivoting path only: equilibration is answered with an honest
+        // supernode_panel numeric (left-looking
+        // supernode-panel factorization).
+        // Default-pivoting path only: equilibration is answered with
         // not_implemented (explicit requests only -- auto_select resolves
         // those option sets to baseline_gp above).  The result is baseline
-        // CSC storage, so the existing solve / IR / LUX consumers work
+        // CSC storage, so the existing solve / IR consumers work
         // unchanged; method_used reports supernode_panel.
         if (resolved_method == sparse_lu_method::supernode_panel) {
             if (opt.equilibration) {
@@ -4660,7 +4612,7 @@ sparse_lu_numeric(
             return fac;
         }
 
-        // O4: build the effective matrix and run the baseline numeric
+        // Build the effective matrix and run the baseline numeric
         // (the column-permuted A, or the equilibrated one).
         sparse_lu_detail::effective_numeric_outcome<Matrix> eff =
             sparse_lu_detail::run_effective_baseline_numeric(A, sym, opt);
@@ -4676,17 +4628,17 @@ sparse_lu_numeric(
                                ? max_abs_U / max_abs_A
                                : real_type(1);
             fac.set_baseline_storage_with_diagnostics_(n, num_result.storage, gf);
-            // SLU-9: store supernode metadata for supernode-aware solve
+            // Store supernode metadata for supernode-aware solve
             fac.set_supernode_info_(sym.supernode_info);
-            // SLU-10: if explicit supernodal requested, build prototype numeric metadata
+            // If explicit supernodal requested, build prototype numeric metadata
             // from actual CSC L/U (not from symbolic panel_row_ind).
             if (opt.method == sparse_lu_method::supernodal) {
-                // SLU-SNA1 P1-B (D-2/D-3/D-4): the supernodal path derives its
+                // The supernodal path derives its
                 // partition from the ACTUAL GP L pattern instead of the A-pattern
-                // approximation (whose empty-set merge degeneracy caused SNQ1/SNQ3).
-                // The retained supernode_info is replaced so gate5 / supernode-aware
-                // consumers see the partition the panels actually use (design §7).
-                // Baseline paths keep the A-pattern info set above (D-3); on builder
+                // approximation.
+                // The retained supernode_info is replaced so supernode-aware
+                // consumers see the partition the panels actually use.
+                // Baseline paths keep the A-pattern info set above; on builder
                 // failure the A-pattern info remains the safe fallback.
                 sparse_lu_supernode_symbolic<Index> sn_sym_l =
                     sparse_lu_build_supernode_symbolic_from_l(
@@ -4697,7 +4649,7 @@ sparse_lu_numeric(
                 sparse_lu_supernode_numeric<T, Index> sn_num =
                     sparse_lu_detail::build_supernode_numeric_from_csc(
                         n, num_result.storage, sn_partition);
-                // SLU-8R.1: Production dense kernel connection.
+                // Production dense kernel connection.
                 // Apply adapter to actual U diagonal blocks from CSC-backed sn_num metadata.
                 // At this step, CSC baseline is still numeric source (transitional phase);
                 // A_eff-origin step below becomes the genuine numeric source.
@@ -4708,8 +4660,8 @@ sparse_lu_numeric(
                         sn_num, kernel_called, kernel_ticks);
                 }
                 fac.set_supernodal_prototype_info_(sn_num, kernel_called, kernel_ticks);
-                // SLU-8R.2: Bootstrap supernodal storage source-of-truth from CSC L/U.
-                // bootstrapped_from_csc = true (values from baseline GP, not §17.2).
+                // Bootstrap supernodal storage source-of-truth from CSC L/U.
+                // bootstrapped_from_csc = true (values from baseline GP, not the supernodal factorization).
                 // source_of_truth_storage = true (factor owns this storage).
                 // true_numeric_source = false at this bootstrap step; set true by A_eff step.
                 // storage_kind changes to supernodal once storage is valid.
@@ -4717,16 +4669,10 @@ sparse_lu_numeric(
                 supernodal_lu_storage<T, Index> sn_storage =
                     sparse_lu_detail::bootstrap_supernodal_storage_from_csc(
                         n, num_result.storage, sn_num, add_alignment_padding);
-                // [SLU-CLN1 C1, 2026-07-05] The transitional §17.2(A)/(B) prototype
-                // pass (run_supernode_panel_leftlooking_update +
-                // run_within_panel_factorization + re-bootstrap) that previously ran
-                // here was REMOVED: its storage mutations were discarded by an
-                // idempotent re-bootstrap (proven bit-exact,
-                // sandbox/tmp/cln1_rebootstrap_idem.cpp), so the production
-                // true-numeric input below is unchanged.  Production §17.2(A)/(B)
+                // The panel update / within-panel factorization
                 // diagnostics live in the supernodal_true_numeric_* (tn) counters.
                 fac.set_supernodal_storage_info_(sn_storage);
-                // SLU-MF2: opt-in self-symbolic dense-front structure for the
+                // Opt-in self-symbolic dense-front structure for the
                 // multifrontal numeric source. Replaces the GP-exact bootstrap
                 // structure with the dense multifrontal (relaxed/AMD) fill so wide
                 // fronts run native. Non-destructive: only when requested and not
@@ -4739,16 +4685,16 @@ sparse_lu_numeric(
                             A_csc, sn_storage, n);
                     if (ss_storage.valid) sn_storage = std::move(ss_storage);
                 }
-                // SLU-8R.5.5: A_eff-origin true numeric source switch.
+                // A_eff-origin true numeric source switch.
                 // Initializes panel_values/U_segments from A_eff and runs interleaved
-                // §17.2(A)/(B) driver. On success, sets sn_storage.true_numeric_source=true
+                // panel update / within-panel factorization driver. On success, sets sn_storage.true_numeric_source=true
                 // and sn_storage.numeric_source_kind=a_eff_true_numeric.
                 // On failure (residual too large, zero pivot, etc.): in-place may-modify
-                // contract (SLU-8R.5.5.2 Option B): panel_values/U_segments may be
+                // contract: panel_values/U_segments may be
                 // modified (zeroed + scatter-filled from A_eff); true_numeric_source
                 // stays false, native solve stays disabled, CSC fallback continues.
                 if (sn_storage.valid) {
-                    // SLU-MF: production numeric source is the multifrontal driver
+                    // Production numeric source is the multifrontal driver
                     // (left-looking retained as opt-in diagnostic).
                     sparse_lu_detail::supernodal_true_numeric_stats<
                         typename vcp::tsparse_scalar::real_type<T>::type> tns =
@@ -4758,7 +4704,7 @@ sparse_lu_numeric(
                     // the new true_numeric_source / numeric_source_kind flags.
                     fac.set_true_numeric_info_(tns, sn_storage);
                 }
-                // SLU-8R.5: finalize supernodal_solve_native based on storage + status.
+                // Finalize supernodal_solve_native based on storage + status.
                 // true_numeric_source is now set by set_true_numeric_info_ if A-origin
                 // factorization succeeded, enabling native solve.
                 fac.set_supernodal_solve_info_();
@@ -4778,10 +4724,10 @@ sparse_lu_numeric(
         info.status  = sparse_lu_status::invalid_input;
         fac.set_info_(info);
     } catch (const std::exception&) {
-        // certified ゲート(SLU-GT1 D1/D3)が正しければ到達しない最終防護網。
-        // 発火は「ゲートの取りこぼし」= 実装上の予期しない状態を意味する。
-        // 数値的特異性は D3 ゲートが throw 前に numerical_singularity /
-        // zero_pivot として報告する(例外網を数値失敗の正規経路にしない)。
+        // Last safety net, not reached if the certified gates are correct.
+        // Firing means "a case the gates missed" = an unexpected state of the implementation.
+        // Numerical singularity is reported by the certified gates as numerical_singularity /
+        // zero_pivot before any throw (the exception net is not made a regular path for numerical failures).
         info.success = false;
         info.status  = sparse_lu_status::internal_error;
         fac.set_info_(info);
@@ -4790,7 +4736,7 @@ sparse_lu_numeric(
 }
 
 // ---------------------------------------------------------------------------
-// sparse_lu_factorize_with_info -- diagnostic API (SLU-5 production path)
+// sparse_lu_factorize_with_info -- diagnostic API (production path)
 // Performs: dimension check -> symbolic -> CSC conversion -> sparse GP numeric.
 // Catches std::bad_alloc and maps it to memory_allocation_failed.
 // ---------------------------------------------------------------------------
@@ -4820,7 +4766,7 @@ sparse_lu_factorize_with_info(
         // Symbolic phase: builds an identity col_perm skeleton for explicit
         // natural and a fill-reducing col_perm for rcm/amd/colamd/nd/ndml
         // (auto_select resolves to nested_dissection_ml inside
-        // sparse_lu_symbolic, D-4).
+        // sparse_lu_symbolic).
         sparse_lu_symbolic_result<Index> sym = sparse_lu_symbolic(A, opt);
         if (!sym.success) {
             info.status = sym.status;
@@ -4828,14 +4774,13 @@ sparse_lu_factorize_with_info(
             return fac;
         }
 
-        // SLU-D1: resolve auto_select via the shared helper (single
+        // Resolve auto_select via the shared helper (single
         // definition; see resolve_auto_method and the enum comment).
         // Explicit methods pass through unchanged; opt is not modified.
         const sparse_lu_method resolved_method =
             sparse_lu_detail::resolve_auto_method(opt);
-        // SLU-SP1 Phase 2: supernode_panel numeric (same contract and
-        // wiring as the matching branch in sparse_lu_numeric -- see there;
-        // default since SLU-D1, auto_select resolved by the same helper).
+        // supernode_panel numeric (same contract and
+        // wiring as the matching branch in sparse_lu_numeric -- see there).
         if (resolved_method == sparse_lu_method::supernode_panel) {
             if (opt.equilibration) {
                 info.success = false;
@@ -4873,8 +4818,8 @@ sparse_lu_factorize_with_info(
             return fac;
         }
 
-        // O4: build the effective matrix and run the baseline numeric.  Default
-        // pivoting -> column-permuted A (byte-identical to before).
+        // Build the effective matrix and run the baseline numeric.  Default
+        // pivoting -> column-permuted A.
         sparse_lu_detail::effective_numeric_outcome<Matrix> eff =
             sparse_lu_detail::run_effective_baseline_numeric(A, sym, opt);
         const csc_storage<T, Index>& A_csc = eff.A_eff;
@@ -4882,7 +4827,7 @@ sparse_lu_factorize_with_info(
         // Track max_abs(A_effective) for growth_factor = max|U| / max|A_eff|.
         const real_type max_abs_A = eff.max_abs_A;
 
-        // SLU-5: sparse GP baseline factorization (production path).
+        // Sparse GP baseline factorization (production path).
         sparse_lu_detail::baseline_reference_factorize_result<T, Index>& num_result =
             eff.num;
 
@@ -4894,12 +4839,12 @@ sparse_lu_factorize_with_info(
                                : real_type(1);
             fac.set_baseline_storage_with_diagnostics_(
                 info.n, num_result.storage, gf);
-            // SLU-9: store supernode metadata for supernode-aware solve
+            // Store supernode metadata for supernode-aware solve
             fac.set_supernode_info_(sym.supernode_info);
-            // SLU-10: if explicit supernodal requested, build prototype numeric metadata
+            // If explicit supernodal requested, build prototype numeric metadata
             // from actual CSC L/U (not from symbolic panel_row_ind).
             if (opt.method == sparse_lu_method::supernodal) {
-                // SLU-SNA1 P1-B (D-2/D-3/D-4): L-pattern partition for the
+                // L-pattern partition for the
                 // supernodal path; same wiring as sparse_lu_numeric (see there).
                 sparse_lu_supernode_symbolic<Index> sn_sym_l =
                     sparse_lu_build_supernode_symbolic_from_l(
@@ -4910,7 +4855,7 @@ sparse_lu_factorize_with_info(
                 sparse_lu_supernode_numeric<T, Index> sn_num =
                     sparse_lu_detail::build_supernode_numeric_from_csc(
                         info.n, num_result.storage, sn_partition);
-                // SLU-8R.1: Production dense kernel connection.
+                // Production dense kernel connection.
                 // Apply adapter to actual U diagonal blocks from CSC-backed sn_num metadata.
                 // At this step, CSC baseline is still numeric source (transitional phase);
                 // A_eff-origin step below becomes the genuine numeric source.
@@ -4921,8 +4866,8 @@ sparse_lu_factorize_with_info(
                         sn_num, kernel_called, kernel_ticks);
                 }
                 fac.set_supernodal_prototype_info_(sn_num, kernel_called, kernel_ticks);
-                // SLU-8R.2: Bootstrap supernodal storage source-of-truth from CSC L/U.
-                // bootstrapped_from_csc = true (values from baseline GP, not §17.2).
+                // Bootstrap supernodal storage source-of-truth from CSC L/U.
+                // bootstrapped_from_csc = true (values from baseline GP, not the supernodal factorization).
                 // source_of_truth_storage = true (factor owns this storage).
                 // true_numeric_source = false at this bootstrap step; set true by A_eff step.
                 // storage_kind changes to supernodal once storage is valid.
@@ -4930,12 +4875,8 @@ sparse_lu_factorize_with_info(
                 supernodal_lu_storage<T, Index> sn_storage =
                     sparse_lu_detail::bootstrap_supernodal_storage_from_csc(
                         info.n, num_result.storage, sn_num, add_alignment_padding);
-                // [SLU-CLN1 C1, 2026-07-05] Transitional §17.2(A)/(B) prototype pass
-                // REMOVED (see the matching block in sparse_lu_numeric): its output
-                // was discarded by an idempotent re-bootstrap, so the production
-                // true-numeric input below is unchanged.
                 fac.set_supernodal_storage_info_(sn_storage);
-                // SLU-MF2: opt-in self-symbolic dense-front structure (see the
+                // Opt-in self-symbolic dense-front structure (see the
                 // matching block in sparse_lu_factorize). Non-destructive.
                 if (sn_storage.valid && opt.supernodal_self_symbolic &&
                     !opt.supernodal_numeric_diagnostic_leftlooking) {
@@ -4944,12 +4885,12 @@ sparse_lu_factorize_with_info(
                             A_csc, sn_storage, info.n);
                     if (ss_storage.valid) sn_storage = std::move(ss_storage);
                 }
-                // SLU-8R.5.5: A_eff-origin true numeric source switch.
-                // In-place may-modify contract (SLU-8R.5.5.2 Option B):
+                // A_eff-origin true numeric source switch.
+                // In-place may-modify contract:
                 //   panel_values/U_segments may be modified regardless of outcome.
                 //   On failure: true_numeric_source stays false, native solve disabled.
                 if (sn_storage.valid) {
-                    // SLU-MF: production numeric source is the multifrontal driver
+                    // Production numeric source is the multifrontal driver
                     // (left-looking retained as opt-in diagnostic).
                     sparse_lu_detail::supernodal_true_numeric_stats<
                         typename vcp::tsparse_scalar::real_type<T>::type> tns =
@@ -4957,7 +4898,7 @@ sparse_lu_factorize_with_info(
                             A_csc, num_result.storage, sn_storage, opt);
                     fac.set_true_numeric_info_(tns, sn_storage);
                 }
-                // SLU-8R.5: finalize supernodal_solve_native based on storage + status.
+                // Finalize supernodal_solve_native based on storage + status.
                 fac.set_supernodal_solve_info_();
             }
         } else {
@@ -4972,18 +4913,18 @@ sparse_lu_factorize_with_info(
         fac.set_info_(info);
     } catch (const vcp::error&) {
         // Covers invalid_argument / index_error / state_error from conversion:
-        //   - out-of-range COO entry      → invalid_input
-        //   - inconsistent COO buffers    → invalid_input
-        //   - duplicate permutation entry → invalid_input
-        //   - unsupported finalized format → invalid_input
+        //   - out-of-range COO entry      -> invalid_input
+        //   - inconsistent COO buffers    -> invalid_input
+        //   - duplicate permutation entry -> invalid_input
+        //   - unsupported finalized format -> invalid_input
         info.success = false;
         info.status  = sparse_lu_status::invalid_input;
         fac.set_info_(info);
     } catch (const std::exception&) {
-        // certified ゲート(SLU-GT1 D1/D3)が正しければ到達しない最終防護網。
-        // 発火は「ゲートの取りこぼし」= 実装上の予期しない状態を意味する。
-        // 数値的特異性は D3 ゲートが throw 前に numerical_singularity /
-        // zero_pivot として報告する(例外網を数値失敗の正規経路にしない)。
+        // Last safety net, not reached if the certified gates are correct.
+        // Firing means "a case the gates missed" = an unexpected state of the implementation.
+        // Numerical singularity is reported by the certified gates as numerical_singularity /
+        // zero_pivot before any throw (the exception net is not made a regular path for numerical failures).
         info.success = false;
         info.status  = sparse_lu_status::internal_error;
         fac.set_info_(info);
@@ -5014,7 +4955,7 @@ sparse_lu_factorize(
 }
 
 // ===========================================================================
-// O4.1a: iterative refinement (IR) -- solve-time post-process.
+// Iterative refinement (IR) -- solve-time post-process.
 // Injected here, after the factorization class, the CSC convert helpers, and
 // the baseline solve impl are all available.
 // ===========================================================================

@@ -16,7 +16,7 @@
 
 #include <vcp/error.hpp>
 
-// SPOMP-1 (design §2, D-1): two-stage OpenMP guard (replicated per file so
+// Two-stage OpenMP guard (replicated per file so
 // each header stands alone; same block as spmats.hpp / tsparse_blas.hpp).
 #ifdef VCP_NOMP
 #  ifndef VCP_SPARSE_NOMP
@@ -113,7 +113,7 @@ namespace vcp {
 		}
 
 		// -------------------------------------------------------------------
-		// SPOMP-1 (design §4.1, D-9): two-pass parallel CSR builders.
+		// Two-pass parallel CSR builders.
 		// PURE ADDITIONS -- the emit-style kernels above are untouched and
 		// keep serving every existing caller.  Output nnz is value-dependent
 		// (exact zeros are dropped), so a one-pass parallel emit cannot fix
@@ -132,8 +132,8 @@ namespace vcp {
 		// thread count and satisfies the same output contract as the emit
 		// kernels (ascending rows, ascending columns within a row,
 		// duplicate-merged, exact-zero-free).  Exceptions are captured once
-		// (atomic election) and rethrown outside the region (design §6-1);
-		// loop variables are signed (design §6-2).  When
+		// (atomic election) and rethrown outside the region;
+		// loop variables are signed.  When
 		// VCP_SPARSE_USE_OPENMP == 0 this runs as a single block,
 		// sequentially, with the same operation sequence.
 		// -------------------------------------------------------------------

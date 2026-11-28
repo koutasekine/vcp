@@ -1,21 +1,18 @@
 // vcp/bfem/rt/rt_assemble.hpp
 // RT Layer 3: cross-family global assemblers and global scalars
-// (K3, K4, K5, K7, K8, K9 -- free functions, Q4/Q8).
-//
-// Conforms to: RT-L3 external design v0.2 (section 5) and
-//              RT-L3 internal design v0.2 (section 4).
+// (K3, K4, K5, K7, K8, K9 -- free functions).
 //
 // Contracts:
 //  - same-mesh: both spaces must be built from the same mesh; checked by
-//    element/vertex counts (identity itself is a documented contract, Q2);
+//    element/vertex counts (identity itself is a documented contract);
 //    violation raises vcp::invalid_argument.
 //  - the free functions borrow dofmaps and geometry from the spaces and run
-//    their OWN element op and buffers ("do not mutate the space", external
-//    design section 5). Per-call setup allocation is allowed; the element
-//    loop is allocation free from the second element on (A-2 / RK-5).
+//    their OWN element op and buffers ("do not mutate the space").
+//    Per-call setup allocation is allowed; the element
+//    loop is allocation free from the second element on.
 //  - element-order accumulation, deterministic combination, SP rules as in
 //    the single-family assemblers.
-//  - scatter: the RT side runs SIGNED (Y2 general kernels / the two-dofmap
+//  - scatter: the RT side runs SIGNED (general kernels of dofmap.hpp / the two-dofmap
 //    mixed form below); fe and broken sides are identity.
 //  - the returned sparse matrix uses the ROW side space's SP policy.
 
@@ -42,8 +39,7 @@ namespace vcp {
 namespace bfem {
 namespace detail {
 
-// two-dofmap (row x column) general scatter -- the Y2 mixed form of the
-// promotion (RT-L3 internal design 2.3). Signs come from BOTH sides'
+// two-dofmap (row x column) general scatter. Signs come from BOTH sides'
 // dof_sign; identity-family maps return the constant +1.
 template <typename T, typename Buf, typename Loc, typename DMR, typename DMC>
 void scatter_matrix_general2(const DMR& dmr, const DMC& dmc, int e,
@@ -79,7 +75,7 @@ void rt_gather_fe(const dofmap<D>& dm, int e, const vcp::matrix<T, P>& g,
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// K3 (H2): rows = broken P_l, cols = RT^k; entries (div sigma_j, q_i)
+// K3: rows = broken P_l, cols = RT^k; entries (div sigma_j, q_i)
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SPB, class SPR>
 vcp::spmatrix<T, SPB> assemble_div_mass(broken_space<D, T, P, SPB>& bs,
@@ -100,7 +96,7 @@ vcp::spmatrix<T, SPB> assemble_div_mass(broken_space<D, T, P, SPB>& bs,
     const int nt = bs.num_elements();
     int nrun = 1;
     std::vector<detail::coo_buffer<T> > tbuf;
-    { // OMP-E1: capture exceptions thrown inside the OpenMP region
+    { // capture exceptions thrown inside the OpenMP region
     std::atomic<bool> omp_caught(false);
     std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -141,7 +137,7 @@ catch (...) {
 }
     }
     if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-    } // OMP-E1
+    } // end of the exception-capturing block
     buf.append_all(tbuf, nrun);
 #else
     for (int e = 0; e < bs.num_elements(); ++e) {
@@ -155,7 +151,7 @@ catch (...) {
 }
 
 // ---------------------------------------------------------------------------
-// K4 (H3): rows = RT^k, cols = V_h^m (m >= 1); entries (sigma_j, grad psi_a)
+// K4: rows = RT^k, cols = V_h^m (m >= 1); entries (sigma_j, grad psi_a)
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SPR, class SPF>
 vcp::spmatrix<T, SPR> assemble_cross_grad(rt_space<D, T, P, SPR>& rs,
@@ -178,7 +174,7 @@ vcp::spmatrix<T, SPR> assemble_cross_grad(rt_space<D, T, P, SPR>& rs,
     const int nt = rs.num_elements();
     int nrun = 1;
     std::vector<detail::coo_buffer<T> > tbuf;
-    { // OMP-E1: capture exceptions thrown inside the OpenMP region
+    { // capture exceptions thrown inside the OpenMP region
     std::atomic<bool> omp_caught(false);
     std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -219,7 +215,7 @@ catch (...) {
 }
     }
     if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-    } // OMP-E1
+    } // end of the exception-capturing block
     buf.append_all(tbuf, nrun);
 #else
     for (int e = 0; e < rs.num_elements(); ++e) {
@@ -233,7 +229,7 @@ catch (...) {
 }
 
 // ---------------------------------------------------------------------------
-// K5 (H4): global scalars
+// K5: global scalars
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SPR, class SPF>
 T flux_error_sq(rt_space<D, T, P, SPR>& rs, const rt_field<D, T, P>& sig,
@@ -252,7 +248,7 @@ T flux_error_sq(rt_space<D, T, P, SPR>& rs, const rt_field<D, T, P>& sig,
     sloc.c.assign(static_cast<std::size_t>(rs.dofs().local_size()), T(0));
     bpoly<D, T> uloc;
     T acc(0);
-    for (int e = 0; e < rs.num_elements(); ++e) {        // element order (X9)
+    for (int e = 0; e < rs.num_elements(); ++e) {        // element order
         op.set_geometry(rs.geometry(e));
         detail::gather_general(rs.dofs(), e, sig.coeffs(), sloc.c.data(),
                                rs.dofs().local_size());
@@ -294,7 +290,7 @@ T div_residual_sq(rt_space<D, T, P, SPR>& rs, const rt_field<D, T, P>& sig,
 }
 
 // ---------------------------------------------------------------------------
-// K7 (v0.2): KKT right hand side f_v -- g_i = (f(u_h), q_i), q in broken P_l
+// K7: KKT right hand side f_v -- g_i = (f(u_h), q_i), q in broken P_l
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SPB, class SPF>
 vcp::matrix<T, P> broken_load(broken_space<D, T, P, SPB>& bs, const poly1<T>& f,
@@ -325,11 +321,11 @@ vcp::matrix<T, P> broken_load(broken_space<D, T, P, SPB>& bs, const poly1<T>& f,
 }
 
 // ---------------------------------------------------------------------------
-// K8 (v0.2): || f(u_h) - Pi_{M_l} f(u_h) ||^2_{L2(Omega)}.
-// Element contribution (external design section 5):
+// K8: || f(u_h) - Pi_{M_l} f(u_h) ||^2_{L2(Omega)}.
+// Element contribution:
 //   (w, w)_T - D! inv_absdet (f_{v,T}^T Mhat^{-1} f_{v,T}),   w = f(u_h),
 // with Mhat^{-1} the EXACT inverse reference mass (typed T-R7). ZERO added
-// divisions (RK-6); interval T yields a rigorous enclosure.
+// divisions; interval T yields a rigorous enclosure.
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SPB, class SPF>
 T projection_error_sq(broken_space<D, T, P, SPB>& bs, const poly1<T>& f,
@@ -372,7 +368,7 @@ T projection_error_sq(broken_space<D, T, P, SPB>& bs, const poly1<T>& f,
 }
 
 // ---------------------------------------------------------------------------
-// K9 (v0.2): B_{ij} = (phi_i, q_j); rows = fe (degree m), cols = broken P_l
+// K9: B_{ij} = (phi_i, q_j); rows = fe (degree m), cols = broken P_l
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SPF, class SPB>
 vcp::spmatrix<T, SPF> assemble_mixed_mass(fe_space<D, T, P, SPF>& fs, int m,
@@ -395,7 +391,7 @@ vcp::spmatrix<T, SPF> assemble_mixed_mass(fe_space<D, T, P, SPF>& fs, int m,
     const int nt = bs.num_elements();
     int nrun = 1;
     std::vector<detail::coo_buffer<T> > tbuf;
-    { // OMP-E1: capture exceptions thrown inside the OpenMP region
+    { // capture exceptions thrown inside the OpenMP region
     std::atomic<bool> omp_caught(false);
     std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -440,7 +436,7 @@ catch (...) {
 }
     }
     if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-    } // OMP-E1
+    } // end of the exception-capturing block
     buf.append_all(tbuf, nrun);
 #else
     for (int e = 0; e < bs.num_elements(); ++e) {

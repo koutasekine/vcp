@@ -9,43 +9,41 @@
 #define VCP_TSPARSE_DENSE_SCHUR_DRIVER_HPP
 
 // ---------------------------------------------------------------------------
-// EIG-2 Phase 3: dense nonsymmetric eigensolver driver (D-13 / D-15 kill)
+// Dense nonsymmetric eigensolver driver
 //
-// Pipeline (EIG-2 design §5, incl. the 2026-07-06 G-1.1 revision (3)):
+// Pipeline:
 //   radix-2 diagonal balancing (dgebal 'S' style; exact FP similarity)
 //     -> Householder Hessenberg reduction (orthogonal accumulation Q0)
-//     -> real Schur core (tsparse_real_schur.hpp; 30*m cap, honest failure)
+//     -> real Schur core (tsparse_real_schur.hpp; 30*m cap)
 //     -> real eigenvectors by quasi-triangular back-substitution (dtrevc-like)
 //        back-transformed v = D * Q0 * Z * y and normalized.
 //
 // Result contract (existing dense_eigen_result<T>):
 //   * eigenvalues / eigenvectors carry the REAL eigenvalues (1x1 Schur blocks)
 //     with their vectors; residuals are exact lambda-space residuals against
-//     the ORIGINAL input matrix (EIG-0 C-1 evidence).
+//     the ORIGINAL input matrix.
 //   * complex conjugate pairs (certified 2x2 blocks) cannot be represented as
 //     converged pairs by the real-only result API.  They are reported through
 //     complex_eigenvalues as diagnostics and force converged=false with an
-//     explicit reason (honest non-convergence; a complex eigenpair API is
-//     EIG-3/EIG-4 scope).  This is what keeps the strongly non-normal cases
-//     (e.g. toep n=200, eigenvalue condition ~3^100) honest: any backward
+//     explicit reason.
+//     This matters for the strongly non-normal cases
+//     (e.g. toep n=200, eigenvalue condition ~3^100): any backward
 //     stable method scatters such spectra into complex pairs, and pretending
 //     the real subset converged would be a set-selection lie.
 //   * converged=true requires: Schur success AND no complex pairs AND every
 //     returned pair passing the legacy dense acceptance
-//     max residual <= max(tol, tol*n*10) (the pre-existing dense scale,
-//     documented per C-1).
+//     max residual <= max(tol, tol*n*10) (the dense scale).
 //
-// Balancing note (approval condition, G-1.1 (3)): scaling factors are exact
+// Balancing note: scaling factors are exact
 // powers of two (radix-2), so D^-1 A D is an EXACT floating-point similarity
 // for double/dd/mpfr and an exact point scaling for kv::interval.  The
 // permutation part of gebal is NOT adopted: it only short-circuits already
-// isolated eigenvalues (a performance nicety), while the correctness need —
-// killing scale-gradient-induced ill conditioning — is covered by scaling
-// alone; omitting it keeps the back-transform a pure diagonal.  (Reported as
-// the implementer decision requested by the approval record.)
+// isolated eigenvalues (a performance nicety), while the correctness need --
+// killing scale-gradient-induced ill conditioning -- is covered by scaling
+// alone; omitting it keeps the back-transform a pure diagonal.
 //
-// T-generic under SLU-GT1 P1-P6; every success-side gate is certified, and
-// non-certifiable situations degrade to honest failure.
+// T-generic; every success-side gate is certified, and
+// non-certifiable situations degrade to failure.
 // ---------------------------------------------------------------------------
 
 #include <cstddef>
@@ -118,7 +116,7 @@ namespace vcp {
 			// Householder Hessenberg reduction with orthogonal accumulation:
 			// A <- Q0^T A Q0 (upper Hessenberg, exact zeros below the subdiagonal).
 			// Returns false when a nonzero column cannot be certifiably eliminated
-			// (interval-only situation -> the caller fails honestly).
+			// (interval-only situation -> the caller fails).
 			template <typename T>
 			bool hessenberg_reduce_(std::vector<std::vector<T> >& A,
 			                        std::vector<std::vector<T> >& Q0) {
@@ -271,13 +269,12 @@ namespace vcp {
 			}
 
 			// ---------------------------------------------------------------
-			// EIG-4 T-3 helpers (allow_complex_pairs opt-in; the legacy
-			// real_schur_eig_dense below is byte-untouched)
+			// Helpers for the allow_complex_pairs opt-in
 			// ---------------------------------------------------------------
 
 			// small dense Gaussian solve with partial pivoting (nun <= 4).
-			// false = pivot not certifiably nonzero (caller falls back to an
-			// honest per-pair failure).
+			// false = pivot not certifiably nonzero (caller falls back to a
+			// per-pair failure).
 			template <typename T>
 			bool gauss_solve_small_(std::vector<std::vector<T> > M2,
 			                        std::vector<T> b, std::vector<T>& x) {
@@ -310,11 +307,11 @@ namespace vcp {
 
 			// 2-column invariant subspace of the quasi-triangular S for the
 			// 2x2 block at rows/cols (p, p+1):  S Y = Y B,  Y[p..p+1] = I2,
-			// rows above solved upward in REAL arithmetic (D4-3: no complex
+			// rows above solved upward in REAL arithmetic (no complex
 			// scalar type).  1x1 pivot row j: y_j (B - S_jj I) = rhs_j (2x2
 			// solve; det = (mean-S_jj)^2 + q^2 > 0 for a certified pair).
 			// 2x2 pivot block C: Sylvester C X - X B = -RHS (4x4 solve).
-			// false = some pivot not certifiably solvable (honest failure).
+			// false = some pivot not certifiably solvable.
 			template <typename T>
 			bool schur_pair_subspace_(const std::vector<std::vector<T> >& S,
 			                          const std::size_t p,
@@ -408,7 +405,7 @@ namespace vcp {
 				return result;
 			}
 
-			// 3. real Schur core (30*m cap, honest failure)
+			// 3. real Schur core (30*m cap)
 			vcp::tsparse_real_schur::real_schur_result<T> schur =
 				vcp::tsparse_real_schur::real_schur_decompose<T>(B, true);
 			result.iterations = schur.iterations;
@@ -469,7 +466,7 @@ namespace vcp {
 				result.eigenvectors.push_back(v);
 			}
 
-			// 6. C-1 residuals against the ORIGINAL matrix
+			// 6. residuals against the ORIGINAL matrix
 			R max_res(0);
 			result.residuals.reserve(result.eigenvalues.size());
 			for (std::size_t idx = 0; idx < result.eigenvalues.size(); idx++) {
@@ -487,8 +484,8 @@ namespace vcp {
 			}
 			result.residual_norm = max_res;
 
-			// 7. converged verdict (C-1; legacy dense acceptance scale
-			//    max(tol, tol * n * 10) — the pre-existing qr_eig_dense convention)
+			// 7. converged verdict (legacy dense acceptance scale
+			//    max(tol, tol * n * 10) -- the pre-existing qr_eig_dense convention)
 			R residual_limit = tol;
 			{
 				const R tol_n = tol * R(static_cast<double>(m) * 10.0);
@@ -500,7 +497,7 @@ namespace vcp {
 				result.converged = false;
 				reason = "complex conjugate pairs present (" + std::to_string(complex_pairs)
 				       + "): real-only dense eig_result cannot return them as converged pairs"
-				         " (complex eigenpair API = EIG-3/EIG-4); honest not_converged";
+				         "; reported as not converged";
 			} else if (!residuals_pass) {
 				result.converged = false;
 				reason = vectors_ok ? "" : "eigenvector back-substitution not certifiable";
@@ -513,11 +510,10 @@ namespace vcp {
 		}
 
 		// -------------------------------------------------------------------
-		// EIG-4 T-3 (allow_complex_pairs opt-in): full-spectrum dense
-		// nonsymmetric eigensolver WITH complex-pair return.  The legacy
-		// real_schur_eig_dense above is byte-untouched (B-26/B-27); this
-		// function reuses the same detail helpers and repeats its skeleton
-		// with the pair extension.  All arithmetic is real (D4-3).
+		// Opt-in (allow_complex_pairs): full-spectrum dense
+		// nonsymmetric eigensolver WITH complex-pair return.  It reuses the
+		// detail helpers of real_schur_eig_dense above and repeats its skeleton
+		// with the pair extension.  All arithmetic is real.
 		//
 		// Pair convention (matches eig_result::eigenvalues_imag):
 		//   pair_re/pair_im (im > 0), pair_u/pair_v = real/imag parts of the
@@ -688,7 +684,7 @@ namespace vcp {
 				pairs.pair_res.push_back(tsparse_scalar::sqrt_value(rs));
 			}
 
-			// 6. C-1 residuals of the real pairs (legacy)
+			// 6. residuals of the real pairs (legacy)
 			R max_res(0);
 			result.residuals.reserve(result.eigenvalues.size());
 			for (std::size_t idx = 0; idx < result.eigenvalues.size(); idx++) {
@@ -710,7 +706,7 @@ namespace vcp {
 
 			// 7. verdict: legacy dense acceptance scale max(tol, tol*n*10),
 			//    with pairs counted in (a pair that could not be certifiably
-			//    lifted keeps converged = false; honest reason)
+			//    lifted keeps converged = false)
 			R residual_limit = tol;
 			{
 				const R tol_n = tol * R(static_cast<double>(m) * 10.0);

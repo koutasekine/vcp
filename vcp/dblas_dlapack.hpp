@@ -87,7 +87,7 @@ extern "C" {
 
 	void dgemm_(const char*, const char*, const int*, const int*, const int*, const double*,
 		const double*, const int*, const double*, const int*, const double*, double*, const int*);
-	// TBF-1: GEMMT routine-name variants.  Both operations are identical
+	// GEMMT routine-name variants.  Both operations are identical
 	// (general product, triangular part of C updated only); the linked BLAS
 	// provides one name or the other:
 	//   dgemmtr_ (standard, LAPACK >= 3.12): netlib LAPACK >= 3.12 [x in MKL,

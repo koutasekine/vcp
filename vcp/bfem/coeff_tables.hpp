@@ -2,9 +2,6 @@
 // Layer 0: exact rational coefficient tables (T1-T5) and the shared,
 // type independent registry coeff_registry<D>.
 //
-// Conforms to: L0 external design v0.3 (sections 3.4, 4) and
-//              L0 internal design v0.3 (sections 5, 7).
-//
 // All tables are immutable after construction and normalized as coefficients
 // of |T| (reference simplex values). No floating point appears here.
 
@@ -56,7 +53,7 @@ private:
 // T3: degree elevation table (sparse, scatter rows per source alpha).
 // Application semantics: c^m = E c^n, (c^m)_beta = sum_alpha E_{beta,alpha} (c^n)_alpha.
 // Row i (source rank) lists the C(m-n+D, D) targets it contributes to.
-// Row pointers are implicit: row length is constant (internal design 5.3).
+// Row pointers are implicit: row length is constant.
 // ---------------------------------------------------------------------------
 template <int D>
 class elevation_table {
@@ -116,7 +113,7 @@ private:
 // T4: product coefficient table (dense coefficients + precomputed target
 // ranks).  B^a_alpha * B^b_beta = c(alpha,beta) * B^{a+b}_{alpha+beta}.
 // The precomputed int targets remove all rank computation from the Layer 1
-// convolution loop (internal design 5.4).
+// convolution loop.
 // ---------------------------------------------------------------------------
 template <int D>
 class product_table {
@@ -195,8 +192,7 @@ private:
 // coeff_registry<D>: type independent, process shared registry (rational
 // stage of the two stage cache). All members are lazily generated and cached;
 // returned references stay valid until program termination.
-// Thread safety: one mutex per D; generation happens while holding the lock
-// (internal design 7.1).
+// Thread safety: one mutex per D; generation happens while holding the lock.
 // ---------------------------------------------------------------------------
 template <int D>
 class coeff_registry {
@@ -249,7 +245,7 @@ public:
         });
     }
 
-    // U1: shared index_map cache (every layer references the same instance)
+    // shared index_map cache (every layer references the same instance)
     static const index_map<D>& indices(int n) {
         check_deg(n, "indices");
         state& s = st();
@@ -258,8 +254,8 @@ public:
     }
 
 private:
-    // L4: the vessel is the shared detail::table_cache (one mutex per
-    // registry, unchanged granularity; generation code untouched)
+    // the vessel is the shared detail::table_cache (one mutex per
+    // registry)
     struct maps {
         detail::table_cache<int, index_map<D> > imaps;
         detail::table_cache<int, rational> integrals;
@@ -287,8 +283,8 @@ private:
         });
     }
 
-    // unrank all multi indices of degree n once (internal design 5.2:
-    // repeated unrank calls inside generation loops are forbidden)
+    // unrank all multi indices of degree n once (repeated unrank
+    // calls inside generation loops are forbidden)
     static std::vector<multi_index<D> > all_indices(const index_map<D>& im) {
         std::vector<multi_index<D> > v;
         v.reserve(static_cast<std::size_t>(im.size()));

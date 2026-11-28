@@ -1,9 +1,9 @@
 // vcp/bfem/meshgen_rational.hpp
-// MG-3 (A0): public alias for the exact rational scalar of the meshgen /
-// conversion / exact-IO track (design MG-3 v1.1, section 3, ruling R1), plus
+// Public alias for the exact rational scalar of the meshgen /
+// conversion / exact-IO headers, plus
 // a string parser convenience built on bigint::from_string.
 //
-// Lexical policy (design section 5.4): no decimal literals, no floating
+// Lexical policy: no decimal literals, no floating
 // point type tokens, integer literals only.
 
 #ifndef VCP_BFEM_MESHGEN_RATIONAL_HPP
@@ -16,9 +16,9 @@
 namespace vcp {
 namespace bfem {
 
-// R1: the canonical exact rational type of the exact meshing pipeline.
+// The canonical exact rational type of the exact meshing pipeline.
 // (rational.hpp already exposes the same alias; restated here so that this
-// header is the documented public entry point of the MG-3 track.)
+// header is the documented public entry point.)
 typedef detail::rational rational;
 
 // Parses "num/den" or "num" (decimal, optional leading '+'/'-' on either

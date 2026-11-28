@@ -44,10 +44,8 @@ std::vector<T> deterministic_start_vector(const std::size_t n, const unsigned in
 }
 
 // ---------------------------------------------------------------------------
-// Result package of a Lanczos-type core (kept for callers; the plain-restart
-// cores lanczos_eigs / lanczos_eigs_standard / lanczos_eigs_standard_si_ that
-// produced it were removed in EIG-T1 T-6 -- the thick-restart kernel
-// tsparse_thick_restart_lanczos.hpp replaced them).
+// Result package of a Lanczos-type core (kept for callers; the solver is the
+// thick-restart kernel in tsparse_thick_restart_lanczos.hpp).
 // ---------------------------------------------------------------------------
 template <typename T, class ApplyA>
 struct lanczos_result_package {

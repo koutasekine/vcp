@@ -1,37 +1,34 @@
 // vcp/bfem/rt/rt_element_op.hpp
 // RT Layer 2: element operations rt_element_op<D,T,P> (RG1-RG6).
 //
-// Conforms to: RT-L2 external design v0.2 (sections 1, 2, 3) and
-//              RT-L2 internal design v0.2 (sections 2-7).
-//
-// Piola decomposition (external design 1.1, normative): with
-// sigma o F = (1/det) B sigma_hat (signed det, W-RT2), every local quantity
-// factors into "geometry factor x RT-L0 reference table":
+// Piola decomposition (normative): with
+// sigma o F = (1/det) B sigma_hat (signed det), every local quantity
+// factors into "geometry factor x RT reference table":
 //   RT mass   : inv_absdet * c_D * sum_{dd'} G_{dd'} R^{(dd')}      (T-R4)
 //   div mass  : orient * c_D * DivM                                  (T-R5)
 //   cross     : orient * c_D * X'                                    (T-R6')
 //   div sigma : coefficients = inv_det_signed * (DivCoef c)          (T-R2)
 // c_D = 1/D! (static constant via rational_to), G = B^T B.
 //
-// D generalization (phase 5c, D5C-5): every formula above is dimension
+// D generalization: every formula above is dimension
 // uniform (the cross identity (B sigma_hat) . (B^{-T} grad_hat v_hat) =
 // sigma_hat . grad_hat v_hat is metric free; the mass carries (1/|det|) G;
 // div carries orient c_D). D = 3 only changes the block counts: G = B^T B
 // has 6 independent components, c_D = 1/3! = 1/6, and the local mass
 // counting norm becomes 6 dim^2 + O(dim) (upper-triangle fold of 6 blocks;
-// 2D stays 3 dim^2 + 3, S-RT2-3 unchanged).
+// 2D stays 3 dim^2 + 3).
 //
-// Division contract (W-RT1, RC-1): THIS LAYER ADDS NO DIVISION. All inverse
-// factors are products of the single L2 geometry division (inv_det). The
-// counting test bfem_rt_l2_count_tests.cpp enforces this mechanically.
+// Division contract: THIS LAYER ADDS NO DIVISION. All inverse
+// factors are products of the single division of the element geometry
+// (inv_det).
 //
-// Sign contract (W-RT2): kernels are sign-free with respect to the global
+// Sign contract: kernels are sign-free with respect to the global
 // edge orientation; only the orient factor of the element appears here.
-// RT-L3's signed scatter/gather applies the inter-element signs.
+// The signed scatter/gather of rt_space applies the inter-element signs.
 //
 // Thread model: one instance is NOT thread safe; clone per thread (the
 // shared registries are safe). Buffers are reused; the element loop is
-// allocation free from the second element on (RC-7).
+// allocation free from the second element on.
 
 #ifndef VCP_BFEM_RT_RT_ELEMENT_OP_HPP
 #define VCP_BFEM_RT_RT_ELEMENT_OP_HPP
@@ -54,9 +51,9 @@ namespace vcp {
 namespace bfem {
 
 // -------------------------------------------------------------------------
-// rt_local_coeffs<T> (external design 2.1): local RT field coefficients in
-// the reference DOF basis, canonical order (RT-L0 section 1.1). No signs
-// applied (RT-L3 absorbs them).
+// rt_local_coeffs<T>: local RT field coefficients in
+// the reference DOF basis, canonical order. No signs
+// applied (rt_space absorbs them).
 // -------------------------------------------------------------------------
 template <typename T>
 struct rt_local_coeffs {
@@ -73,7 +70,7 @@ public:
           G_(), f_mass_(), f_div_(), inv_det_signed_(), gp_(),
           dbuf_(), sbuf_(), geometry_set_(false) {}
 
-    // rt_geom_factors (internal design 2): multiplications and sign flips
+    // rt_geom_factors: multiplications and sign flips
     // only -- the single division of the element already happened inside
     // element_geometry::from_vertices.
     void set_geometry(const element_geometry<D, T>& g) {
@@ -131,7 +128,7 @@ public:
     }
 
     // ---- RG2: local div mass, N(D,l) x dim(k); rows = broken P_l test side
-    //      (barycentric definition, W-RT9) ----
+    //      (barycentric definition) ----
     void local_div_mass(int k, int l, vcp::matrix<T, P>& out) {
         require_geometry();
         check_k(k, "local_div_mass");
@@ -146,7 +143,7 @@ public:
     }
 
     // ---- RG3: local cross (sigma_j, grad psi_alpha), dim(k) x N(D,n);
-    //      rows = RT side (W-RT6); computed via T-R6' (W-RT3) ----
+    //      rows = RT side; computed via T-R6' ----
     void local_cross_grad(int k, int n, vcp::matrix<T, P>& out) {
         require_geometry();
         check_k(k, "local_cross_grad");
@@ -178,8 +175,8 @@ public:
         }
     }
 
-    // ---- RG5: || sigma_h - grad u_h ||^2_{L2(T)} (W-RT4) ----
-    // = M_ss - 2 C_su + S_uu; n = 0 (constant u) returns M_ss only (B-1).
+    // ---- RG5: || sigma_h - grad u_h ||^2_{L2(T)} ----
+    // = M_ss - 2 C_su + S_uu; n = 0 (constant u) returns M_ss only.
     T local_flux_error_sq(const rt_local_coeffs<T>& sig, const bpoly<D, T>& u) {
         require_geometry();
         validate_sig(sig, "local_flux_error_sq");
@@ -204,7 +201,7 @@ public:
                 Mss += (f_mass_ * G_[static_cast<std::size_t>(gidx(d, dp))]) * q;
             }
         }
-        if (n == 0) return Mss;                  // grad u == 0 (B-1 early path)
+        if (n == 0) return Mss;                  // grad u == 0 (early path)
         // C_su = orient c_D (c_sigma^T X'(k, n) c_u)
         const typename typed_rt_registry<D, T>::mat_table& X =
             typed_rt_registry<D, T>::cross_grad_contracted(k, n);
@@ -244,12 +241,12 @@ public:
         require_geometry();
         validate_sig(sig, "local_div_residual_sq");
         div_as_bpoly(sig, dbuf_);
-        add_into(sbuf_, dbuf_, w);               // L1 (auto degree elevation)
+        add_into(sbuf_, dbuf_, w);               // auto degree elevation
         return geom_.measure() * ::vcp::bfem::inner(sbuf_, sbuf_);
     }
 
 private:
-    element_geometry<D, T> geom_;                // copy (L2 V1 convention)
+    element_geometry<D, T> geom_;                // copy
     std::array<T, static_cast<std::size_t>(D * (D + 1) / 2)> G_;   // upper triangle of B^T B
     T f_mass_;                                   // inv_absdet * c_D
     T f_div_;                                    // orient * c_D
@@ -259,7 +256,7 @@ private:
     bool geometry_set_;
 
     // upper-triangle row-major rank of (d, dp), d <= dp:
-    // D = 2: (0,0)->0, (0,1)->1, (1,1)->2 (the historical d + dp)
+    // D = 2: (0,0)->0, (0,1)->1, (1,1)->2 (equal to d + dp)
     static int gidx(int d, int dp) {
         return d * D - d * (d - 1) / 2 + (dp - d);
     }

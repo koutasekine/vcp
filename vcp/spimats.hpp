@@ -3,60 +3,52 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 //
+// Numbers such as SPI-R... and SPI-U... are the numbers of the blocks in which the claims about rounding were reviewed.
+//
 // spimats.hpp
-// SPI-1: 疎行列の区間型(精度保証)ポリシー spimats の骨組み。
-// 設計書: sandbox/docs/design/spimats_design_v0.md(v0、オーナー承認済み)
-// 実装指示書: sandbox/docs/plans/SPI-1_implementation_directive.md
+// Skeleton of spimats, the interval-type (verified) policy for sparse matrices.
 //
-// 位置づけ(設計 G1): spimats<T, AP, DP> : public spmats<kv::interval<T>>。
-//   vcp::spmatrix<kv::interval<T>, vcp::spimats<T, AP, DP>> として既存 API
-//   (solve / eig / eigs / generalized_eig(s))経由で保証付き結果を得る。
-//   override は NVI virtual _impl 5 本(policy_lss_with_info_impl /
+// Role: spimats<T, AP, DP> : public spmats<kv::interval<T>>.
+//   Used as vcp::spmatrix<kv::interval<T>, vcp::spimats<T, AP, DP>>, it gives verified results
+//   through the existing API (solve / eig / eigs / generalized_eig(s)).
+//   The overrides are the 5 NVI virtual _impl functions (policy_lss_with_info_impl /
 //   policy_lss_multi_with_info_impl / policy_eigs_with_info_impl /
-//   policy_generalized_eigs_with_info_impl / policy_is_spd_impl)。
+//   policy_generalized_eigs_with_info_impl / policy_is_spd_impl).
 //
-// 意味論の芯(設計 G3/G4、二段 throw = §4):
-//   - 成功時のみ result が返る。保証の失敗は「十分条件が満たせなかった」
-//     だけで対象について何の主張も生まない(無主張)。部分結果・NaN 埋め・
-//     近似値の区間化返却は行わない。
-//   - 入口検査の misuse は従来どおり vcp::error 系 throw。
-//     AP(近似層)の失敗は vcp::state_error。保証の失敗は
-//     vcp::verification_error。
-//   - 【既存規約からの意図的逸脱】spmats / spumar / spcmodumar の
-//     「runtime failure は status、throw しない」規約に対し、本ポリシーは
-//     _with_info 系でも throw する。既存規約の対象は近似計算の runtime
-//     failure(失敗も正常な結果の一つ)だが、保証の失敗は無主張であり
-//     返す値が存在しないため(設計 §4.1 で確定)。
-//   - 点の近似診断(converged / residuals / iterations)は区間の保証の器に
-//     流用しない(G4)。近似層のスナップショットは last_verify_info(点型)
-//     にのみ置く。result のフィールド有効性は設計 §5.3 の表に従う。
+// Core of the semantics (two-level throw):
+//   - A result is returned only on success. A verification failure only means that "the sufficient
+//     condition could not be satisfied" and produces no claim at all about the target (no claim).
+//     No partial result, no NaN filling, and no return of approximate values converted to intervals.
+//   - Misuse found by the entry check throws an exception of the vcp::error family as before.
+//     A failure of AP (the approximation layer) is vcp::state_error. A verification failure is
+//     vcp::verification_error.
+//   - [Intentional deviation from the existing convention] In contrast to the convention of
+//     spmats / spumar / spcmodumar, "a runtime failure is a status; do not throw", this policy
+//     throws also in the _with_info family. The existing convention covers the runtime
+//     failure of approximate computation (a failure is also one of the normal results), but
+//     a verification failure is no claim and there is no value to return.
+//   - The approximate diagnostics of the point side (converged / residuals / iterations) are not
+//     reused as the container of the interval verification. The snapshot of the approximation
+//     layer is placed only in last_verify_info (point type).
 //
-// 丸め規律(G5): 本ヘッダおよび spimats_base/ は FP 環境の丸めモード切替
-//   (C の丸め切替関数・VCP の丸めガード)や自前の方向丸め算術を一切使用
-//   しない。丸めは kv(mid / rad / midrad / 区間演算)と vcp::convert に
-//   委譲する。
+// Rounding discipline: this header and spimats_base/ use neither switching of the rounding mode
+//   of the FP environment (the rounding switching functions of C, the rounding guard of VCP)
+//   nor directed-rounding arithmetic of their own, at all. Rounding is delegated to
+//   kv (mid / rad / midrad / interval arithmetic) and vcp::convert.
 //
-// 区間比較規約(設計 §8): 区間値の同一性判定に kv の == / != を使わない
-//   (== は certainly-equal [確認済み kv/interval.hpp L805]、!= は
-//   no-overlap [L828] であり端点一致・その否定ではない)。同一性は
-//   .lower()/.upper() の端点スカラー比較、包含は subset、重なりは overlap。
-//   例外:「厳密に点 0 か」の判定に限り x == _T(0) は正しい。
+// Interval comparison convention: == / != of kv are not used to decide the identity of interval values
+//   (== is certainly-equal [checked kv/interval.hpp], and != is
+//   no-overlap; they are not endpoint equality and its negation). Identity is decided by
+//   scalar comparison of the endpoints .lower()/.upper(), enclosure by subset, overlap by overlap.
+//   Exception: only for the test "is it exactly the point 0", x == _T(0) is correct.
 //
-// 区画体系(設計 §11):
-//   USER-IMPLEMENTS [SPI-Uk]: 精度保証の実装区画。正しさはオーナーが実装・
-//     保証。Claude の想定コードコメントは補助であり拘束しない。
-//   REVIEW-REQUIRED [SPI-Rk]: Claude 実装だが保証の連鎖に乗るため
-//     オーナーレビュー承認(STATUS 書換はオーナーのみ)が編入条件。
-//   リリース条件: 全 R 区画の STATUS がオーナー承認で更新されている
-//   (未レビュー状態の区画ヘッダが grep で 1 件も出ない)こと。
-//
-// アクセス経路(設計 §2.3): spmatrix<_T,_P> は protected _P 継承のため、
-//   spimats 固有の公開メンバ(is_spd / spi_opt / last_verify_info / 混合
-//   演算)は spmatrix ラッパー越しには呼べない。solve / eig 系は spmatrix の
-//   既存 API から override に到達する。固有メンバはポリシーオブジェクトの
-//   直接利用(vcp::spimats<double> A; A.add(...); A.finalize(); A.is_spd();)
-//   で使う(spumar の muar_opt と同方式)。詳細は
-//   docs/spmatrix.md の「spimats の詳細」。
+// Access path: because spmatrix<_T,_P> inherits _P as protected,
+//   the public members specific to spimats (is_spd / spi_opt / last_verify_info / mixed
+//   operations) cannot be called through the spmatrix wrapper. The solve / eig family reaches
+//   the overrides from the existing API of spmatrix. The specific members are used by direct
+//   use of the policy object (vcp::spimats<double> A; A.add(...); A.finalize(); A.is_spd();)
+//   (the same way as muar_opt of spumar). For details, see
+//   "Details of spimats" in docs/spmatrix.md.
 
 #ifndef VCP_SPIMATS_HPP
 #define VCP_SPIMATS_HPP
@@ -70,7 +62,7 @@
 #include <kv/interval.hpp>
 
 #include <vcp/error.hpp>
-#include <vcp/imats.hpp>       // 区間密ポリシー(_DP 既定 = imats<_T>。mats.hpp 同梱)
+#include <vcp/imats.hpp>       // dense interval policy (_DP default = imats<_T>; bundled with mats.hpp)
 #include <vcp/spmats.hpp>
 #include <vcp/spimats_base/spimats_convert.hpp>
 #include <vcp/spimats_base/spimats_mixed_ops.hpp>
@@ -79,26 +71,26 @@ namespace vcp {
 
 namespace spimats_detail {
 
-	// policy_is_symmetric(tol 付き)の static_assert 封鎖用(依存 false)。
+	// Used to block policy_is_symmetric (with tol) by a static_assert (dependent false).
 	template <typename _Any>
 	struct always_false_ : std::false_type {};
 
 } // namespace spimats_detail
 
 // ---------------------------------------------------------------------------
-// spimats_options: 保証層のノブ(spumar の muar_opt 方式)。近似層のノブ
-// (linear_solve_options / eig_options)とは混在させない(設計 §5.1)。
+// spimats_options: knobs of the verification layer (the muar_opt way of spumar). They are not
+// mixed with the knobs of the approximation layer (linear_solve_options / eig_options).
 // ---------------------------------------------------------------------------
 struct spimats_options {
-	// 近似固有ベクトルのスナップショット opt-in(設計 §5.2: 既定では保持
-	// しない --- 全固有値時に密 n×n が乗るため。throw 後の検死用)。
+	// Opt-in for the snapshot of the approximate eigenvectors (not kept by default
+	// --- because a dense n x n is held when all eigenvalues are requested. For post-mortem after a throw).
 	bool keep_ap_eigenvectors;
-	// [SPI-F4 F4-1] veigs: smallest_magnitude / largest_magnitude / target_* の
-	// 要求順位(最も近い / 最も大きい)を慣性で検査するか。
-	//   off     = 検査しない(last_verify_info.veigs_rank_certified = 0 = 未検査)
-	//   record  = 検査して記録するだけ(既定。返却・無主張は SPI-F3 と同一)
-	//   require = 証明できなければ verification_error(無主張)
-	// sa / la と Rayleigh 退路は F3-4 で順位証明済みのためノブに関わらず 1 を記録。
+	// veigs: whether to check, by inertia, the requested rank (nearest / largest) of
+	// smallest_magnitude / largest_magnitude / target_*.
+	//   off     = not checked (last_verify_info.veigs_rank_certified = 0 = unchecked)
+	//   record  = checked and only recorded (default. The returned values and no claim are the same as off)
+	//   require = verification_error (no claim) if it cannot be proved
+	// For sa / la and the Rayleigh fallback path the rank is certified, so 1 is recorded regardless of the knob.
 	enum class target_rank_check_mode { off, record, require };
 	target_rank_check_mode target_rank_check;
 
@@ -107,73 +99,71 @@ struct spimats_options {
 		  target_rank_check(target_rank_check_mode::record) {}
 };
 
-// spd_options<_T>(is_spd のノブ)は SPM-S1 で spmats_base/spmats_chol.hpp へ移動した
-// (全ポリシー共通の policy_is_spd の引数。定義は不変。spmats.hpp 経由で可視)。
+// spd_options<_T> (the knobs of is_spd) is in spmats_base/spmats_chol.hpp
+// (the argument of policy_is_spd common to all policies. Visible through spmats.hpp).
 
 // ---------------------------------------------------------------------------
-// spimats_verify_info<_T>: フライトレコーダ(設計 §5.4)。
-// これは【計算の記録】であって対象行列についての主張ではない(G3 と矛盾
-// しない)。mutable メンバとして検証の進行に沿って逐次書き込まれ、throw 後に
-// ポリシーオブジェクトから検死できる。
-// 近似値は点型 std::vector<_T> のまま置く: 区間型 std::vector<interval<_T>>
-// を期待する保証側コードへ型レベルで流入できない(設計 §5.2)。
+// spimats_verify_info<_T>: flight recorder.
+// This is a [record of the computation] and not a claim about the target matrix.
+// As a mutable member it is written step by step along the progress of the verification, and
+// after a throw it can be examined post-mortem from the policy object.
+// Approximate values are kept as the point type std::vector<_T>: at the type level they cannot
+// flow into verification-side code that expects the interval type std::vector<interval<_T>>.
 // ---------------------------------------------------------------------------
 template <typename _T>
 struct spimats_verify_info {
-	// --- 近似層スナップショット(点型のまま) ---
-	linear_solve_result<_T> ap_lss_result;          // lss: AP 結果を丸ごと保持
-	std::vector<_T>         ap_eigenvalues;         // eig: 近似固有値のみ(既定)
-	std::vector<std::vector<_T> > ap_eigenvectors;  // opt-in(spimats_options::keep_ap_eigenvectors)
-	// --- 保証層の計算記録 ---
-	//   stage(どこまで進んだか)、検証量(‖RA−I‖ 等)、破綻理由、
-	//   is_spd の試行記録 …
-	// >>> USER-IMPLEMENTS [SPI-U0: options/info 拡張(任意)] <<<
-	//     正しさはオーナーが実装・保証。Claude の想定コードは補助であり
-	//     拘束しない。spimats_options / spd_options 側のノブ拡張も本区画の
-	//     扱いに準ずる(設計 §11: U0 = options / verify_info の拡張)。
+	// --- snapshot of the approximation layer (kept as the point type) ---
+	linear_solve_result<_T> ap_lss_result;          // lss: the whole AP result is kept
+	std::vector<_T>         ap_eigenvalues;         // eig: approximate eigenvalues only (default)
+	std::vector<std::vector<_T> > ap_eigenvectors;  // opt-in (spimats_options::keep_ap_eigenvectors)
+	// --- computation record of the verification layer ---
+	//   stage (how far it went), verification quantities (||RA-I|| etc.), reason of breakdown,
+	//   trial record of is_spd ...
+	// >>> USER-IMPLEMENTS [SPI-U0: options/info extension (optional)] <<<
+	//     Extensions of the knobs on the spimats_options / spd_options side are also
+	//     handled in the same way as this block.
 	//
-	// [SPI-D1 v1.1 実装] 設計 SPI-D1_design.md §3 の全数フィールド。
-	// これは【計算の記録】であり対象行列への主張ではない(G3。判定の
-	// 成否は is_spd の返値 / lss・veigs の result だけが担う)。
-	// 型の規約: 記録は設計 §3 の指定どおり double 固定(_T ≠ double でも
-	// double へ変換して記録する --- フライトレコーダの精度は保証に関与
-	// しない)。書き込み側での変換は kv::dd / kv::mpfr の operator double
-	// [確認済み kv/dd.hpp L728 / kv/mpfr.hpp L415]。
+	// This is a [record of the computation] and not a claim about the target matrix (whether the
+	// decision succeeded is carried only by the return value of is_spd / the result of lss and veigs).
+	// Type convention: the record is fixed to double (even when _T != double, the value is
+	// converted to double and recorded --- the precision of the flight recorder takes no part
+	// in the verification). The conversion on the writing side is operator double of kv::dd / kv::mpfr
+	// [checked kv/dd.hpp / kv/mpfr.hpp].
 
-	// 進行段階: 0=未着手 / 1=前処理 / 2=ノルム評価 / 3=判定 / 4=成功
+	// Progress stage: 0=not started / 1=preprocessing / 2=norm evaluation / 3=decision / 4=success
 	int stage;
 
-	// --- is_spd の試行記録(設計 §3)---
-	double spd_shift;               // 採用したシフト量(fast: c / accurate: 0.8(s−M))
-	double spd_rho_rad;             // 区間版: Collatz による ρ(rad) 上界 M_ρ
-	std::vector<int> spd_scale_exp; // van der Sluis 2 冪スケーリング指数(適用時のみ非空)
-	int spd_collatz_iters;          // 区間版: Collatz 反復回数
-	bool spd_accurate_path;         // accurate 経路を通ったか
-	// [SPI-F3 F3-9] 2 冪スケーリングの往復検査が不成立で scaling 全体を断念したか
-	//(断念時は spd_scale_exp は空のまま)
+	// --- trial record of is_spd ---
+	double spd_shift;               // adopted shift amount (fast: c / accurate: 0.8(s-M))
+	double spd_rho_rad;             // interval version: upper bound M_rho of rho(rad) by Collatz
+	std::vector<int> spd_scale_exp; // van der Sluis power-of-two scaling exponents (non-empty only when applied)
+	int spd_collatz_iters;          // interval version: number of Collatz iterations
+	bool spd_accurate_path;         // whether the accurate path was taken
+	// Whether the whole scaling was abandoned because the round-trip check of the power-of-two scaling did not hold
+	// (when abandoned, spd_scale_exp stays empty)
 	bool spd_scale_abandoned;
 
-	// --- lss の記録(設計 §3)---
-	double lss_g_norm_sup;          // ‖G‖∞ = Gnorm の上端
-	double lss_t_norm_sup;          // 残差ノルム = Tnorm の上端
-	std::size_t lss_rows_done;      // 行ストリーミングの完了行数
+	// --- record of lss ---
+	double lss_g_norm_sup;          // ||G||_inf = upper endpoint of Gnorm
+	double lss_t_norm_sup;          // residual norm = upper endpoint of Tnorm
+	std::size_t lss_rows_done;      // number of rows completed by the row streaming
 
-	// --- veigs の記録(設計 §3)---
+	// --- record of veigs ---
 	std::size_t veigs_bisection_steps;
 	std::size_t veigs_clusters;
-	// [SPI-F3 F3-6] 入口 2 冪正規化の記録: {a, b}(A ← 2^-a·A、B ← 2^-b·B。
-	// 断念時は {0, 0} と abandoned = true)。ap_eigenvalues は正規化後の値のまま。
+	// Record of the entry power-of-two normalization: {a, b} (A <- 2^-a*A, B <- 2^-b*B.
+	// When abandoned, {0, 0} and abandoned = true). ap_eigenvalues stays as the values after the normalization.
 	std::vector<int> veigs_scale_exp;
 	bool veigs_scale_abandoned;
-	// [SPI-F3 F3-4 / F3-5] 返した各クラスタの確定番号(1 始まり両端含む、出力順。
-	// veigs.m の ind_range に対応)と Rayleigh 退路の記録。
+	// The determined indices of each returned cluster (1-based, both ends inclusive, in output order.
+	// Corresponds to ind_range of veigs.m) and the record of the Rayleigh fallback path.
 	std::vector<std::size_t> veigs_index_lo, veigs_index_hi;
 	bool veigs_rayleigh_fallback;
-	// [SPI-F3 F3-7 梯子] AP が収束した要求個数(k_req → min(n,k+2) → k の梯子の
-	// どの段か。G-3 裁定で記録を要求。全段不収束なら 0)
+	// The requested count at which AP converged (which step of the ladder
+	// k_req -> min(n,k+2) -> k. 0 if no step converged)
 	std::size_t veigs_ap_request_count;
-	// [SPI-F4 F4-2] 要求順位の検査結果(0 = 未検査 / 1 = 証明済み / −1 = 証明できず)と、
-	// 検査で追加した numeric 分解(sep_eval 呼び出し)の回数
+	// Result of the check of the requested rank (0 = unchecked / 1 = certified / -1 = could not be proved), and
+	// the number of numeric factorizations (sep_eval calls) added by the check
 	int veigs_rank_certified;
 	std::size_t veigs_rank_check_factorizations;
 	// >>> END [SPI-U0] <<<
@@ -182,10 +172,7 @@ struct spimats_verify_info {
 		ap_lss_result = linear_solve_result<_T>();
 		ap_eigenvalues.clear();
 		ap_eigenvectors.clear();
-		// [SPI-D1 v1.1] SPI-U0 拡張フィールドの初期化。clear() 本体は U0
-		// 区画外だが、初期化行の追加は「U0 拡張フィールドの扱いに準ずる」
-		// --- 骨組み U0 注記の範囲内であり、これが唯一の区画外接触
-		// (設計 SPI-D1_design.md §3 の許容範囲注記の転記)。
+		// Initialization of the SPI-U0 extension fields.
 		stage = 0;
 		spd_shift = 0.0;
 		spd_rho_rad = 0.0;
@@ -210,81 +197,81 @@ struct spimats_verify_info {
 };
 
 // ---------------------------------------------------------------------------
-// spimats<_T, _AP, _DP>: 疎行列の区間型(精度保証)ポリシー(設計 §2.1)。
-//   _T  : 点スカラー型(double / kv::dd / kv::mpfr<N> 等。double 限定でない)
-//   _AP : 近似(点)疎ポリシー(spmats<_T> 派生。spumar は T = double 限定 ---
-//         spumar 側の static_assert が要素挿入時に弾く [確認済み spumar.hpp
-//         L253 相当])
-//   _DP : 区間密ポリシー(要素 kv::interval<_T>、eigsymge を提供。既定
-//         vcp::imats<_T> = imats<_T, mats2<_T>>。vcp::pidblas で BLAS 高速版に
-//         切り替え --- 派生側オーバーライド込み)。区間密行列は
-//         matrix<kv::interval<_T>, _DP> を内部で構成(DD-11、v0.2)
-// index_type は _AP から導出する(_Index を変更したい利用者は
-// AP = spmats<T, long long> を渡す)。
-// デフォルト引数は左から埋まるため(C++ の規則)、DP のみ変えたい場合も
-// AP の明示が必要: spimats<double, vcp::spmats<double>, vcp::pdblas>。
-// 利便のため alias template spimats_dp を併設(ファイル末尾)。
+// spimats<_T, _AP, _DP>: the interval-type (verified) policy for sparse matrices.
+//   _T  : point scalar type (double / kv::dd / kv::mpfr<N> etc. Not limited to double)
+//   _AP : approximate (point) sparse policy (derived from spmats<_T>. spumar is limited to T = double ---
+//         the static_assert on the spumar side rejects it at entry insertion [checked, the equivalent
+//         of spumar.hpp])
+//   _DP : dense interval policy (entries kv::interval<_T>, provides eigsymge. Default
+//         vcp::imats<_T> = imats<_T, mats2<_T>>. Switched to the fast BLAS version with
+//         vcp::pidblas --- including the overrides on the derived side). The dense interval matrix is
+//         built internally as matrix<kv::interval<_T>, _DP>
+// index_type is derived from _AP (a user who wants to change _Index
+// passes AP = spmats<T, long long>).
+// Because default arguments are filled from the left (a rule of C++), AP must be given explicitly
+// even when only DP is to be changed: spimats<double, vcp::spmats<double>, vcp::pdblas>.
+// For convenience the alias template spimats_dp is also provided (at the end of the file).
 // ---------------------------------------------------------------------------
 template <typename _T,
-          class _AP = vcp::spmats<_T>,             // 近似(点)疎ポリシー
-          class _DP = vcp::imats<_T> >             // 区間密ポリシー(DD-11)
+          class _AP = vcp::spmats<_T>,             // approximate (point) sparse policy
+          class _DP = vcp::imats<_T> >             // dense interval policy
 class spimats : public vcp::spmats<kv::interval<_T>,
                                    typename _AP::index_type> {
 public:
-	typedef typename _AP::index_type index_type;   // [確認済み spmats.hpp L32]
+	typedef typename _AP::index_type index_type;   // [checked spmats.hpp]
 	typedef vcp::spmats<kv::interval<_T>, index_type> base_type;
 	typedef kv::interval<_T> interval_type;
 
 	static_assert(std::is_base_of<vcp::spmats<_T, typename _AP::index_type>, _AP>::value,
 		"vcp::spimats: _AP must derive from vcp::spmats<_T, _AP::index_type> (point sparse policy over the same scalar)");
 
-	// 保証層のノブ(spumar の muar_opt 方式。spmatrix ラッパー越しには
-	// 見えない --- ポリシーオブジェクト直接利用で設定する)
+	// Knobs of the verification layer (the muar_opt way of spumar. Not visible through the
+	// spmatrix wrapper --- set by direct use of the policy object)
 	spimats_options spi_opt;
 
-	// フライトレコーダ(設計 §5.4。const _impl override から書くため
-	// mutable。thread-safe ではない)
+	// Flight recorder (mutable because it is written from the const _impl
+	// overrides. Not thread-safe)
 	mutable spimats_verify_info<_T> last_verify_info;
 
 	spimats() : base_type(), spi_opt(), last_verify_info() {}
 
-	// spmatrix の算術演算子(add / sub / mul / スカラー演算)は、結果の
-	// ポリシーへ `static_cast<_P&>(C) = policy_add(...)` の形で基底
-	// spmats<interval<_T>> 値を代入する [確認済み spmatrix.hpp L446 相当]。
-	// 派生ポリシーはこの基底→派生代入を受ける口が必要なため、基底部分
-	// オブジェクトへの代入として定義する(spi_opt / last_verify_info は
-	// 変更しない --- spmats::normtwo 判断C「基底部分オブジェクト代入で
-	// 動的型を保存」と同じ規律。通常のコピー代入は暗黙定義のまま)。
+	// The arithmetic operators of spmatrix (add / sub / mul / scalar operations) assign a base
+	// spmats<interval<_T>> value to the policy of the result in the form
+	// `static_cast<_P&>(C) = policy_add(...)` [checked, the equivalent of spmatrix.hpp].
+	// A derived policy needs an entry that accepts this base->derived assignment, so it is defined
+	// as an assignment to the base subobject (spi_opt / last_verify_info are
+	// not changed --- the same discipline as "keep the dynamic type by assignment to the base
+	// subobject" of spmats::normtwo. The ordinary copy assignment stays implicitly defined).
 	spimats& operator=(const base_type& A) {
 		base_type::operator=(A);
 		return *this;
 	}
 
 	// -------------------------------------------------------------------
-	// [SPI-F3 F3-1 / F3-2] 前処理付き固有値入口(設計 SPI-F3_design_v1.0.md §1-1)
+	// Eigenvalue entries with a preconditioner
 	//
-	// 基底 spmats の M 付き 4 本は非 virtual テンプレート [確認済み
-	// spmats_eigs.hpp L4517-4526 / L4551-4562 / L4634-4646 / L4698-] で、
-	// 派生の virtual _impl を通らず区間 Lanczos の値をそのまま成功で返す
-	// (novel レビュー N1: 保証の迂回)。ここで同名テンプレートを定義して
-	// 基底版を隠し、M は【近似段(AP)にだけ】渡して保証段は M なし版と
-	// 同一のコアへ合流させる。M なし 4 本は using で再公開する。
-	// (1) using 4 行
+	// The 4 functions with M of the base spmats are non-virtual templates [checked
+	// spmats_eigs.hpp];
+	// they do not go through the virtual _impl of the derived class and return the values of the
+	// interval Lanczos as a success as they are (bypassing the verification). Templates of the same names are defined here to
+	// hide the base versions; M is passed [only to the approximation stage (AP)], and the verification stage
+	// joins the same core as the versions without M. The 4 functions without M are made public again by using.
+	// (1) the 4 using lines
 	// -------------------------------------------------------------------
 	using base_type::policy_eigs_with_info;
 	using base_type::policy_eigs;
 	using base_type::policy_generalized_eigs_with_info;
 	using base_type::policy_generalized_eigs;
 
-	// (2) 前処理の型判定と adapter(F3-2)。
-	// spi_prec_accepts_point_<Prec>: M.apply(const vector<_T>&, vector<_T>&) が
-	//   式として成立すれば true(C++11 式 SFINAE)。点型 M(jacobi 等)は true、
-	//   区間ベクトル用 apply しか持たない M は false。
-	// spi_prec_adapter_<Prec>: AP(点疎)に渡す薄い包み。点型 M はそのまま、
-	//   区間型 M は r を幅 0 の区間ベクトルに昇格して M.apply を呼び kv::mid で
-	//   点に落とす。いずれも最後に z を scale(= 2^a、F3-6 の正規化に対する
-	//   M の尺度合わせ。正規化前は 1)倍する。M は近似段の前処理でしかなく
-	//   保証には一切関与しない(adapter の算術は点演算でよい)。
+	// (2) Type test of the preconditioner, and the adapter.
+	// spi_prec_accepts_point_<Prec>: true if M.apply(const vector<_T>&, vector<_T>&) is
+	//   valid as an expression (C++11 expression SFINAE). A point-type M (jacobi etc.) gives true;
+	//   an M that has only an apply for interval vectors gives false.
+	// spi_prec_adapter_<Prec>: a thin wrapper passed to AP (sparse point). A point-type M is used as it is;
+	//   for an interval-type M, r is promoted to an interval vector of width 0, M.apply is called, and
+	//   the result is reduced to points by kv::mid. In both cases z is finally multiplied by scale
+	//   (= 2^a, matching the scale of M to the entry power-of-two normalization. 1 before the normalization). M is only the
+	//   preconditioner of the approximation stage and takes no part at all in the verification (point arithmetic is enough for the adapter).
 	template <class Prec>
 	struct spi_prec_accepts_point_ {
 		template <class P>
@@ -316,13 +303,11 @@ public:
 		}
 	};
 
-	// (3) M 付き 4 本。with_info 2 本は入口検査の後に spi_veigs_dispatch_ で
-	//   保証コアへ合流する。strict 2 本は基底 spmats_eigs.hpp L4635-4646 /
-	//   L4698- と同じ converged・個数の検査(文言のみ spimats)。
-	// spi_veigs_dispatch_: 本体 vcp/spimats.hpp との差はこの関数本体の 1 行
-	//   (本体は spi_veigs_core_ を持たないので (void)M; で受けて
-	//   policy_generalized_eigs_with_info_impl(B, k, opt) を呼ぶ。U5 昇格時に
-	//   debug と同文へ置き換える)。
+	// (3) The 4 functions with M. The 2 with_info functions join the verification core through
+	//   spi_veigs_dispatch_ after the entry check. The 2 strict functions do the same checks of converged
+	//   and of the count as the base spmats_eigs.hpp (only the wording is spimats).
+	// spi_veigs_dispatch_: after the entry check (spi_veigs_entry_checks_), calls the verification core
+	//   spi_veigs_core_ with M.
 	template <class Prec>
 	eig_result<interval_type> spi_veigs_dispatch_(const base_type& B, std::size_t k,
 	                                              const eig_options<interval_type>& opt,
@@ -337,7 +322,7 @@ public:
 			vcp::throw_error<vcp::dimension_error>("spimats::policy_eigs_with_info: matrix must be square");
 		}
 		if (!this->is_finalized()) this->finalize();
-		// B = I を厳密構成(SPI-R3)して一般化保証コアへ(override #2 と同文)
+		// Build B = I exactly (SPI-R3) and go to the generalized verification core (same text as override #2)
 		base_type IB;
 		vcp::identity_interval(this->rowsize(), IB);
 		return spi_veigs_dispatch_(IB, k, opt, &M);
@@ -347,7 +332,7 @@ public:
 	                                                            const eig_options<interval_type>& opt,
 	                                                            const Prec& M) const {
 		if (!this->is_finalized()) this->finalize();
-		if (!B.is_finalized()) B.finalize();   // 防御(入口検査でも finalize する)
+		if (!B.is_finalized()) B.finalize();   // defensive (the entry check also finalizes)
 		return spi_veigs_dispatch_(B, k, opt, &M);
 	}
 	template <class Prec>
@@ -373,41 +358,40 @@ public:
 			vcp::throw_error<vcp::state_error>("spimats::policy_generalized_eigs(with preconditioner): insufficient eigenvalues returned");
 		return result.eigenvalues;
 	}
-	// >>> END [SPI-F3 §1-1] <<<
 
 	// -------------------------------------------------------------------
-	// is_spd(SPD 証明述語、設計 §7)
+	// is_spd (predicate that proves SPD)
 	//
-	// bool のみを返す(Rump isspd.m 完全パリティ)。最小固有値の下界は
-	// 返さない: 下界が欲しい利用者は、保証付き区間演算で A − cI / A − cB を
-	// 構成して is_spd に問い合わせる(二分法の原始述語)。veigs(SPI-U5)の
-	// シフト選択もこの二分法を使う想定。
+	// Returns only a bool (full parity with Rump isspd.m). A lower bound of the smallest eigenvalue is
+	// not returned: a user who wants a lower bound builds A - cI / A - cB with verified interval arithmetic
+	// and queries is_spd (the primitive predicate of bisection). The shift selection of
+	// veigs (SPI-U5) is also assumed to use this bisection.
 	//
-	// 非対称な意味論(ヘッダ契約):
-	//   true  = 区間内のすべての対称行列が正定値であることが証明された
-	//   false = 十分条件不成立。「SPD でない」という主張ではない(無主張)
-	// 述語であり、失敗(false)はシフト探索など正常フローの一部なので
-	// throw しない。misuse(非正方・区間版での厳密非対称 [nosymcheck で
-	// 回避可])は従来どおり throw。
+	// Asymmetric semantics (header contract):
+	//   true  = it was proved that all symmetric matrices in the interval are positive definite
+	//   false = the sufficient condition does not hold. It is not a claim of "not SPD" (no claim)
+	// It is a predicate, and a failure (false) is part of the normal flow such as the shift search, so
+	// it does not throw. Misuse (non-square, or exactly non-symmetric in the interval version
+	// [can be avoided with nosymcheck]) throws as before.
 	// -------------------------------------------------------------------
 
-	// 区間版: *this が対象(NVI 外殻 --- SPI-G1 D-5。判定対象を引数に取る
-	// オーバーロードへ転送する)。
+	// Interval version: *this is the target (NVI outer shell. Forwards to the overload
+	// that takes the target of the decision as an argument).
 	bool is_spd(const spd_options<_T>& opt = spd_options<_T>()) const {
 		return is_spd(static_cast<const base_type&>(*this), opt);
 	}
-	// 区間版: 判定対象 IA を引数に取る(新設 --- veigs の check_spd が使う)。
-	// 外殻(非仮想)の責務: 正方検査(throw dimension_error)・finalize・
-	// is_spd 所有フィールドのクリア・厳密対称入口検査(SPI-R4、nosymcheck で
-	// 回避、throw domain_error)。判定本体は protected virtual の _impl
-	// (派生ポリシー spidmats が override する口 --- veigs からも *this 経由で
-	// 仮想呼び出しされる)。
+	// Interval version: takes the target of the decision IA as an argument (used by check_spd of veigs).
+	// Duties of the outer shell (non-virtual): square check (throw dimension_error), finalize,
+	// clearing the fields owned by is_spd, and the exact-symmetry entry check (SPI-R4, avoided with
+	// nosymcheck, throw domain_error). The body of the decision is the protected virtual _impl
+	// (the entry that a derived policy can override --- it is also called virtually
+	// from veigs through *this).
 	bool is_spd(const base_type& IA, const spd_options<_T>& opt = spd_options<_T>()) const {
 		if (IA.rowsize() != IA.columnsize())
 			vcp::throw_error<vcp::dimension_error>("spimats::is_spd: matrix must be square");
 		if (!IA.is_finalized()) IA.finalize();
 		spi_clear_spd_fields_();
-		if (IA.rowsize() == 0) {                 // [SPI-F1 F1-1] n = 0: 空行列は空虚に正定値
+		if (IA.rowsize() == 0) {                 // n = 0: the empty matrix is vacuously positive definite
 			last_verify_info.stage = 4;
 			last_verify_info.spd_accurate_path = true;
 			return true;
@@ -416,25 +400,25 @@ public:
 			vcp::throw_error<vcp::domain_error>("spimats::is_spd: matrix is not exactly symmetric as an interval matrix (endpoint comparison; set spd_options::nosymcheck to skip)");
 		return is_spd_interval_impl_(IA, opt);
 	}
-	// 点版: 点疎行列が対象(_AP は spmats<_T> 派生なのでそのまま渡せる)。
+	// Point version: the target is a sparse point matrix (_AP is derived from spmats<_T>, so it can be passed as it is).
 	bool is_spd(const spmats<_T, index_type>& A, const spd_options<_T>& opt = spd_options<_T>()) const {
 		if (A.rowsize() != A.columnsize())
 			vcp::throw_error<vcp::dimension_error>("spimats::is_spd: matrix must be square");
 		if (!A.is_finalized()) A.finalize();
 		spi_clear_spd_fields_();
-		if (A.rowsize() == 0) {                  // [SPI-F1 F1-1] n = 0: 空行列は空虚に正定値
+		if (A.rowsize() == 0) {                  // n = 0: the empty matrix is vacuously positive definite
 			last_verify_info.stage = 4;
 			last_verify_info.spd_accurate_path = true;
 			return true;
 		}
 		return is_spd_point_impl_(A, opt);
 	}
-	// SPM-S1 (S1-4): 基底 spmats の NVI policy_is_spd の判定本体を override し、
-	// 上の証明付き区間版 is_spd(*this が対象)に委譲する。基底のスカラーは
-	// kv::interval<_T> なので引数型は spd_options<kv::interval<_T> >(2 フィールドを
-	// spd_options<_T> に写す)。spmatrix<kv::interval<_T>, spimats<_T>>::is_spd から
-	// 到達する。既存の公開 is_spd 2 本と last_verify_info の記録は不変(spmatrix 経由
-	// でも従来どおり last_verify_info に残る)。
+	// Overrides the body of the decision of the NVI policy_is_spd of the base spmats and
+	// delegates to the interval version of is_spd with proof above (*this is the target). The scalar of the base is
+	// kv::interval<_T>, so the argument type is spd_options<kv::interval<_T> > (the 2 fields are
+	// copied to spd_options<_T>). It is reached from spmatrix<kv::interval<_T>, spimats<_T>>::is_spd
+	// (also through spmatrix
+	// the record remains in last_verify_info).
 	virtual bool policy_is_spd_impl(const spd_options<kv::interval<_T> >& bopt) const override {
 		spd_options<_T> opt;
 		opt.nosymcheck = bopt.nosymcheck;
@@ -444,63 +428,58 @@ public:
 
 protected:
 	// -------------------------------------------------------------------
-	// is_spd_interval_impl_: 区間版の判定本体(protected virtual、SPI-G1 D-5)。
-	// 前処理(midrad 分解・対角検査・対角置換)を行って中核 spi_is_spd_core_
-	// を呼ぶ(設計 SPI-G1 §2.2〜2.3)。派生 spidmats は本関数を override して
-	// double 専用の fast 経路を差し込む。
+	// is_spd_interval_impl_: the body of the decision of the interval version (protected virtual).
+	// Does the preprocessing (midrad split, diagonal check, diagonal replacement) and calls the core
+	// spi_is_spd_core_. A derived policy can override this function.
 	// -------------------------------------------------------------------
 	virtual bool is_spd_interval_impl_(const base_type& IA, const spd_options<_T>& opt) const {
-		// >>> USER-IMPLEMENTS [SPI-U1: is_spd 区間版コア(スケーリング・ρ(rad) 上界・シフト・判定を含む)] <<<
-		//     正しさはオーナーが実装・保証。
+		// >>> USER-IMPLEMENTS [SPI-U1: is_spd interval-version core (including the scaling, the upper bound of rho(rad), the shift, and the decision)] <<<
 		//
 		// ===============================================================
-		// [SPI-G1 実装] U1: is_spd 区間版 --- T 汎用の事後評価(accurate)に一本化
-		//   (D-1 / D-2)。前処理(本区画)→ 中核 spi_is_spd_core_(点版と共通、
-		//   D-6)。旧 fast 経路(Rump 2006 の事前誤差解析 ε = 2⁻⁵³ / η = 2⁻¹⁰⁷⁴、
-		//   double 限定)と R5 double 帰着(D-7)は削除。fast は派生 spidmats
-		//   (別トラック)で復活させる。
-		// 規範出典(設計 SPI-G1_design_v1.1.md §1.6 の表を転記):
-		//   - 近似 Cholesky G の対角が非負なら GGᵀ ⪰ 0、E := LLᵀ − λ̃²I − GGᵀ の
-		//     評価で λ(LLᵀ) ≥ λ̃² − ρ(E)、ρ(E) ≤ ‖E‖∞ --- Rump 1993, Computing
-		//     Suppl. 9, §2 Theorem 2.1 とその直前の議論(Golub–Van Loan Cor. 8.1.3
-		//     経由)。
-		//   - SPD 行列への直接適用 A ≈ G̃G̃ᵀ、σ̃ ≈ σn(A)、λ̃ = 0.9σ̃ で
-		//     Algorithm 2.1 → σn(A) ≥ (λ̃² − emax)^{1/2} --- Rump 1993 §2 II)。
-		//   - 区間系: ΔA := |[A] − Ã|、Algorithm 2.2 手順 6 の µ := σ₁σ₂ −
-		//     半径ノルム > 0 --- Rump 1993 Theorem 2.4 / Algorithm 2.2。
-		//   - 同定理の 1999 年版(s := 0.9t、s − δ > 0 ⟹ PD、σn(A) ≥ s − ‖Δ‖)
-		//     --- Rump 1999, Bulgak–Zenger 編, §4 Algorithm 4.1。
-		//   - 対称 A′ ∈ ⟨A,R⟩ で λν(A′) ≥ λν(A) − ‖R‖、‖R‖ = ρ(R)、Collatz
-		//     ρ(R) ≤ max_i (Rx)_i/x_i --- Rump 2006, BIT 46, p.440 (2.12) と Lemma 2.6。
-		//   - 対角を下端 inf に固定した A_ が SPD なら [A] の全対称行列が SPD
-		//     (A′ = A″ + D₊、D₊ ⪰ 0 対角)--- isspd.m L81-82 コメント(自明)。
-		//   - 2 冪対角合同 DAD・対称置換 PᵀAP での正定値性不変 --- 標準結果(自明)。
-		//   - 係数 0.8(isspd.m L211)/ 逆反復停止 1e-4(L208)/ 再試行 3 回
-		//     (Rump 1993 Alg. 2.2)--- 自由パラメータ(成功率のみ、主張に無関係)。
-		//   - isspd.m の accurate + 区間分岐(L210-217、判定に M を含めない)は
-		//     移植しない(D-3。sandbox/docs/issues/SPI-G1_isspd_interval_accurate_issue.md)。
-		// 丸め規律: 丸めモード操作は書かない。isspd.m の setround(±1) は kv 区間
-		//   演算 + 端点取り出しで表現(現行規律のまま)。
+		// U1: is_spd interval version --- only the T-generic a posteriori evaluation (accurate).
+		//   Preprocessing (this block) -> the core spi_is_spd_core_ (shared with the point version).
+		// Normative sources:
+		//   - If the diagonal of the approximate Cholesky G is nonnegative then GG^T >= 0 (positive semidefinite order); by the
+		//     evaluation of E := LL^T - lambda~^2 I - GG^T, lambda(LL^T) >= lambda~^2 - rho(E), rho(E) <= ||E||_inf --- Rump 1993, Computing
+		//     Suppl. 9, Section 2 Theorem 2.1 and the discussion just before it (via Golub-Van Loan
+		//     Cor. 8.1.3).
+		//   - Direct application to an SPD matrix: with A ~= G~G~^T, sigma~ ~= sigma_n(A), lambda~ = 0.9*sigma~,
+		//     Algorithm 2.1 -> sigma_n(A) >= (lambda~^2 - emax)^{1/2} --- Rump 1993 Section 2 II).
+		//   - Interval systems: Delta A := |[A] - A~|, mu := sigma_1 sigma_2 - radius norm > 0
+		//     of step 6 of Algorithm 2.2 --- Rump 1993 Theorem 2.4 / Algorithm 2.2.
+		//   - The 1999 version of the same theorem (s := 0.9t, s - delta > 0 => PD, sigma_n(A) >= s - ||Delta||)
+		//     --- Rump 1999, Bulgak-Zenger eds., Section 4 Algorithm 4.1.
+		//   - For symmetric A' in <A,R>, lambda_nu(A') >= lambda_nu(A) - ||R||, ||R|| = rho(R), Collatz
+		//     rho(R) <= max_i (Rx)_i/x_i --- Rump 2006, BIT 46, p.440 (2.12) and Lemma 2.6.
+		//   - If A_, whose diagonal is fixed to the lower endpoint inf, is SPD, then all symmetric matrices of [A] are SPD
+		//     (A' = A'' + D_+, D_+ >= 0 diagonal) --- comment of isspd.m (trivial).
+		//   - Positive definiteness is invariant under the power-of-two diagonal congruence DAD and the symmetric permutation P^T A P --- standard result (trivial).
+		//   - Coefficient 0.8 (isspd.m) / stop of the inverse iteration 1e-4 / 3 retries
+		//     (Rump 1993 Alg. 2.2) --- free parameters (success rate only, unrelated to the claim).
+		//   - The accurate + interval branch of isspd.m (M is not included in the criterion) is
+		//     not ported.
+		// Rounding discipline: no rounding mode operation is written. setround(+/-1) of isspd.m is expressed by
+		//   kv interval arithmetic + taking out the endpoints.
 		// ===============================================================
-		// ---- accurate 経路(SPI-G1 D-2 / D-3 / D-7。前処理は設計 §2.2)----
-		// [A] = <M, R>(R1 midrad_split、kv::midrad のみ)→ 対角検査 → M の
-		// 対角を diag([A]).inf に置換・R の対角を 0 に【対応: isspd.m L110-111。
-		// 根拠(L81-82 コメント): 任意の対称 A′ ∈ [A] は A′ = A″ + D₊(A″ は
-		// 対角を下端 inf に固定した [A_] の元、D₊ ⪰ 0 対角)なので
-		// isspd(A_) ⟹ isspd(A)】→ n == 1 → 中核 spi_is_spd_core_(M, &R, dlow)。
-		// _T のまま判定する(R5 double 帰着なし)。
+		// ---- accurate path ----
+		// [A] = <M, R> (R1 midrad_split, kv::midrad only) -> diagonal check -> replace the diagonal
+		// of M by diag([A]).inf and set the diagonal of R to 0 [corresponds to: isspd.m.
+		// Basis (comment in isspd.m): any symmetric A' in [A] is A' = A'' + D_+ (A'' is
+		// an element of [A_], whose diagonal is fixed to the lower endpoint inf; D_+ >= 0 diagonal), so
+		// isspd(A_) => isspd(A)] -> n == 1 -> the core spi_is_spd_core_(M, &R, dlow).
+		// The decision is made in _T as it is (no R5 reduction to double).
 		{
 			typedef spmats<_T, index_type> PT_;
 			const index_type n = IA.rowsize();
-			last_verify_info.stage = 1;                      // 前処理段
+			last_verify_info.stage = 1;                      // preprocessing stage
 			last_verify_info.spd_accurate_path = true;
 			PT_ Mm, Rr;
 			vcp::midrad_split(IA, Mm, Rr);
-			// 対角検査【対応: isspd.m L76-85】: mid(d_i) ≤ 0 → false【L77-80】/
-			// mig(d_i) ≤ 0 → false【L81-85】。いずれも失敗側ゲート !(x > 0) で
-			// NaN は失敗側へ。非格納対角 = [0,0] は mid = 0 で false。midrad /
-			// mig は kv::interval の friend(ADL で解決 --- 修飾名は不可
-			// [確認済み kv/interval.hpp L622/L644])。
+			// Diagonal check [corresponds to: isspd.m]: mid(d_i) <= 0 -> false /
+			// mig(d_i) <= 0 -> false. Both use the failure-side gate !(x > 0), so
+			// NaN goes to the failure side. An unstored diagonal = [0,0] gives mid = 0 and thus false. midrad /
+			// mig are friends of kv::interval (resolved by ADL --- a qualified name is not possible
+			// [checked kv/interval.hpp]).
 			std::vector<_T> dlow(static_cast<std::size_t>(n), _T(0));
 			{
 				std::vector<interval_type> dv(static_cast<std::size_t>(n), interval_type(_T(0)));
@@ -519,13 +498,13 @@ protected:
 				for (index_type i = 0; i < n; i++) {
 					_T dm, drr;
 					midrad(dv[static_cast<std::size_t>(i)], dm, drr);
-					if (!(dm > _T(0))) return false;         // 【対応: isspd.m L77-80】
-					if (!(mig(dv[static_cast<std::size_t>(i)]) > _T(0))) return false;   // 【L81-85】
+					if (!(dm > _T(0))) return false;         // [corresponds to: isspd.m]
+					if (!(mig(dv[static_cast<std::size_t>(i)]) > _T(0))) return false;
 					dlow[static_cast<std::size_t>(i)] = dv[static_cast<std::size_t>(i)].lower();
 				}
 			}
-			// M の対角を dlow に置換(dlow > 0 なので必ず格納)、R の対角を落とす
-			// (radius 0 = 非格納)。値移動のみ・算術なし。
+			// Replace the diagonal of M by dlow (always stored because dlow > 0) and drop the diagonal of R
+			// (radius 0 = unstored). Only moving values, no arithmetic.
 			{
 				PT_ M2, R2;
 				M2.resize(n, n);
@@ -564,15 +543,15 @@ protected:
 				Mm = M2;
 				Rr = R2;
 			}
-			// [SPI-F1 F1-2] 非有限端点ガード: M・R の非対角格納値に NaN / ±∞ が
-			// 1 つでもあれば前処理段のまま false(無主張)。対角は上の対角検査
-			// (mid・mig > 0 の失敗側ゲート)に任せ、diag [v, +∞] (v > 0) の true を
-			// 保つ(G-0 裁定: 走査位置は midrad_split 直後ではなく対角置換の直後)。
-			// 判定は比較演算のみ(!(v − v == 0) で NaN・±∞ を失敗側へ。T 汎用、
-			// double cast / isfinite は書かない)。
+			// Non-finite endpoint guard: if the stored off-diagonal values of M and R contain even one
+			// NaN / +/-inf, false (no claim) while still in the preprocessing stage. The diagonal is left to the
+			// diagonal check above (the failure-side gate of mid, mig > 0), and the true of diag [v, +inf] (v > 0)
+			// is kept (the scan is placed not right after midrad_split but right after the diagonal replacement).
+			// The test uses comparison operations only (!(v - v == 0) sends NaN and +/-inf to the failure side. T-generic;
+			// no double cast / isfinite is written).
 			if (!spi_offdiag_all_finite_(Mm) || !spi_offdiag_all_finite_(Rr)) return false;
-			// n == 1【対応: isspd.m L88-92】: 対角検査通過 = 下端 inf > 0 なので
-			// [A] 内の全(1×1 対称)行列が正定値。
+			// n == 1 [corresponds to: isspd.m]: passing the diagonal check = the lower endpoint inf > 0, so
+			// all (1x1 symmetric) matrices in [A] are positive definite.
 			if (n == 1) {
 				last_verify_info.stage = 4;
 				return true;
@@ -584,35 +563,31 @@ protected:
 	}
 
 	// -------------------------------------------------------------------
-	// is_spd_point_impl_: 点版の判定本体(protected virtual、SPI-G1 D-5)。
-	// 対角抽出・対角検査を行って中核 spi_is_spd_core_(R = nullptr)を呼ぶ。
-	// 型ガードなし: _T = double / kv::dd / kv::mpfr<N> で同じ経路。
+	// is_spd_point_impl_: the body of the decision of the point version (protected virtual).
+	// Extracts and checks the diagonal and calls the core spi_is_spd_core_ (R = nullptr).
+	// No type guard: the same path for _T = double / kv::dd / kv::mpfr<N>.
 	// -------------------------------------------------------------------
 	virtual bool is_spd_point_impl_(const spmats<_T, index_type>& A, const spd_options<_T>& opt) const {
-		// >>> USER-IMPLEMENTS [SPI-U2: is_spd 点版コア(fast / accurate)] <<<
-		//     正しさはオーナーが実装・保証。
+		// >>> USER-IMPLEMENTS [SPI-U2: is_spd point-version core (fast / accurate)] <<<
 		//
 		// ===============================================================
-		// [SPI-G1 実装] U2: is_spd 点版 --- T 汎用の事後評価(accurate)に一本化
-		//   (D-1 / D-2)。前処理(本区画: 対角検査・n == 1)→ 中核
-		//   spi_is_spd_core_(区間版と共通、R = nullptr で M_ρ = 0、D-6)。
-		//   旧 fast 経路(Rump 2006 の事前誤差解析: t プロファイル計数・
-		//   α = (t+3)ε・η 項・次元閾値の定数一式、double 限定
-		//   の型ガード)は削除。fast は派生 spidmats(別トラック)で復活させる。
-		// 規範出典: U1 区画冒頭の表と同一(Rump 1993 Thm 2.1 / Alg. 2.2、Rump 1999
-		//   Alg. 4.1。点版は Δ = 0、M_ρ = 0 の特殊化)。isspd.m の accurate 分岐
-		//   L192-226 に対応(判定 L217 の s > ‖CᵀC − A‖ と同値)。
-		// 丸め規律・比較規約: 成功宣言側は certified 比較(x > c の成立)、失敗側
-		//   ゲートは !(x > c) イディオム(NaN・∞ は失敗側に落ちる)。丸めモード
-		//   操作は書かない。
+		// U2: is_spd point version --- only the T-generic a posteriori evaluation (accurate).
+		//   Preprocessing (this block: diagonal check, n == 1) -> the core
+		//   spi_is_spd_core_ (shared with the interval version; R = nullptr gives M_rho = 0).
+		// Normative sources: the same as the table at the beginning of the U1 block (Rump 1993 Thm 2.1 / Alg. 2.2, Rump 1999
+		//   Alg. 4.1. The point version is the specialization Delta = 0, M_rho = 0). Corresponds to the accurate branch
+		//   of isspd.m (equivalent to s > ||C^T C - A|| of the criterion).
+		// Rounding discipline and comparison convention: the success-declaring side uses certified comparison (x > c holds), and the
+		//   failure-side gate uses the !(x > c) idiom (NaN and inf fall to the failure side). No rounding mode
+		//   operation is written.
 		// ===============================================================
 		{
-			// ---- accurate 経路(SPI-G1 D-2。前処理は設計 §2.2 点版)----
-			// 対角 d_i = A_ii(非格納は厳密 0)。!(d_i > 0) → false(無主張。NaN も
-			// 失敗側)【対応: isspd.m L76-85(点版: mid = mig = 値自身)】→ n == 1
-			// → 中核 spi_is_spd_core_(A, nullptr, dg)(R なし = M_ρ = 0)。
+			// ---- accurate path ----
+			// Diagonal d_i = A_ii (unstored is exact zero). !(d_i > 0) -> false (no claim. NaN is also on the
+			// failure side) [corresponds to: isspd.m (point version: mid = mig = the value itself)] -> n == 1
+			// -> the core spi_is_spd_core_(A, nullptr, dg) (no R = M_rho = 0).
 			const index_type n = A.rowsize();
-			last_verify_info.stage = 1;                    // 前処理段
+			last_verify_info.stage = 1;                    // preprocessing stage
 			last_verify_info.spd_accurate_path = true;
 			std::vector<_T> dg(static_cast<std::size_t>(n), _T(0));
 			{
@@ -632,12 +607,12 @@ protected:
 			for (index_type i = 0; i < n; i++) {
 				if (!(dg[static_cast<std::size_t>(i)] > _T(0))) return false;
 			}
-			// [SPI-F1 F1-2] 非有限ガード(点版): 非対角格納値に NaN / ±∞ があれば
-			// 前処理段のまま false(無主張)。対角は上の !(d_i > 0) に任せる。
+			// Non-finite guard (point version): if the stored off-diagonal values contain NaN / +/-inf,
+			// false (no claim) while still in the preprocessing stage. The diagonal is left to !(d_i > 0) above.
 			if (!spi_offdiag_all_finite_(A)) return false;
-			// n == 1【対応: isspd.m L88-92】: A_11 > 0(厳密比較)なので SPD。
+			// n == 1 [corresponds to: isspd.m]: A_11 > 0 (exact comparison), so SPD.
 			if (n == 1) {
-				last_verify_info.stage = 4;                // 成功
+				last_verify_info.stage = 4;                // success
 				return true;
 			}
 			return spi_is_spd_core_(A, nullptr, dg, opt);
@@ -646,15 +621,15 @@ protected:
 		return false;   // not reached
 	}
 
-	// >>> USER-IMPLEMENTS [SPI-U2c: is_spd 共通中核(点・区間共通、spi_is_spd_core_)] <<<
+	// >>> USER-IMPLEMENTS [SPI-U2c: is_spd common core (shared by point and interval, spi_is_spd_core_)] <<<
 	// -------------------------------------------------------------------
-	// [SPI-F1] 静的補助 2 本(判定式・シフト・残差には関与しない防御ガード)。
-	// spi_offdiag_all_finite_: 点疎行列 X の非対角格納値がすべて有限か
-	//   (F1-2。!(v − v == 0) が成立する NaN / ±∞ を 1 つでも含めば false。
-	//   比較演算のみ、T 汎用)。
-	// spi_perm_is_bijection_: 順序器の置換が {0..n−1} の全単射か(F1-4。長さ n・
-	//   値域 [0, n)・重複なし。chol カーネルの sparse_chol_verify_permutation_ と
-	//   同基準)。
+	// 2 static helpers (defensive guards that take no part in the criterion, the shift, or the residual).
+	// spi_offdiag_all_finite_: whether all stored off-diagonal values of the sparse point matrix X are finite
+	//   (false if it contains even one NaN / +/-inf, for which !(v - v == 0) holds.
+	//   Comparison operations only, T-generic).
+	// spi_perm_is_bijection_: whether the permutation of the ordering routine is a bijection of {0..n-1} (length n,
+	//   range [0, n), no duplicates. The same criterion as sparse_chol_verify_permutation_ of the
+	//   chol kernel).
 	// -------------------------------------------------------------------
 	static bool spi_offdiag_all_finite_(const spmats<_T, index_type>& X) {
 		const spmats<_T, index_type> Xc = X.as_csr();
@@ -679,38 +654,38 @@ protected:
 		std::vector<char> seen(un, char(0));
 		for (std::size_t i = 0; i < un; i++) {
 			const index_type q = perm[i];
-			if (q < index_type(0) || q >= n) return false;                  // 値域外
-			if (seen[static_cast<std::size_t>(q)] != char(0)) return false;   // 重複
+			if (q < index_type(0) || q >= n) return false;                  // out of range
+			if (seen[static_cast<std::size_t>(q)] != char(0)) return false;   // duplicate
 			seen[static_cast<std::size_t>(q)] = char(1);
 		}
 		return true;
 	}
 
 	// -------------------------------------------------------------------
-	// spi_is_spd_core_: 点・区間共通の証明中核(非仮想、SPI-G1 D-2 / D-6)。
-	// R == nullptr が点版(M_ρ = 0 の特殊化)。
-	// 規範出典: Rump 1993 (Computing Suppl. 9, §2) Theorem 2.1 / Algorithm 2.2、
-	//   Rump 1999 (Bulgak–Zenger 編, §4) Algorithm 4.1、Rump 2006 (BIT 46,
-	//   p.440) (2.12) と Lemma 2.6(Collatz)。INTLAB isspd.m
-	//   (sandbox/reference/isspd.m)の区間前処理 L107-190 と accurate 分岐
-	//   L192-226 に対応(区間分岐の判定式は移植しない --- D-3)。
-	// 主張の連鎖(設計 SPI-G1 §2.3): 任意の対称 A′ ∈ [A] について
-	//   D P A′ Pᵀ D = M + Δ、|Δ| ≤ R(スケール・置換後)。‖Δ‖₂ ≤ ρ(|Δ|) ≤
-	//   ρ(R) ≤ M_ρ(Perron–Frobenius の単調性 + Collatz)。M = A_s + s·I + N
-	//   (N ⪰ 0 対角)、A_s = L₂L₂ᵀ − E、L₂L₂ᵀ ⪰ 0 ⟹ λmin(M) ≥ s − ‖E‖₂ ≥
-	//   s − ‖E‖∞(E は端点まで対称)。判定 s − ‖E‖∞ > M_ρ ⟹ λmin(A′) ≥
-	//   λmin(M) − M_ρ > 0。2 冪対角合同と対称置換は正定値性を保つ。点版は
-	//   Δ = 0、M_ρ = 0 で同じ連鎖(Rump 1993 Thm 2.1 / 1999 Alg. 4.1)。
-	// T 汎用性: 数値計算に依存するのは「E ⊇ L₂L₂ᵀ − A_s」「M_ρ ≥ ρ(R)」
-	//   「A_s の対角 ≤ M_ii − s」の 3 点のみで、いずれも interval<_T> の演算の
-	//   包含性しか使わない(誤差モデル不使用)。L, L₂, t, s は近似で、精度に
-	//   関する仮定を置かない。
-	// 丸め規律: 丸めモード操作は書かない。isspd.m の setround(±1) は kv 区間
-	//   演算 + 端点取り出し(.upper() / .lower())で表現する。保証に関与する
-	//   式に double キャスト・isfinite・fabs(double) を書かない。近似段
-	//   (スケーリング指数選択)のみ double 経由(行末 approximation only)。
-	// 比較規約: 成功宣言側は certified 比較(x > c の成立)、失敗側ゲートは
-	//   !(x > c) イディオム(NaN・∞ は失敗側に落ちる)。
+	// spi_is_spd_core_: the proof core shared by point and interval (non-virtual).
+	// R == nullptr is the point version (the specialization M_rho = 0).
+	// Normative sources: Rump 1993 (Computing Suppl. 9, Section 2) Theorem 2.1 / Algorithm 2.2,
+	//   Rump 1999 (Bulgak-Zenger eds., Section 4) Algorithm 4.1, Rump 2006 (BIT 46,
+	//   p.440) (2.12) and Lemma 2.6 (Collatz). Corresponds to the
+	//   interval preprocessing and the accurate branch
+	//   of INTLAB isspd.m (the criterion of the interval branch is not ported).
+	// Chain of claims: for any symmetric A' in [A],
+	//   D P A' P^T D = M + Delta, |Delta| <= R (after scaling and permutation). ||Delta||_2 <= rho(|Delta|) <=
+	//   rho(R) <= M_rho (monotonicity of Perron-Frobenius + Collatz). M = A_s + s*I + N
+	//   (N >= 0 diagonal; >= is the positive semidefinite order), A_s = L_2 L_2^T - E, L_2 L_2^T >= 0 => lambda_min(M) >= s - ||E||_2 >=
+	//   s - ||E||_inf (E is symmetric down to the endpoints). The criterion s - ||E||_inf > M_rho => lambda_min(A') >=
+	//   lambda_min(M) - M_rho > 0. The power-of-two diagonal congruence and the symmetric permutation preserve positive definiteness. The point version is
+	//   the same chain with Delta = 0, M_rho = 0 (Rump 1993 Thm 2.1 / 1999 Alg. 4.1).
+	// T-genericity: only 3 points depend on the numerical computation, "E contains L_2 L_2^T - A_s", "M_rho >= rho(R)",
+	//   and "the diagonal of A_s <= M_ii - s", and each of them uses only the enclosure property of the
+	//   arithmetic of interval<_T> (no error model is used). L, L_2, t, s are approximate, and no
+	//   assumption on their precision is made.
+	// Rounding discipline: no rounding mode operation is written. setround(+/-1) of isspd.m is expressed by kv interval
+	//   arithmetic + taking out the endpoints (.upper() / .lower()). In the expressions that take part in the
+	//   verification, no double cast, isfinite, or fabs(double) is written. Only the approximation stage
+	//   (selection of the scaling exponents) goes through double (approximation only at the end of the line).
+	// Comparison convention: the success-declaring side uses certified comparison (x > c holds), and the failure-side gate uses
+	//   the !(x > c) idiom (NaN and inf fall to the failure side).
 	// -------------------------------------------------------------------
 	bool spi_is_spd_core_(const spmats<_T, index_type>& M,
 	                      const spmats<_T, index_type>* R,
@@ -718,31 +693,31 @@ protected:
 	                      const spd_options<_T>& opt) const {
 		typedef kv::interval<_T> IT_;
 		typedef spmats<_T, index_type> PT_;
-		using std::abs;                                    // kv::dd / kv::mpfr は ADL の abs
+		using std::abs;                                    // kv::dd / kv::mpfr use abs found by ADL
 		const index_type n = M.rowsize();
-		last_verify_info.stage = 1;                        // 前処理段
-		last_verify_info.spd_accurate_path = true;         // D-4: 証明経路は常に accurate
-		std::vector<_T> dg(diag_low);                      // 対角(スケール・置換に追従)
-		PT_ Awork = M.as_csr();                            // 以降の判定対象(変形はコピーに)
+		last_verify_info.stage = 1;                        // preprocessing stage
+		last_verify_info.spd_accurate_path = true;         // the proof path is always accurate
+		std::vector<_T> dg(diag_low);                      // diagonal (follows the scaling and the permutation)
+		PT_ Awork = M.as_csr();                            // the target of the decision from here on (transformations are done on the copy)
 		const bool hasR = (R != nullptr);
 		PT_ Rwork;
 		if (hasR) Rwork = R->as_csr();
 
-		// --- 1. van der Sluis スケーリング【対応: isspd.m L116-136】(D-9)---
-		// 条件 maxdiag/mindiag > sqrt(n)、ガード maxdiag > 1e100 / mindiag <
-		// 1e-100 では適用しない【L119】。適用判定と指数選択は double 近似で
-		// よい(成功率のみに影響し、主張は後段が担う)。ただし D_ii = 2^e の
-		// _T 表現と積 a_ij·D_ii·D_jj の厳密性は主張の前提(2 冪倍はガード
-		// 範囲で丸めなし: dd は上位語 2^e・下位語 0、mpfr は厳密。受け入れ
-		// テスト T-6 で dd の成分ビット検証)。[SPI-F3 F3-9] 非対角成分が
-		// subnormal に落ちる・0 に落ちる・inf になる場合は積が厳密でなく、
-		// R が真の半径の上界でなくなり得る(audit 2026-10-15 §5: r = 2^-1074、
-		// 対角 [16, 1/16] で R の成分が 0 に落ちる)。そこで各積 sv = x·D_ii·D_jj
-		// に往復検査 (sv·D_jj⁻¹)·D_ii⁻¹ == x(2 冪の除算は逆元 2^-e との点乗算)
-		// を課し、1 成分でも不成立なら scaling 全体を断念して Awork / Rwork /
-		// dg を元のまま使う(spd_scale_exp は空、spd_scale_abandoned = true)。
-		// 成立すれば全成分が厳密な 2 冪倍であり、主張の連鎖は無変更。R があれば
-		// R ← D R D(非負 × 正の 2 冪で非負性保存【L133-135】)。dlow も追従(厳密)。
+		// --- 1. van der Sluis scaling [corresponds to: isspd.m] ---
+		// Condition maxdiag/mindiag > sqrt(n); not applied under the guards maxdiag > 1e100 / mindiag <
+		// 1e-100. The decision to apply and the selection of the exponents may be done with double
+		// approximation (they affect only the success rate, and the claim is carried by the later stage). However, the
+		// _T representation of D_ii = 2^e and the exactness of the product a_ij*D_ii*D_jj are preconditions of the claim (multiplication
+		// by a power of two has no rounding within the guard range: for dd the high word is 2^e and the low word 0; mpfr is exact).
+		// When an off-diagonal entry
+		// falls to subnormal, falls to 0, or becomes inf, the product is not exact, and
+		// R may no longer be an upper bound of the true radius (example: with r = 2^-1074 and
+		// diagonal [16, 1/16], an entry of R falls to 0). Therefore the round-trip check
+		// (sv*D_jj^{-1})*D_ii^{-1} == x (division by a power of two is point multiplication by the inverse 2^-e)
+		// is imposed on each product sv = x*D_ii*D_jj, and if it fails for even one entry the whole scaling is abandoned and Awork / Rwork /
+		// dg are used as they were (spd_scale_exp is empty, spd_scale_abandoned = true).
+		// If it holds, all entries are exact power-of-two multiples and the chain of claims is unchanged. If R exists,
+		// R <- D R D (nonnegativity is preserved by nonnegative * positive power of two). dlow also follows (exact).
 		{
 			double maxdiag = static_cast<double>(dg[0]);   // approximation only
 			double mindiag = maxdiag;                      // approximation only
@@ -753,21 +728,21 @@ protected:
 			}
 			if ((maxdiag / mindiag > std::sqrt(static_cast<double>(n)))
 			    && !((maxdiag > 1e100) || (mindiag < 1e-100))) {   // approximation only
-				// D_ii = 2^(-ceil(0.5*log2 d_i))【L127, L130】。指数を int に確定
-				// してから ldexp で 2 冪を厳密構成する(log2/ceil の近似誤差は
-				// 指数選択を ±1 ずらすだけで「D が 2 冪 = 乗算厳密」は崩れない)。
+				// D_ii = 2^(-ceil(0.5*log2 d_i)). The exponent is fixed as an int and
+				// then the power of two is built exactly by ldexp (the approximation error of log2/ceil
+				// only shifts the selection of the exponent by +/-1 and does not break "D is a power of two = the multiplication is exact").
 				std::vector<int> sexp(static_cast<std::size_t>(n));
 				std::vector<_T> dsc(static_cast<std::size_t>(n)), dinv(static_cast<std::size_t>(n));
 				for (index_type i = 0; i < n; i++) {
 					const double di = static_cast<double>(dg[static_cast<std::size_t>(i)]);   // approximation only
 					const int e = -static_cast<int>(std::ceil(0.5 * std::log2(di)));         // approximation only
 					sexp[static_cast<std::size_t>(i)] = e;
-					dsc[static_cast<std::size_t>(i)] = _T(std::ldexp(1.0, e));    // 2 冪の厳密表現
-					dinv[static_cast<std::size_t>(i)] = _T(std::ldexp(1.0, -e));  // 逆元 2^-e(厳密)
+					dsc[static_cast<std::size_t>(i)] = _T(std::ldexp(1.0, e));    // exact representation of the power of two
+					dinv[static_cast<std::size_t>(i)] = _T(std::ldexp(1.0, -e));  // inverse 2^-e (exact)
 				}
-				// X ← D X D【L131 / L134】: 格納値 x_ij·D_ii·D_jj。[SPI-F3 F3-9] 各積に
-				// 往復検査を課し、不成立(subnormal 落ち・0 落ち・inf)なら false
-				// (X は更新しない --- Y を作ってから呼び出し側で代入する)。
+				// X <- D X D: stored value x_ij*D_ii*D_jj. A round-trip check is imposed on
+				// each product; if it fails (drop to subnormal, drop to 0, inf), false
+				// (X is not updated --- Y is built first and then assigned on the caller side).
 				auto scale = [&](const PT_& X, PT_& Y) -> bool {
 					const PT_ Xc = X.as_csr();
 					const std::vector<index_type>& outerv = Xc.outer_index();
@@ -792,39 +767,39 @@ protected:
 				std::vector<_T> dg2(dg);
 				bool sc_ok = scale(Awork, Ya);
 				if (sc_ok && hasR) sc_ok = scale(Rwork, Yr);
-				for (index_type i = 0; sc_ok && i < n; i++) {   // 対角も追従(往復検査つき)
+				for (index_type i = 0; sc_ok && i < n; i++) {   // the diagonal follows too (with the round-trip check)
 					const _T x = dg[static_cast<std::size_t>(i)];
 					const _T sv = x * dsc[static_cast<std::size_t>(i)] * dsc[static_cast<std::size_t>(i)];
 					if (!((sv * dinv[static_cast<std::size_t>(i)]) * dinv[static_cast<std::size_t>(i)] == x)) sc_ok = false;
 					dg2[static_cast<std::size_t>(i)] = sv;
 				}
 				if (sc_ok) {
-					last_verify_info.spd_scale_exp = sexp;     // 試行記録(設計 §3)
+					last_verify_info.spd_scale_exp = sexp;     // record of the attempt
 					Awork = Ya;
 					if (hasR) Rwork = Yr;
 					dg = dg2;
 				}
 				else {
-					last_verify_info.spd_scale_abandoned = true;   // 断念: 元の Awork / Rwork / dg のまま
+					last_verify_info.spd_scale_abandoned = true;   // abandoned: the original Awork / Rwork / dg are kept
 				}
 			}
 		}
 
-		// --- 2. ordering 前処理【対応: isspd.m L138-153(A と Arad の両方を
-		//  置換)】---
-		// 順列は先に行列へ適用し(値の移動のみ・算術なし = 厳密)、chol は常に
-		// natural で実行する。M と R に同一の対称置換(SPD は合同変換 PᵀAP で
-		// 不変、ρ(R) も対称置換で不変)。auto_select は基底 chol と同じ解決点
-		// sparse_chol_resolve_auto_ordering_() で解決する(SPI-O1。オーナー裁定
-		// 2026-11-10。どの置換でも主張は不変で、順序は fill と速さにだけ効く)。
+		// --- 2. ordering preprocessing [corresponds to: isspd.m (both A and Arad are
+		//  permuted)] ---
+		// The permutation is applied to the matrices first (values are only moved, no arithmetic = exact), and chol always
+		// runs with natural. The same symmetric permutation for M and R (SPD is invariant under the congruence P^T A P,
+		// and rho(R) is also invariant under a symmetric permutation). auto_select is resolved at the same resolution point as the base chol,
+		// sparse_chol_resolve_auto_ordering_()
+		// (the claim is invariant under any permutation, and the ordering affects only fill and speed).
 		{
 			vcp::sparse_chol_ordering ord = opt.ordering;
 			if (ord == vcp::sparse_chol_ordering::auto_select) {
 				ord = vcp::sparse_chol_detail::sparse_chol_resolve_auto_ordering_();
 			}
 			if (ord != vcp::sparse_chol_ordering::natural) {
-				// 下三角(r >= c)CSC パターンを ordering 関数へ渡す [確認済み
-				// tsparse_sparse_chol.hpp L363-371: 辺 {r,c} は内部で対称化]
+				// Pass the lower triangular (r >= c) CSC pattern to the ordering function [checked
+				// tsparse_sparse_chol.hpp: the edge {r,c} is symmetrized internally]
 				const PT_ Acc = Awork.as_csc();
 				const std::vector<index_type>& outc = Acc.outer_index();
 				const std::vector<index_type>& innc = Acc.inner_index();
@@ -844,18 +819,18 @@ protected:
 				std::vector<index_type> perm0;
 				if (!vcp::sparse_chol_detail::sparse_chol_compute_ordering_(
 					n, lptr, lind, ord, perm0)) {
-					return false;   // 未解決 enum(基底と同じ防御)= 無主張
+					return false;   // unresolved enum (the same defense as the base) = no claim
 				}
-				// [SPI-F1 F1-4] 置換の全単射検査(順序器の契約違反 = 内部状態の
-				// 異常なので無主張ではなく state_error)。
+				// Bijection check of the permutation (a contract violation of the ordering routine = an anomaly of the
+				// internal state, so state_error instead of no claim).
 				if (!spi_perm_is_bijection_(perm0, n)) {
 					vcp::throw_error<vcp::state_error>("spimats::is_spd: ordering returned a non-bijective permutation (internal state error)");
 				}
 				std::vector<index_type> pinv(static_cast<std::size_t>(n));
-				for (index_type k = 0; k < n; k++) {       // perm0 は new->old
+				for (index_type k = 0; k < n; k++) {       // perm0 is new->old
 					pinv[static_cast<std::size_t>(perm0[static_cast<std::size_t>(k)])] = k;
 				}
-				// Y(pinv[r], pinv[c]) = X(r, c)(値移動のみ)
+				// Y(pinv[r], pinv[c]) = X(r, c) (values are only moved)
 				auto permute = [&](PT_& X) {
 					const PT_ Xc = X.as_csc();
 					const std::vector<index_type>& outv = Xc.outer_index();
@@ -878,7 +853,7 @@ protected:
 				permute(Awork);
 				if (hasR) permute(Rwork);
 				std::vector<_T> dgp(static_cast<std::size_t>(n));
-				for (index_type i = 0; i < n; i++) {       // 対角も追従
+				for (index_type i = 0; i < n; i++) {       // the diagonal follows too
 					dgp[static_cast<std::size_t>(pinv[static_cast<std::size_t>(i)])] =
 						dg[static_cast<std::size_t>(i)];
 				}
@@ -886,29 +861,29 @@ protected:
 			}
 		}
 
-		// --- 3. M_ρ: ρ(R) の上界(Collatz 反復)【対応: isspd.m L155-190】---
-		// 非負行列 R と正ベクトル x に対し ρ(R) ≤ max_i (Rx)_i / x_i(Collatz /
-		// Perron–Frobenius --- Rump 2006 Lemma 2.6)。上界性は毎反復成立し、
-		// 反復は上界を締めるだけなので停止条件(|M−m|/(m+M) < 0.1・上限 10
-		// 【L184-186】)は品質のみ。y = R x を interval<_T> で評価し .upper() を
-		// 採る(L161 setround(1) の区間置換)。比 y_i/x_i も区間除算の .upper()。
-		// ゼロ行の除去【L165-174】: y_i = 0(上端厳密 0)はアクティブな列上で
-		// 行 i が空 ⟹ 行/列 i を除去しても置換でブロック上三角になり、
-		// スペクトルは {R′ の固有値} ∪ {0} --- ρ は保存される。R なし → M_ρ = 0。
+		// --- 3. M_rho: upper bound of rho(R) (Collatz iteration) [corresponds to: isspd.m] ---
+		// For a nonnegative matrix R and a positive vector x, rho(R) <= max_i (Rx)_i / x_i (Collatz /
+		// Perron-Frobenius --- Rump 2006 Lemma 2.6). The upper-bound property holds at every iteration, and
+		// the iteration only tightens the upper bound, so the stopping condition (|M-m|/(m+M) < 0.1, limit 10
+		//) concerns quality only. y = R x is evaluated in interval<_T> and .upper() is
+		// taken (the interval replacement of setround(1) of isspd.m). The ratio y_i/x_i is also the .upper() of an interval division.
+		// Removal of zero rows: y_i = 0 (upper endpoint exact zero) means that, on the active columns,
+		// row i is empty => even if row/column i is removed, a permutation gives a block upper triangular form, and
+		// the spectrum is {eigenvalues of R'} union {0} --- rho is preserved. No R -> M_rho = 0.
 		_T Mrho = _T(0);
 		int citer = 0;
 		if (hasR) {
-			Mrho = _T(2);                                  // 【L159: M = 2】
+			Mrho = _T(2);                                  // [M = 2]
 			const PT_ Rcsr = Rwork.as_csr();
 			const std::vector<index_type>& outerv = Rcsr.outer_index();
 			const std::vector<index_type>& innerv = Rcsr.inner_index();
 			const std::vector<_T>& valv = Rcsr.values();
 			std::vector<char> act(static_cast<std::size_t>(n), 1);
-			std::vector<_T> x(static_cast<std::size_t>(n), _T(1));   // 【L157: x = ones】
+			std::vector<_T> x(static_cast<std::size_t>(n), _T(1));   // [x = ones]
 			std::vector<_T> y(static_cast<std::size_t>(n), _T(0));
-			while (true) {                                 // 【L162: while 1】
+			while (true) {                                 // [while 1]
 				citer++;
-				// y = R x の上界(アクティブ行×アクティブ列のみ)【L164】
+				// upper bound of y = R x (active rows x active columns only)
 				for (index_type i = 0; i < n; i++) {
 					if (!act[static_cast<std::size_t>(i)]) continue;
 					IT_ acc(_T(0));
@@ -921,11 +896,11 @@ protected:
 					}
 					y[static_cast<std::size_t>(i)] = acc.upper();
 				}
-				// ゼロ成分の行/列除去【L165-174】
+				// removal of the rows/columns of zero components
 				bool removed = false;
 				for (index_type i = 0; i < n; i++) {
 					if (act[static_cast<std::size_t>(i)]
-					    && y[static_cast<std::size_t>(i)] == _T(0)) {   // 厳密 0 判定(許容イディオム)
+					    && y[static_cast<std::size_t>(i)] == _T(0)) {   // exact zero test (permitted idiom)
 						act[static_cast<std::size_t>(i)] = 0;
 						removed = true;
 					}
@@ -934,12 +909,12 @@ protected:
 				for (index_type i = 0; i < n; i++) {
 					if (act[static_cast<std::size_t>(i)]) { any_active = true; break; }
 				}
-				if (!any_active) {                         // 【L180-183: 空なら M = 0】
+				if (!any_active) {                         // [if empty, M = 0]
 					Mrho = _T(0);
 					break;
 				}
-				// m(下側の観測値)は停止判定専用の統計であり上界性に関与
-				// しない(点計算でよい)【L171/L173/L177】。除去があれば m = 0。
+				// m (the observed value on the lower side) is a statistic only for the stopping test and plays no part in the
+				// upper-bound property (point computation suffices). If anything was removed, m = 0.
 				_T mlo = _T(0);
 				bool mlo_set = removed;
 				_T Mup = _T(0);
@@ -947,20 +922,20 @@ protected:
 				for (index_type i = 0; i < n; i++) {
 					if (!act[static_cast<std::size_t>(i)]) continue;
 					const std::size_t ui = static_cast<std::size_t>(i);
-					// 比の上界(区間除算 + .upper())【L176/L178: x = y./x】
+					// upper bound of the ratio (interval division + .upper()) [x = y./x]
 					const _T rup = (IT_(y[ui]) / IT_(x[ui])).upper();
-					// 失敗側ゲート: 非負行列の比は ≥ 0。NaN は上界として採れない
-					// ので無主張(∞ は M_ρ = ∞ として後段の !(t > M_ρ) で落ちる)
+					// failure-side gate: a ratio of a nonnegative matrix is >= 0. NaN cannot be taken as an upper bound,
+					// so no claim (inf becomes M_rho = inf and is rejected by !(t > M_rho) of the later stage)
 					if (!(rup >= _T(0))) return false;
 					if (rup > Mup) Mup = rup;
-					const _T rlo = y[ui] / x[ui];          // 統計(停止判定用)
+					const _T rlo = y[ui] / x[ui];          // statistic (for the stopping test)
 					if (!mlo_set || rlo < mlo) { mlo = rlo; mlo_set = true; }
 					if (y[ui] > ymax) ymax = y[ui];
 				}
-				Mrho = Mup;                                // 上界は毎反復有効
-				// x = y / max(y)(正規化は近似でよい: x > 0 が保たれれば次反復も
-				// Collatz 上界として成立)【L179】。ymax は除去後のアクティブ
-				// 成分が非零・非負なので正(防御は失敗側)。
+				Mrho = Mup;                                // the upper bound is valid at every iteration
+				// x = y / max(y) (the normalization may be approximate: as long as x > 0 is kept, the next iteration also
+				// holds as a Collatz upper bound). ymax is positive because the active components after the removal
+				// are nonzero and nonnegative (the defense is on the failure side).
 				if (!(ymax > _T(0))) return false;
 				for (index_type i = 0; i < n; i++) {
 					if (act[static_cast<std::size_t>(i)]) {
@@ -968,40 +943,40 @@ protected:
 							y[static_cast<std::size_t>(i)] / ymax;
 					}
 				}
-				// [SPI-F1 F1-3] 正規化の失敗側ゲート: アクティブ成分で !(x_i > 0)
-				// (アンダーフローで 0、または NaN)なら次反復の区間除算が 0 除算に
-				// なる経路なので無主張 false(Collatz の前提 x > 0 が崩れた)。
+				// failure-side gate of the normalization: if !(x_i > 0) for an active component
+				// (0 by underflow, or NaN), this is a path where the interval division of the next iteration becomes a division by 0,
+				// so no claim, false (the Collatz assumption x > 0 has broken).
 				for (index_type i = 0; i < n; i++) {
 					if (act[static_cast<std::size_t>(i)]
 					    && !(x[static_cast<std::size_t>(i)] > _T(0))) return false;
 				}
-				// 停止条件【L184-186: |M−m|/(m+M) < 0.1 または iter > 10】
+				// stopping condition [|M-m|/(m+M) < 0.1 or iter > 10]
 				if ((abs(Mup - mlo) / (mlo + Mup) < _T(0.1)) || (citer > 10)) {
 					break;
 				}
 			}
 		}
-		last_verify_info.spd_rho_rad = static_cast<double>(Mrho);   // 記録専用の double 変換(設計 §3)
+		last_verify_info.spd_rho_rad = static_cast<double>(Mrho);   // conversion to double for the record only
 		last_verify_info.spd_collatz_iters = citer;
 
-		// --- chol オプション(近似 Cholesky・シフト後 Cholesky 共用)---
-		// 実行主体は基底 spmats の自前 policy_chol_with_info(演算順管理下
-		// [確認済み spmats.hpp L1955 相当])、ordering = natural(前段で置換済み)。
-		// check_symmetry は厳密(tol = 0): chol カーネルは下三角のみを読む
-		// [確認済み tsparse_sparse_chol.hpp 冒頭契約] ため、非対称入力を黙って
-		// 通すと「下三角の対称化 = 別の行列が SPD」への主張のすり替えが起きる。
-		// pd_tol は既定 0(certified d > 0 のみ受理)。
+		// --- chol options (shared by the approximate Cholesky and the Cholesky after the shift) ---
+		// The executor is the base spmats's own policy_chol_with_info (the order of operations is under control
+		// [checked: the equivalent of spmats.hpp]), ordering = natural (already permuted in the earlier stage).
+		// check_symmetry is exact (tol = 0): the chol kernel reads only the lower triangular part
+		// [checked: the contract at the beginning of tsparse_sparse_chol.hpp], so letting a nonsymmetric input pass silently
+		// would swap the claim for "the symmetrization of the lower triangular part = a different matrix is SPD".
+		// pd_tol is the default 0 (only certified d > 0 is accepted).
 		chol_options<_T> copt;
 		copt.method = vcp::sparse_chol_method::auto_select;
 		copt.ordering = vcp::sparse_chol_ordering::natural;
 		copt.check_symmetry = true;
 		copt.symmetry_tol = _T(0);
 
-		// --- A_s = Awork − shift·I の外側(下端)構成【対応: isspd.m L212-214 の
-		// setround(-1)】。対角 A_jj − shift を kv 区間で計算し .lower() を採る =
-		// A_s ⪯ Awork − shift·I を成分ごとに保証する向き。差が厳密 0 の対角は
-		// 格納しない(spmats invariant。対角欠落は chol の certified 0 ピボット
-		// = not_positive_definite で正しく false 側に倒れる)。
+		// --- Outward (lower endpoint) construction of A_s = Awork - shift*I [corresponds to: setround(-1) of
+		// isspd.m]. The diagonal A_jj - shift is computed in a kv interval and .lower() is taken =
+		// the direction that guarantees A_s <= Awork - shift*I (positive semidefinite order) entry by entry. A diagonal entry whose difference is exact zero
+		// is not stored (spmats invariant. A missing diagonal entry correctly falls to the false side as a certified 0 pivot of chol
+		// = not_positive_definite).
 		auto build_shifted = [&](const _T& shift, PT_& As) {
 			const PT_* Ap; PT_ Ac_storage;
 			if (Awork.is_finalized() && Awork.format() == vcp::sparse_csr) { Ap = &Awork; }
@@ -1029,8 +1004,8 @@ protected:
 			As.finalize();
 		};
 
-		// --- 4. 近似 Cholesky chol(Awork) = L【対応: isspd.m L196-197】。
-		// 失敗なら false【L224-226】(近似段だが、失敗 = 以降の近似が作れない)。
+		// --- 4. Approximate Cholesky chol(Awork) = L [corresponds to: isspd.m].
+		// On failure, false (this is an approximation stage, but failure = the subsequent approximations cannot be built).
 		PT_ Lf;
 		std::vector<index_type> cperm;
 		{
@@ -1039,24 +1014,24 @@ protected:
 			if (cr0.status != vcp::sparse_chol_status::success) return false;
 		}
 
-		// --- 5. 逆反復 t ≈ λmin(Awork)【対応: isspd.m L199-209】---
-		// この段は全て点計算の近似で保証に使わない(意図コメント必須): シフト
-		// の値の良し悪しは成功率のみに影響し、主張は 7.〜9. の「A_s の chol
-		// 完走 + certified 判定」だけが担う。MATLAB の C は上三角(A = CᵀC)、
-		// VCP は下三角 L(A = L Lᵀ)なので C = Lᵀ: C\v = Lᵀ\v(後退代入)、
-		// C'\v = L\v(前進代入)。既存の chol 因子 solve は無いため区画内の
-		// 代入ループで実装。
+		// --- 5. Inverse iteration t ~= lambda_min(Awork) [corresponds to: isspd.m] ---
+		// This stage is entirely an approximation by point computation and is not used for verification (a comment of intent is required): whether the shift
+		// value is good or bad affects only the success rate, and the claim is carried only by "chol of A_s runs to
+		// completion + certified test" of 7. to 9. The C of MATLAB is upper triangular (A = C^T C), and
+		// VCP has the lower triangular L (A = L L^T), so C = L^T: C\v = L^T\v (back substitution),
+		// C'\v = L\v (forward substitution). There is no existing chol factor solve, so it is implemented with
+		// substitution loops inside the block.
 		const PT_ Lc = Lf.as_csc();
 		const std::vector<index_type>& lptr = Lc.outer_index();
 		const std::vector<index_type>& lind = Lc.inner_index();
 		const std::vector<_T>& lval = Lc.values();
-		// L の対角が各列先頭に格納されていることの検証(chol 契約: 正対角の
-		// 非単位下三角。CSC 列内は行昇順)。欠落は防御的 false。
+		// Validation that the diagonal of L is stored at the beginning of each column (chol contract: nonunit lower triangular
+		// with a positive diagonal. Rows are in ascending order within a CSC column). A missing one gives a defensive false.
 		for (index_type j = 0; j < n; j++) {
 			if (lptr[static_cast<std::size_t>(j)] >= lptr[static_cast<std::size_t>(j) + 1]) return false;
 			if (lind[static_cast<std::size_t>(lptr[static_cast<std::size_t>(j)])] != j) return false;
 		}
-		// 前進代入 b ← L⁻¹ b(列指向)【対応: isspd.m の C'\ 】
+		// forward substitution b <- L^{-1} b (column oriented) [corresponds to: C'\ of isspd.m]
 		auto fwd = [&](std::vector<_T>& b) {
 			for (index_type j = 0; j < n; j++) {
 				const index_type p0 = lptr[static_cast<std::size_t>(j)];
@@ -1067,7 +1042,7 @@ protected:
 				}
 			}
 		};
-		// 後退代入 b ← L⁻ᵀ b(列 j と b の内積)【対応: isspd.m の C\ 】
+		// back substitution b <- L^{-T} b (inner product of column j and b) [corresponds to: C\ of isspd.m]
 		auto bwd = [&](std::vector<_T>& b) {
 			for (index_type j = n - 1; j >= 0; j--) {
 				const index_type p0 = lptr[static_cast<std::size_t>(j)];
@@ -1077,11 +1052,11 @@ protected:
 						* b[static_cast<std::size_t>(lind[static_cast<std::size_t>(p)])];
 				}
 				b[static_cast<std::size_t>(j)] = acc / lval[static_cast<std::size_t>(p0)];
-				if (j == 0) break;   // index_type が unsigned でも安全な脱出
+				if (j == 0) break;   // an exit that is safe even when index_type is unsigned
 			}
 		};
-		// 開始ベクトル【対応: isspd.m L199: y = C\(sum(abs(C),1))'】
-		// sum(abs(C),1)' の第 i 成分 = |C| の列 i 和 = |L| の行 i 和(C = Lᵀ)。
+		// starting vector [corresponds to: isspd.m: y = C\(sum(abs(C),1))']
+		// The i-th component of sum(abs(C),1)' = the sum of column i of |C| = the sum of row i of |L| (C = L^T).
 		std::vector<_T> y(static_cast<std::size_t>(n), _T(0));
 		for (index_type j = 0; j < n; j++) {
 			for (index_type p = lptr[static_cast<std::size_t>(j)];
@@ -1091,17 +1066,17 @@ protected:
 			}
 		}
 		bwd(y);
-		// t = n/(yᵀy)【対応: isspd.m L200】。退化(yᵀy が正でない = 0/NaN)は
-		// 無主張 false(失敗側ゲート)。n の double 経由は近似段(厳密性不要)。
+		// t = n/(y^T y) [corresponds to: isspd.m]. A degenerate case (y^T y is not positive = 0/NaN) gives
+		// no claim, false (failure-side gate). Passing n through double belongs to the approximation stage (exactness is not needed).
 		_T yy = _T(0);
 		for (index_type i = 0; i < n; i++) {
 			yy += y[static_cast<std::size_t>(i)] * y[static_cast<std::size_t>(i)];
 		}
 		if (!(yy > _T(0))) return false;
 		_T t = _T(static_cast<double>(n)) / yy;            // approximation only
-		// 逆反復【対応: isspd.m L201-209: 3 回以上 + 相対変化 1e-4】。反復上限
-		// 50 は区画内定数(isspd.m に無い発散・NaN 停留防御。近似段なので
-		// 打ち切っても主張には影響しない)。停止判定は _T の abs で評価。
+		// Inverse iteration [corresponds to: isspd.m: at least 3 times + relative change 1e-4]. The iteration limit
+		// 50 is a constant inside the block (a defense against divergence and NaN stagnation that isspd.m does not have. Since this is an approximation stage,
+		// cutting it off does not affect the claim). The stopping test is evaluated with abs of _T.
 		{
 			int it = 0;
 			bool notready = true;
@@ -1110,56 +1085,56 @@ protected:
 				it++;
 				const _T told = t;
 				z = y;
-				fwd(z);                                    // z = (C'\y)【対応: isspd.m L204】
+				fwd(z);                                    // z = (C'\y) [corresponds to: isspd.m]
 				for (index_type i = 0; i < n; i++) {
-					z[static_cast<std::size_t>(i)] *= t;   // ·s【同 L204】
+					z[static_cast<std::size_t>(i)] *= t;   // *s
 				}
 				y = z;
-				bwd(y);                                    // y = C\z【対応: isspd.m L205】
+				bwd(y);                                    // y = C\z [corresponds to: isspd.m]
 				_T zz = _T(0), yy2 = _T(0);
 				for (index_type i = 0; i < n; i++) {
 					zz  += z[static_cast<std::size_t>(i)] * z[static_cast<std::size_t>(i)];
 					yy2 += y[static_cast<std::size_t>(i)] * y[static_cast<std::size_t>(i)];
 				}
-				if (!(yy2 > _T(0))) return false;          // 退化は無主張
-				t = zz / yy2;                              // 【対応: isspd.m L206】
-				notready = (abs(t - told) > _T(1e-4) * abs(t + told));   // 【同 L207-208】
+				if (!(yy2 > _T(0))) return false;          // a degenerate case gives no claim
+				t = zz / yy2;                              // [corresponds to: isspd.m]
+				notready = (abs(t - told) > _T(1e-4) * abs(t + told));
 			}
 		}
-		// Rump 1993 Alg. 2.2 の「σ > 半径」【対応: isspd.m L210 / L221-222:
-		// s−M not positive】: 成立しなければ無主張 false(NaN も失敗側)。
+		// "sigma > radius" of Rump 1993 Alg. 2.2 [corresponds to: isspd.m:
+		// s-M not positive]: if it does not hold, no claim, false (NaN is also on the failure side).
 		if (!(t > Mrho)) return false;
 
-		// --- 6. シフト s = M_ρ + 0.8·(t − M_ρ)(D-3。点版は M_ρ = 0 で 0.8 t =
-		// isspd.m L211 と同値)。係数 0.8 は自由パラメータ(成功率のみ)。
+		// --- 6. Shift s = M_rho + 0.8*(t - M_rho) (in the point version, M_rho = 0 gives 0.8 t =
+		// equivalent to isspd.m). The coefficient 0.8 is a free parameter (success rate only).
 		_T s = Mrho + _T(0.8) * (t - Mrho);
-		last_verify_info.stage = 2;                        // ノルム/シフト評価段
-		last_verify_info.spd_shift = static_cast<double>(s);   // 記録専用の double 変換(設計 §3)
+		last_verify_info.stage = 2;                        // norm/shift evaluation stage
+		last_verify_info.spd_shift = static_cast<double>(s);   // conversion to double for the record only
 
-		// --- 7.〜10. A_s 構成 → chol(A_s) = L₂ → E ⊇ L₂L₂ᵀ − A_s → 判定。
-		// 不成立なら s ← M_ρ + (s − M_ρ)/2 で再試行(D-8)。
+		// --- 7. to 10. Construction of A_s -> chol(A_s) = L_2 -> E contains L_2 L_2^T - A_s -> test.
+		// If it does not hold, retry with s <- M_rho + (s - M_rho)/2.
 		static const int kSpiAccurateMaxRetry = 3;   // success-rate knob only; no claim depends on it
 		//   (Rump 1993, Alg. 2.2: "If algorithm 2.1 does not finish successfully try smaller values")
 		for (int attempt = 0; attempt <= kSpiAccurateMaxRetry; attempt++) {
 			if (attempt > 0) s = Mrho + (s - Mrho) / _T(2);
-			last_verify_info.spd_shift = static_cast<double>(s);   // 記録専用(設計 §3)
-			// 7. A_s = Awork − s·I(対角下端)【対応: isspd.m L212-214】。
-			//    よって Awork = A_s + s·I + N、N ⪰ 0 対角。
+			last_verify_info.spd_shift = static_cast<double>(s);   // for the record only
+			// 7. A_s = Awork - s*I (lower endpoint on the diagonal) [corresponds to: isspd.m].
+			//    Hence Awork = A_s + s*I + N, N >= 0 (positive semidefinite order) diagonal.
 			PT_ As;
 			build_shifted(s, As);
-			// 8. chol(A_s) = L₂【対応: isspd.m L215-216】。失敗なら再試行【L218-220】
+			// 8. chol(A_s) = L_2 [corresponds to: isspd.m]. On failure, retry
 			PT_ L2;
 			std::vector<index_type> perm2;
 			const chol_result<_T, index_type> cr2 =
 				As.policy_chol_with_info(L2, perm2, copt);
 			if (cr2.status != vcp::sparse_chol_status::success) continue;
-			// 9. 残差 E ⊇ L₂·L₂ᵀ − A_s【対応: isspd.m L217: norm(C'*intval(C)−A)】
-			//    を片側昇格の区間累積ループで評価(R-11)。点×点の積は最近接
-			//    丸めで方向保証が残らないため、積の【片側】を区間へ昇格した
-			//    acc += interval(l_ik)·l_jk(kv acceptable_n の 2 乗算経路)が
-			//    誤差包含の理論最小。減算は A_s を点のまま(interval − 点)。
-			//    対称性: (i,j) と (j,i) は同一の k 集合を同じ昇順で畳むため E は
-			//    端点まで厳密対称 --- ‖E‖₂ ≤ ‖E‖∞ の前提が保たれる。
+			// 9. The residual E contains L_2*L_2^T - A_s [corresponds to: isspd.m: norm(C'*intval(C)-A)]
+			//    is evaluated by an interval accumulation loop with one-sided promotion. A point * point product is rounded to
+			//    nearest and no guarantee of direction remains, so, with [one side] of the product promoted to an interval,
+			//    acc += interval(l_ik)*l_jk (the 2-multiplication path of kv acceptable_n) is
+			//    the theoretical minimum for enclosing the error. The subtraction keeps A_s as a point (interval - point).
+			//    Symmetry: (i,j) and (j,i) fold the same set of k in the same ascending order, so E is
+			//    exactly symmetric down to the endpoints --- the assumption of ||E||_2 <= ||E||_inf is kept.
 			base_type E;
 			{
 				const PT_ L2r = L2.as_csr();
@@ -1175,15 +1150,15 @@ protected:
 				const std::vector<index_type>& ai = Asr.inner_index();
 				const std::vector<_T>& av = Asr.values();
 				E.resize(n, n);
-				// 行ごとの疎アキュムレータ(dense 作業配列 + touch リスト。
-				// メモリ O(n)、行間で再利用)
+				// Sparse accumulator per row (dense work array + touch list.
+				// Memory O(n), reused across rows)
 				std::vector<interval_type> acc(static_cast<std::size_t>(n), interval_type(_T(0)));
 				std::vector<char> touched(static_cast<std::size_t>(n), 0);
 				std::vector<index_type> tlist;
 				for (index_type i = 0; i < n; i++) {
 					tlist.clear();
-					// (L₂·L₂ᵀ)_ij = Σ_k l_ik·l_jk: 行 i の各 k について列 k
-					// (= L₂ᵀ の行 k)を走査して行 i に散布
+					// (L_2*L_2^T)_ij = Sigma_k l_ik*l_jk: for each k of row i, scan column k
+					// (= row k of L_2^T) and scatter into row i
 					for (index_type p = ro[static_cast<std::size_t>(i)];
 					     p < ro[static_cast<std::size_t>(i) + 1]; p++) {
 						const index_type kk = ri[static_cast<std::size_t>(p)];
@@ -1197,11 +1172,11 @@ protected:
 								acc[uj] = interval_type(_T(0));
 								tlist.push_back(j);
 							}
-							// 【必要な昇格(SR-1 対象外 --- 区別コメント)】片側のみ区間化
+							// [required promotion] conversion to an interval on one side only
 							acc[uj] += interval_type(vik) * cv[static_cast<std::size_t>(q)];
 						}
 					}
-					// − A_s 行 i(点のままの混合減算 --- interval − 点)
+					// - A_s row i (mixed subtraction with the point kept as it is --- interval - point)
 					for (index_type p = ao[static_cast<std::size_t>(i)];
 					     p < ao[static_cast<std::size_t>(i) + 1]; p++) {
 						const index_type j = ai[static_cast<std::size_t>(p)];
@@ -1213,7 +1188,7 @@ protected:
 						}
 						acc[uj] -= av[static_cast<std::size_t>(p)];
 					}
-					// 発行(厳密 [0,0] は格納しない --- spmats invariant)
+					// emit (exact [0,0] is not stored --- spmats invariant)
 					for (std::size_t tt = 0; tt < tlist.size(); tt++) {
 						const std::size_t uj = static_cast<std::size_t>(tlist[tt]);
 						if (!(acc[uj].lower() == _T(0) && acc[uj].upper() == _T(0))) {
@@ -1224,30 +1199,30 @@ protected:
 				}
 				E.finalize();
 			}
-			// ‖E‖∞ の区間評価(SPFN norminf。normtwo は保証に使用禁止 ---
-			// 対称なら ‖E‖₂ ≤ √(‖E‖₁‖E‖∞) = ‖E‖∞)
+			// Interval evaluation of ||E||_inf (norminf. normtwo must not be used for verification ---
+			// if symmetric, ||E||_2 <= sqrt(||E||_1 ||E||_inf) = ||E||_inf)
 			base_type NB;
 			E.norminf(NB);
 			const interval_type nrm = NB.get(0, 0);
-			last_verify_info.stage = 3;                    // 判定段
-			// 判定(D-3): 証明された λmin(M) の下界 s − ‖E‖∞ が半径上界 M_ρ を
-			// 超えること。certified 比較: 右辺の上端が NaN / +∞ なら不成立
-			// (無主張側)。点版は M_ρ = 0 で isspd.m L217 の s > ‖E‖ と同値。
+			last_verify_info.stage = 3;                    // test stage
+			// Test: the proved lower bound s - ||E||_inf of lambda_min(M) exceeds the upper bound M_rho of the radius.
+			// Certified comparison: if the upper endpoint of the right-hand side is NaN / +inf, it does not hold
+			// (the no-claim side). In the point version, M_rho = 0 makes it equivalent to s > ||E|| of isspd.m.
 			if (s > (nrm + IT_(Mrho)).upper()) {
-				last_verify_info.stage = 4;                // 成功
+				last_verify_info.stage = 4;                // success
 				return true;
 			}
 		}
-		return false;                                      // 再試行を尽くした = 無主張
+		return false;                                      // retries exhausted = no claim
 	}
 
 
 	// >>> END [SPI-U2c] <<<
 private:
-	// is_spd 外殻の器初期化: is_spd 所有フィールドのみ(設計 SPI-G1 §2.5)。
+	// Initialization of the container for the is_spd outer shell: only the fields owned by is_spd.
 	void spi_clear_spd_fields_() const {
 		// is_spd-owned fields only. veigs counters (veigs_bisection_steps / veigs_clusters)
-		// and ap_* snapshots are NOT touched: is_spd is called from inside veigs (design §2.5).
+		// and ap_* snapshots are NOT touched: is_spd is called from inside veigs.
 		last_verify_info.spd_shift = 0.0;
 		last_verify_info.spd_rho_rad = 0.0;
 		last_verify_info.spd_scale_exp.clear();
@@ -1260,42 +1235,40 @@ private:
 public:
 
 	// -------------------------------------------------------------------
-	// policy_is_symmetric の名前隠蔽(SPI-R4、設計 §8)
+	// Name hiding of policy_is_symmetric (SPI-R4)
 	//
-	// 基底はテンプレートメンバ [確認済み spmats.hpp L1216-1254(スナップ
-	// ショット時 L865- から移動)] のため virtual 不可。名前隠蔽で差し替える
-	// (imats が mats の非 virtual linearsolve に用いるのと同一機構)。
-	// 名前隠蔽の常として、基底参照経由の呼び出しでは基底版(tol 既定
-	// 1e-12 の近似判定)が動く。通常の spmatrix 利用では起きないが、
-	// docs/usage に明記する。
+	// The base one is a template member [checked spmats.hpp]
+	// and so cannot be virtual. It is replaced by name hiding
+	// (the same mechanism as the one imats uses for the non-virtual linearsolve of mats).
+	// As always with name hiding, a call through a base reference runs the base version (the approximate test with the
+	// default tol 1e-12). This does not happen in normal use of spmatrix.
 	// -------------------------------------------------------------------
 
-	// >>> REVIEW-REQUIRED [SPI-R4: policy_is_symmetric 厳密版(名前隠蔽)] <<<
+	// >>> REVIEW-REQUIRED [SPI-R4: exact version of policy_is_symmetric (name hiding)] <<<
 	// STATUS: REVIEWED-OK (Kouta Sekine, 2026-07-26)
-	// CLAIM: tol なし版は「全 (i,j) で A_ij と A_ji が区間として一致
-	//   (端点スカラー一致)」のとき、かつそのときに限り true を返す。
-	//   非格納要素は厳密 [0,0] として比較され、格納値は spmats invariant
-	//   (finalize 済み格納列に厳密 [0,0] なし)により、片側のみ格納の要素は
-	//   必ず false 側に倒れる。NaN 端点は端点 == が false になり(double /
-	//   kv::dd で実測 [Phase 0 M-4])false 側 = 安全側。kv::mpfr<N> の
-	//   スカラー == も現行 kv は mpfr_equal_p 系 [kv/mpfr.hpp L306 / L350] で
-	//   NaN==NaN・NaN==0 とも偽(SPI-V3 kv_recheck.cpp で再確認 2026-10-14。
-	//   旧記述「mpfr は NaN==NaN が真」は陳腐化 --- [SPI-F3] 訂正)。
-	//   ±0 は == で同値(true で正しい: 値として同一)。
-	// REDUCES-TO: 端点スカラーの == 比較のみ(区間演算・丸めなし)。走査は
-	//   基底 policy_is_symmetric の CSR + 鏡像二分探索構造を踏襲し、比較行の
-	//   みを置換 [確認済み spmats.hpp L1225-1253]。
-	// SELF-ARITHMETIC: なし
-	// TESTS: sandbox/tests/spimats_policy_test.cpp
+	// CLAIM: the version without tol returns true if and only if "for all (i,j), A_ij and A_ji coincide as intervals
+	//   (the endpoint scalars coincide)" holds.
+	//   An unstored entry is compared as exact [0,0], and, for the stored values, by the spmats invariant
+	//   (no exact [0,0] in a finalized stored array), an entry stored on one side only
+	//   always falls to the false side. For a NaN endpoint, the endpoint == becomes false (measured with double /
+	//   kv::dd), which is the false side = the safe side. The scalar == of kv::mpfr<N>,
+	//   too, is of the mpfr_equal_p family in the current kv [kv/mpfr.hpp], and
+	//   both NaN==NaN and NaN==0 are false (rechecked.
+	//   The old statement "in mpfr NaN==NaN is true" is obsolete).
+	//   +/-0 are equivalent under == (true is correct: identical as values).
+	// REDUCES-TO: == comparisons of endpoint scalars only (no interval arithmetic, no rounding). The scan
+	//   follows the CSR + mirror-image binary search structure of the base policy_is_symmetric, and only the
+	//   comparison line is replaced [checked spmats.hpp].
+	// SELF-ARITHMETIC: none
 	// -------------------------------------------------------------------
 
-	// tol なし版 = 厳密対称判定(基底の「tol 既定 1e-12 へ委譲」を置換)。
-	// Matrix の要件は基底と同じ(as_csr / outer_index / inner_index / values
-	// を持ち、値型が kv::interval<_T>、index が index_type であること)。
+	// The version without tol = exact symmetry test (replaces the base's "delegate to the default tol 1e-12").
+	// The requirements on Matrix are the same as in the base (it has as_csr / outer_index / inner_index / values,
+	// the value type is kv::interval<_T>, and the index is index_type).
 	template <class Matrix>
 	bool policy_is_symmetric(const Matrix& A) const {
 		if (A.rowsize() != A.columnsize()) return false;
-		const auto Acsr = A.as_csr();   // [SPI-F3 F3-11] as_csr() は基底型を返す(Matrix = spimats でもコンパイル可)。spmatrix では spmatrix を返す
+		const auto Acsr = A.as_csr();   // as_csr() returns the base type (compiles even with Matrix = spimats). For spmatrix it returns spmatrix
 		const std::vector<index_type>& outerv = Acsr.outer_index();
 		const std::vector<index_type>& innerv = Acsr.inner_index();
 		const std::vector<interval_type>& val = Acsr.values();
@@ -1309,12 +1282,12 @@ public:
 				const typename std::vector<index_type>::const_iterator begin = innerv.begin() + first;
 				const typename std::vector<index_type>::const_iterator end   = innerv.begin() + last;
 				typename std::vector<index_type>::const_iterator it = std::lower_bound(begin, end, i);
-				interval_type mirrored = interval_type(_T(0));   // 非格納 = 厳密 [0,0](基底と同じ値意味論)
+				interval_type mirrored = interval_type(_T(0));   // unstored = exact [0,0] (the same value semantics as the base)
 				if (it != end && *it == i)
 					mirrored = val[static_cast<std::size_t>(it - innerv.begin())];
 				const interval_type& a = val[static_cast<std::size_t>(p)];
-				// 端点スカラー一致(kv の区間 == は certainly-equal であり
-				// 端点一致ではない --- 設計 §8 の比較規約)
+				// Coincidence of endpoint scalars (the interval == of kv is certainly-equal and
+				// not coincidence of endpoints)
 				if (!(a.lower() == mirrored.lower() && a.upper() == mirrored.upper()))
 					return false;
 			}
@@ -1322,7 +1295,7 @@ public:
 		return true;
 	}
 
-	// tol 付き版 = 封鎖(呼び出しをコンパイル時に拒否)。
+	// The version with tol = sealed (a call is rejected at compile time).
 	template <class Matrix, typename _Tol>
 	bool policy_is_symmetric(const Matrix& A, const _Tol& tol) const {
 		static_assert(spimats_detail::always_false_<Matrix>::value,
@@ -1335,56 +1308,56 @@ public:
 
 protected:
 	// -------------------------------------------------------------------
-	// 混合演算メンバ(protected virtual、imats 同形。設計 §6)
-	// カーネル実体は vcp/spimats_base/spimats_mixed_ops.hpp(SPI-R2)。
-	// 本メンバは転送のみ。_AP はクラステンプレート引数で固定されるため
-	// 通常メンバとして virtual にでき、将来の派生ポリシーが BLAS / 並列版に
-	// 差し替える余地を残す。ユーザーコード側の演算子は作らない(確定 ---
-	// 基底に異値型 policy_mul がなく、演算子化は既存ファイル変更を要する)。
-	// 将来 mul_iv_m 等を追加する場合は、spimats_mixed_ops.hpp に新しい
-	// REVIEW-REQUIRED 区画(SPI-R6 以降)としてカーネルを置き、ここに転送
-	// メンバを追記する。
+	// Mixed-operation members (protected virtual, of the same form as imats)
+	// The kernel bodies are in vcp/spimats_base/spimats_mixed_ops.hpp (SPI-R2).
+	// These members only forward. Since _AP is fixed by the class template argument,
+	// they can be made virtual as ordinary members, which leaves room for a future derived policy to replace them
+	// with BLAS / parallel versions. Operators on the user-code side are not made (
+	// the base has no policy_mul for different value types, and making operators requires changes to existing files).
+	// When mul_iv_m etc. are added in the future, put the kernel in spimats_mixed_ops.hpp as a new
+	// REVIEW-REQUIRED block (SPI-R6 or later), and add the forwarding
+	// member here.
 	// -------------------------------------------------------------------
 
-	// IC = (*this) * B(区間疎 × 点疎)
+	// IC = (*this) * B (sparse interval * sparse point)
 	virtual void mul_im_m(const _AP& B, base_type& IC) const {
 		vcp::spimats_kernel::mul_im_m(static_cast<const base_type&>(*this), B, IC);
 	}
-	// IC = B * (*this)(点疎 × 区間疎)
+	// IC = B * (*this) (sparse point * sparse interval)
 	virtual void mul_m_im(const _AP& B, base_type& IC) const {
 		vcp::spimats_kernel::mul_m_im(B, static_cast<const base_type&>(*this), IC);
 	}
-	// IC = (*this) + B(区間疎 + 点疎。差は点側を −1 倍して加算)
+	// IC = (*this) + B (sparse interval + sparse point. For a difference, the point side is multiplied by -1 and added)
 	virtual void add_im_m(const _AP& B, base_type& IC) const {
 		vcp::spimats_kernel::add_im_m(static_cast<const base_type&>(*this), B, IC);
 	}
-	// IC = B + (*this)(点疎 + 区間疎)
+	// IC = B + (*this) (sparse point + sparse interval)
 	virtual void add_m_im(const _AP& B, base_type& IC) const {
 		vcp::spimats_kernel::add_m_im(B, static_cast<const base_type&>(*this), IC);
 	}
-	// iy = (*this) * x(区間疎行列 × 点ベクトル: 残差 A x~)
+	// iy = (*this) * x (sparse interval matrix * point vector: the residual A x~)
 	virtual void mul_im_v(const std::vector<_T>& x, std::vector<interval_type>& iy) const {
 		vcp::spimats_kernel::mul_im_v(static_cast<const base_type&>(*this), x, iy);
 	}
-	// iy = B * ix(点疎行列 × 区間ベクトル: R の適用。*this は関与しない)
+	// iy = B * ix (sparse point matrix * interval vector: application of R. *this is not involved)
 	virtual void mul_m_iv(const _AP& B, const std::vector<interval_type>& ix,
 	                      std::vector<interval_type>& iy) const {
 		vcp::spimats_kernel::mul_m_iv(B, ix, iy);
 	}
-	// iy^T = x^T * (*this)(点横ベクトル × 区間疎行列: RA − I の行ごと構成)
+	// iy^T = x^T * (*this) (point row vector * sparse interval matrix: row-by-row construction of RA - I)
 	virtual void mul_v_im(const std::vector<_T>& x, std::vector<interval_type>& iy) const {
 		vcp::spimats_kernel::mul_v_im(x, static_cast<const base_type&>(*this), iy);
 	}
 
 	// -------------------------------------------------------------------
-	// options の点型抽出(設計 §5.1)
-	// 利用規約: スカラーノブ(tol 等)は退化区間(点区間)で指定する。
-	// 点型 _T への抽出は一律 upper()(退化区間なら mid / lower と同値。
-	// 幅がある区間を渡されても tol として緩い側 = 安全側に倒れ、misuse
-	// 検査は不要)。整数・enum・bool フィールドはそのまま写す。
-	// 注意: フィールド一覧は HEAD(2026-07-18)時点の全数写像。基底
-	// options にフィールドが追加された場合はここへの追記が必要(追記漏れは
-	// 既定値で動く = ノブが黙って無視される)。
+	// Extraction of the point type of options
+	// Usage convention: scalar knobs (tol etc.) are specified as degenerate intervals (point intervals).
+	// The extraction to the point type _T is uniformly upper() (for a degenerate interval, equivalent to mid / lower.
+	// Even if an interval with width is passed, it falls to the looser side as tol = the safe side, and a misuse
+	// check is not needed). Integer, enum and bool fields are copied as they are.
+	// Note: the field list is a complete mapping. If a field is added to the base
+	// options, it must be added here (if the addition is missed, it runs with
+	// the default value = the knob is silently ignored).
 	// -------------------------------------------------------------------
 
 	sparse_lu_options<_T> spi_extract_sparse_lu_options_(
@@ -1426,33 +1399,32 @@ protected:
 	}
 
 	// -------------------------------------------------------------------
-	// >>> REVIEW-REQUIRED [SPI-R6: B=I 厳密検出] <<<
+	// >>> REVIEW-REQUIRED [SPI-R6: exact detection of B=I] <<<
 	// STATUS: REVIEWED-OK (Kouta Sekine, 2026-07-26)
-	// CLAIM: true ⟺ B は厳密単位区間行列(正方、格納 nnz = n、各行
-	//   ちょうど 1 要素、位置 (i,i)、値の端点が厳密に (1,1))。
-	//   false は無主張(一般化経路に流れるだけで、保証コア SPI-U5 が
-	//   見る問題は不変 = 検出漏れは無害)。true は近似層の経路切替
-	//   (標準 eigs へ)の根拠となる厳密性の主張であり保証の連鎖に乗る。
-	//   true 誤判定時も U5 の検証が誤った近似解を弾くため誤った包含は
-	//   出ない(健全性は U5 が守る)が、主張である以上レビュー対象。
-	// REDUCES-TO: 構造走査(CSR)+ 端点スカラー == 比較のみ
-	//   (区間演算・丸めなし)
-	// SELF-ARITHMETIC: なし
-	// TESTS: sandbox/tests/spimats_policy_test.cpp((g) SPI-R6 ケース)
+	// CLAIM: true <=> B is the exact identity interval matrix (square, stored nnz = n, each row has
+	//   exactly 1 entry, at position (i,i), and the endpoints of the value are exactly (1,1)).
+	//   false makes no claim (it only flows to the generalized path, and the problem that the verification core SPI-U5
+	//   sees is unchanged = a missed detection is harmless). true is a claim of exactness that is the basis of the path switch
+	//   of the approximation layer (to the standard eigs), and it is on the chain of the verification.
+	//   Even when true is decided wrongly, the validation of U5 rejects the wrong approximate solution, so a wrong enclosure
+	//   does not come out (soundness is protected by U5), but, being a claim, it is subject to review.
+	// REDUCES-TO: structure scan (CSR) + == comparisons of endpoint scalars only
+	//   (no interval arithmetic, no rounding)
+	// SELF-ARITHMETIC: none
 	// -------------------------------------------------------------------
-	// B が厳密単位行列(正方・パターン = 対角のみ・全対角 [1,1])かの厳密
-	// 判定(端点スカラー比較のみ。設計 §8 の比較規約に適合)。
-	// 用途: override #3 の【AP 呼び出しの経路選択のみ】。基底 AP の
-	// 一般化固有値ソルバーは【A が非対角のとき、既定 structure=auto では】
-	// B が単位行列でも unsupported_generalized_non_diagonal を返す
-	// [実測 2026-07-18: 対角 A なら既定でも収束、symmetric ヒントを渡せば
-	// 非対角 A + B=I の一般化も収束する。失敗の駆動因は
-	// 「非対角 A + 既定 auto」であり B=I そのものではない]。
-	// 標準 policy_eigs_with_info は同条件(非対角 A・既定オプション)で
-	// 収束する [実測同日] ため、#2 の B=I 転送で来た標準固有値問題 ---
-	// 利用者は structure ヒントを渡さないのが普通 --- を近似層では標準
-	// policy_eigs_with_info に戻す。保証コア(SPI-U5)が見る形は一般化
-	// (B 引数付き)のままで、意味論の変更はない。
+	// Exact test of whether B is the exact identity matrix (square, pattern = diagonal only, all diagonal entries [1,1])
+	// (endpoint scalar comparisons only).
+	// Use: [only the path selection of the AP call] of override #3. The generalized eigenvalue solver of the base AP,
+	// [when A is non-diagonal, with the default structure=auto],
+	// returns unsupported_generalized_non_diagonal even if B is the identity matrix
+	// [with a diagonal A it converges even with the default, and if the symmetric hint is passed,
+	// the generalized problem with a non-diagonal A + B=I also converges. The driving factor of the failure is
+	// "non-diagonal A + default auto", not B=I itself].
+	// The standard policy_eigs_with_info converges under the same condition (non-diagonal A, default options),
+	// so a standard eigenvalue problem that came through the B=I forwarding of #2 ---
+	// users normally do not pass the structure hint --- is returned, in the approximation layer, to the standard
+	// policy_eigs_with_info. The form that the verification core (SPI-U5) sees stays the generalized one
+	// (with the B argument), and there is no change of semantics.
 	bool spi_is_exact_identity_(const spmats<kv::interval<_T>, index_type>& B) const {
 		if (B.rowsize() != B.columnsize()) return false;
 		if (!B.is_finalized()) B.finalize();
@@ -1496,17 +1468,17 @@ protected:
 	}
 
 	// -------------------------------------------------------------------
-	// override #1(設計 §3): 連立一次 mid → AP 近似解 → 保証(SPI-U3)。
-	// 非 virtual 外殻 policy_lss_with_info(finalize 保証)から到達する。
-	// strict 系(policy_lss)は override しない: 返る result は常に
-	// converged == true なので基底の !converged → throw チェック
-	// [確認済み spmats_lss.hpp L698-706]は発火しない(設計 §3)。
+	// override #1: linear system, mid -> AP approximate solution -> verification (SPI-U3).
+	// Reached from the non-virtual outer shell policy_lss_with_info (which guarantees finalize).
+	// The strict family (policy_lss) is not overridden: the returned result always has
+	// converged == true, so the base's !converged -> throw check
+	// [checked spmats_lss.hpp] does not fire.
 	// -------------------------------------------------------------------
 	virtual linear_solve_result<kv::interval<_T> > policy_lss_with_info_impl(
 		const std::vector<kv::interval<_T> >& b,
 		const linear_solve_options<kv::interval<_T> >& opt) const override
 	{
-		// 入口検査(misuse -> vcp::error 系。spumar override の鏡映)
+		// entry check (misuse -> vcp::error family. A mirror of the spumar override)
 		if (this->rowsize() != this->columnsize()) {
 			vcp::throw_error<vcp::dimension_error>("spimats::policy_lss_with_info: matrix must be square");
 		}
@@ -1516,41 +1488,38 @@ protected:
 		if (opt.max_iter == 0) {
 			vcp::throw_error<vcp::invalid_argument>("spimats::policy_lss_with_info: max_iter must be positive");
 		}
-		if (!(opt.tol.upper() > _T(0))) {   // 失敗側ゲート(certified-only の書き方)
+		if (!(opt.tol.upper() > _T(0))) {   // failure-side gate (written in the certified-only way)
 			vcp::throw_error<vcp::invalid_argument>("spimats::policy_lss_with_info: tol must be positive");
 		}
 		last_verify_info.clear();
 
-		// mid 抽出(SPI-R1 mid_for_approximation: 近似入力専用・保証への
-		// 使用禁止)→ LU 直解で近似解(DD-10)
+		// mid extraction (SPI-R1 mid_for_approximation: for approximate input only, must not be used
+		// for verification) -> approximate solution by a direct LU solve
 		_AP Amid;
 		vcp::mid_for_approximation(static_cast<const base_type&>(*this), Amid);
 		std::vector<_T> bmid;
 		vcp::mid_for_approximation(b, bmid);
 
-		// >>> DD-10 [SPI-D1-R1 R-1: lss 前段 LU 1 回化差し替え] <<<
-		// 旧経路(v1.1): spi_extract_lss_options_ + Amid.policy_lss_with_info
-		// で近似解を得たのち、U3 内で R 行用に別途 LU 分解していた
-		// (= 分解 2 回)。本差し替え(オーナー裁定 2026-07-24、DD-10)で
-		// LUX 抽出 policy_lu_with_info を【全体で 1 回】だけ実行し、同じ
-		// 因子 (Lf, Uf, pperm, qperm) で
-		//   - xh: policy_lu_solve_with_info(順方向解)
-		//   - U3 の Ri: policy_lu_inverse_row_with_info(転置解)
-		// の両方を賄う。R 分解のノブは既定値(equilibration=false --- SSC 形
-		// はスケーリング非対応 [確認済み spmats.hpp L1507-1509]。利用者の
-		// opt.sparse_lu / method ノブは本経路では近似解の作り方に影響しない)。
-		// xh 質注記: 旧経路の IR(反復改良)を経由しないため xh は粗いことが
-		// ある --- xh の質は包含幅にのみ影響し、保証(後段の全量区間評価)には
-		// 影響しない(mid・xh は任意の点で可 --- 設計 §6 前段)。
+		// Reducing the LU of the earlier stage of lss to one
+		// The LU factor extraction policy_lu_with_info is run only [once in total], and the same
+		// factors (Lf, Uf, pperm, qperm) serve both of
+		//   - xh: policy_lu_solve_with_info (forward solve)
+		//   - Ri of U3: policy_lu_inverse_row_with_info (transposed solve)
+		// (the two above). The knobs of the R factorization are the default values (equilibration=false --- the P A Q = L U form
+		// does not support scaling [checked spmats.hpp]. The user's
+		// opt.sparse_lu / method knobs do not affect how the approximate solution is made on this path).
+		// Note on the quality of xh: since IR (iterative refinement) is not passed through, xh can be
+		// coarse --- the quality of xh affects only the enclosure width and does not affect the verification (the full interval evaluation of the later stage)
+		// (mid and xh may be arbitrary points).
 		spmats<_T, index_type> Lf, Uf;
 		std::vector<index_type> pperm, qperm;
 		{
-			const lu_extract_options<_T> lopt;   // 既定(equilibration=false)
+			const lu_extract_options<_T> lopt;   // default (equilibration=false)
 			const lu_extract_result<_T, index_type> lres =
 				Amid.policy_lu_with_info(Lf, Uf, pperm, qperm, lopt);
 			if (!(lres.status == vcp::sparse_lu_extract_status::success)) {
-				// 分解が立たない = 近似層の死(xh も R も作れない)。
-				// 設計 §4.1 の state_error(mats が Lapack 失敗で死ぬのと同型)
+				// The factorization does not stand = death of the approximation layer (neither xh nor R can be made).
+				// state_error (of the same form as mats dying on a Lapack failure)
 				vcp::throw_error<vcp::state_error>(
 					"spimats::policy_lss_with_info: LU factorization of mid(A) failed (see last_verify_info)");
 			}
@@ -1564,155 +1533,143 @@ protected:
 					"spimats::policy_lss_with_info: LU forward solve for xh failed (see last_verify_info)");
 			}
 		}
-		// スナップショット縮退(R-1): 旧経路の linear_solve_result 丸ごと
-		// 保持は LU 直解には存在しないため、ap_lss_result.x = xh のみを
-		// 記録する(converged / 残差診断フィールドは既定値のまま ---
-		// 「x が LU 直解として得られた」ことは本コメントと U3 到達が証す。
-		// フライトレコーダは計算の記録であり主張ではない --- G3)。
+		// Snapshot: a whole linear_solve_result to keep
+		// does not exist for a direct LU solve, so only ap_lss_result.x = xh is
+		// recorded (converged / the residual diagnostic fields stay at the default values ---
+		// that "x was obtained as a direct LU solve" is attested by this comment and by reaching U3.
+		// The flight recorder is a record of the computation and not a claim).
 		last_verify_info.ap_lss_result.x = xh0;
-		// >>> END DD-10 [SPI-D1-R1 R-1] <<<
 
-		// 成功時 result の器(設計 §5.3 有効性表):
-		//   x            = 保証付き区間(唯一の保証値。SPI-U3 が埋める)
-		//   converged    = true(AP 失敗・保証失敗はここに到達する前に throw)
-		//   iterations / residual_norm_* = 既定値のまま(近似層の値は写さない、G4)
-		//   method       = 要求値を保持(spumar S-3 と同旨。linear_solve_result に
-		//                  文字列識別子フィールドはないため enum のまま)
+		// Container of result on success:
+		//   x            = verified interval (the only verified value. Filled by SPI-U3)
+		//   converged    = true (an AP failure and a verification failure throw before reaching here)
+		//   iterations / residual_norm_* = stay at the default values (the values of the approximation layer are not copied)
+		//   method       = keeps the requested value (same intent as spumar. linear_solve_result has
+		//                  no string identifier field, so it stays an enum)
 		linear_solve_result<kv::interval<_T> > result;
 		result.converged = true;
 		result.method = opt.method;
 
-		// >>> USER-IMPLEMENTS [SPI-U3: verified lss コア] <<<
-	// [SPI-P1] 実装は SPI-D1 オラクル(spimats_debug.hpp、SHA f54f8894…)
-	// 由来。オーナー逐行検証済み(2026-07-24)。USER-IMPLEMENTS の正しさの
-	// 担保者はオーナー(SPI-1 二重マーカー規律のとおり)。
-		//     正しさはオーナーが実装・保証。
+		// >>> USER-IMPLEMENTS [SPI-U3: verified lss core] <<<
+		// Verified line by line by Kouta Sekine (2026-07-24).
 		//
-		// 【想定フロー】imats::linearsolve [確認済み vcp/imats.hpp L293-364]
-		//   の疎版。x~ = ap.x(点近似解)として:
-		//   (1) R ~ inv(mid(A)) を点密で構成(imats は _P::inv() を使用
-		//       [確認済み L302]。疎の逆は一般に密なので、R は _DP /
-		//       matrix<kv::interval<_T>, vcp::imats<_T, _DP>> の密の枠で持つ。
-		//       n² メモリが乗る --- 大規模疎向けの R の疎近似(AINV/FSAI 等)
-		//       への差し替えはオーナー判断)。
-		//       [v1.5 注記: _DP は区間密ポリシーに改定。本想定は DD-7 で失効済み]
-		//       【SPI-D1 注記】上の「R を点密で構成」はオーナー裁定
-		//       2026-07-23(SPI-D1 DD-7)で【行ストリーミング】に上書き:
-		//       R は実体化せず、LU 分解 1 回から 1 行ずつ取り出す(設計
-		//       SPI-D1_design.md §6)。想定コメント自体は履歴として残す。
-		//   (2) 残差の区間評価: mul_im_v(x~)で [A]x~ を包含し b を引く
-		//       → R を掛けて |R([A]x~ − b)| を得る(imats L307-316 と同型)。
-		//   (3) [RA − I] の構成: R の第 i 行(点横ベクトル)ごとに
-		//       mul_v_im で R_i・[A] を包含し、対角要素から 1 を引く
-		//       (I は厳密。行ごと構成で密 n×n の区間行列を確保)。
-		//       【SPI-D1 注記】上の「密 n×n の区間行列を確保」はオーナー裁定
-		//       2026-07-23(SPI-D1 DD-7)で上書き: G の行は保持せず、行ごとに
-		//       abs 行和 RiAe[i] へ畳み込む(メモリ O(n)/行。設計 §6.2)。
-		//   (4) G = ‖RA − I‖_inf を基底 norminf(SPFN)で評価し
-		//       G.get(0,0).upper() < 1 を判定 [確認済み: 区間 norminf の連鎖は
-		//       kv abs → 区間 += → ADL kv max(端点ごと max、L658)で正しい
-		//       包含。normtwo は policy_eigs 近似 + sqrt であり保証に使用禁止]。
-		//   (5) NaN 防御(設計 §10): 判定の前に norminf 結果の端点有限性
-		//       チェックを置く。Phase 0 M-3 実測では kv 区間演算は有限入力から
-		//       NaN 端点を生成しなかった(±∞ 端点は生成・伝播し、判定は安全側に
-		//       失敗する)が、網羅実験ではないため本防御を維持する。kv の
-		//       端点 max は NaN を順序依存で黙殺しうる [SPFN 実測]。
-		//   (6) 誤差評価: ‖R([A]x~ − b)‖ / (1 − ‖RA − I‖) と |RA − I| による
-		//       成分別評価の合成(imats L343-361 と同型の構成であることは
-		//       確認済み。評価式は Rump 流の定理による)。
-		//   (7) 十分条件不成立(‖RA − I‖ ≥ 1 等)は
-		//       vcp::throw_error<vcp::verification_error>(...)(無主張)。
-		//       成立時のみ result.x に x~ + 誤差区間を格納して return result。
-		//   リカバリ(精度引き上げ・R の再計算等)を行うなら本区画の内側で。
-		//   尽くしてなお失敗なら throw(ラッパー層は続行判断をしない、§4.1)。
+		// [Assumed flow] The sparse version of imats::linearsolve [checked vcp/imats.hpp].
+		//   With x~ = ap.x (point approximate solution):
+		//   (1) Build R ~ inv(mid(A)) as a dense point matrix (imats uses _P::inv()
+		//       [checked]. The inverse of a sparse matrix is dense in general, so R is held in the dense frame of _DP /
+		//       matrix<kv::interval<_T>, vcp::imats<_T, _DP>>.
+		//       n^2 memory is added).
+		//       [Note] The implementation is not the "build R as a dense point matrix" above but
+		//       [row streaming]:
+		//       R is not materialized; it is taken out one row at a time from a single LU factorization.
+		//   (2) Interval evaluation of the residual: enclose [A]x~ with mul_im_v(x~) and subtract b
+		//       -> multiply by R to obtain |R([A]x~ - b)| (of the same form as imats).
+		//   (3) Construction of [RA - I]: for each i-th row of R (point row vector),
+		//       enclose R_i*[A] with mul_v_im and subtract 1 from the diagonal entry
+		//       (I is exact. A dense n x n interval matrix is allocated by the row-by-row construction).
+		//       [Note] The implementation does not do the "a dense n x n interval matrix is allocated" above;
+		//       the rows of G are not kept, and each row is
+		//       folded into the abs row sum RiAe[i] (memory O(n) per row).
+		//   (4) Evaluate G = ||RA - I||_inf with the base norminf and
+		//       decide G.get(0,0).upper() < 1 [checked: the chain of the interval norminf,
+		//       kv abs -> interval += -> ADL kv max (endpoint-by-endpoint max), is a correct
+		//       enclosure. normtwo is the policy_eigs approximation + sqrt and must not be used for verification].
+		//   (5) NaN defense: before the test, a finiteness check of the endpoints of the norminf result
+		//       is placed. In the measurements, kv interval arithmetic did not generate
+		//       NaN endpoints from finite inputs (+/-inf endpoints are generated and propagated, and the test fails on
+		//       the safe side), but since this is not an exhaustive experiment, this defense is kept. The
+		//       endpoint max of kv can silently drop NaN depending on the order [measured].
+		//   (6) Error evaluation: composition of ||R([A]x~ - b)|| / (1 - ||RA - I||) and the componentwise evaluation
+		//       by |RA - I| (that the construction is of the same form as imats has been
+		//       checked. The evaluation formula is by a theorem in the style of Rump).
+		//   (7) When the sufficient condition does not hold (||RA - I|| >= 1 etc.),
+		//       vcp::throw_error<vcp::verification_error>(...) (no claim).
+		//       Only when it holds, store x~ + the error interval in result.x and return result.
+		//   If recovery (raising the precision, recomputing R, etc.) is done, do it inside this block.
+		//   If it still fails after everything is exhausted, throw (the wrapper layer does not decide whether to continue).
 		//
 		// ===============================================================
-		// [SPI-D1 v1.1 実装] U3: verified lss コア(系 3.2.1・行ストリーミング)
-		// 規範出典: 『系 3.2.1(オーナー提供 2026-07-23)』+『オーナー提供
-		//   U3 フロー(2026-07-23、訂正合意版)』+ 設計 SPI-D1_design.md §6。
-		// 規範式(系 3.2.1): G := RA − I。‖G‖∞ < 1 ならば A は正則で、
-		//   |x* − x̂| ≤ |R(b − Ax̂)| + ‖R(Ax̂ − b)‖∞ / (1 − ‖G‖∞) · (|G|e)
-		//   (成分別)。区間 [A], [b] へは全量を区間演算で包含評価して
-		//   持ち上げる。
-		// 変数名・処理順序はオーナー提供フローに一致させる(DD-9)。
-		// 【訂正合意の記録(2026-07-23)--- よくある取り違え 2 点】
-		//   ①「abs 済み RiA を n 次元 tmp に累積」は列和(‖G‖₁)になるため
-		//     【置かない】。行和は RiAe が二役(‖G‖∞ 材料 + 第 2 項ベクトル)
-		//     で担う。
-		//   ② 乗数は【Tnorm / (1 − Gnorm)】(分子 = 残差ノルム、分母 =
-		//     1 − ‖G‖∞)。Gnorm / (1 − Tnorm) 型は誤り。
-		// 丸め規律: 丸めモード操作なし。全合成は kv 区間演算。
+		// U3: verified lss core (Corollary 3.2.1, row streaming)
+		// Normative source: "Corollary 3.2.1".
+		// Normative formula (Corollary 3.2.1): G := RA - I. If ||G||_inf < 1, then A is nonsingular and
+		//   |x* - x^| <= |R(b - Ax^)| + ||R(Ax^ - b)||_inf / (1 - ||G||_inf) * (|G|e)
+		//   (componentwise). It is lifted to the intervals [A], [b] by evaluating all quantities as enclosures in interval
+		//   arithmetic.
+		// [2 common mix-ups]
+		//   (1) "Accumulate the abs-applied RiA into an n-dimensional tmp" becomes the column sum (||G||_1), so it is
+		//     [not placed]. The row sum is carried by RiAe in two roles (material of ||G||_inf + the vector of the
+		//     2nd term).
+		//   (2) The multiplier is [Tnorm / (1 - Gnorm)] (numerator = residual norm, denominator =
+		//     1 - ||G||_inf). The form Gnorm / (1 - Tnorm) is wrong.
+		// Rounding discipline: no operation on the rounding mode. All compositions are kv interval arithmetic.
 		// ===============================================================
 		{
 			const std::size_t n = static_cast<std::size_t>(this->rowsize());
-			last_verify_info.stage = 1;                    // 前処理段(LU)
+			last_verify_info.stage = 1;                    // preprocessing stage (LU)
 
-			// --- 6.1 変数(名前はフローに一致 --- DD-9)---
-			// Am / bm: [A], [b] の近似中心。骨組み前段が Amid / bmid として
-			// 作成済み(設計 6.1「Amid(以下 Am)」)のため別名で束ねる。
-			// mid は【近似で良い】: R・x̂ は任意の点で可であり、保証は後段の
-			// 区間評価が全て担う(mid_for_approximation は近似入力専用 ---
-			// R1 契約どおり保証には使わない)。
+			// --- 6.1 Variables (the names match the flow) ---
+			// Am / bm: approximate midpoints of [A], [b]. The earlier stage has already made them as Amid / bmid,
+			// so they are bound under other names.
+			// mid [may be approximate]: R and x^ may be arbitrary points, and the verification is carried entirely by the
+			// interval evaluation of the later stage (mid_for_approximation is for approximate input only ---
+			// as the R1 contract says, it is not used for verification).
 			const _AP& Am = Amid;
 			const std::vector<_T>& bm = bmid;
-			(void)bm;   // bm は前段 DD-10 の xh 生成(policy_lu_solve_with_info)
-			            // で消費済み --- フローの「bm を L,U で解く」の実現形
-			// xh: 近似解。前段 DD-10(R-1)が【この L,U から】
-			// policy_lu_solve_with_info で解いた xh0 を用いる --- オーナー
-			// フローの「L,U から xh を解く」がそのまま実現された形
-			// (設計 6.1 xh 行)。
+			(void)bm;   // bm was already consumed by the xh generation of the earlier stage
+			            // (policy_lu_solve_with_info) --- the realized form of "solve bm with L,U" of the flow
+			// xh: approximate solution. The xh0 that the earlier stage solved [from this L,U]
+			// with policy_lu_solve_with_info is used.
 			const std::vector<_T>& xh = xh0;
 			if (xh.size() != n) {
-				// LU solve が寸法不整合の解を返した(近似層の死の一形態)
+				// The LU solve returned a solution of inconsistent dimension (one form of the death of the approximation layer)
 				vcp::throw_error<vcp::state_error>(
 					"spimats::policy_lss_with_info: approximate solution has wrong dimension");
 			}
 
-			// L, U(+順列 p, q): 前段 DD-10(R-1)で抽出済みの LUX 因子
-			// (P Am Q = L U、SSC 規約 [確認済み spmats.hpp L1499-1517]、
-			// ピボット込み --- オーナー確認済み)を【共有】する。分解は
-			// 全体で 1 回(旧 v1.1 の U3 内再分解は R-1 で削除)。以後は
-			// 行ごとの転置三角解のみ(DD-7)。
-			// (設計 6.1 の「ハンドル」でなく明示因子なのは、Ri の指定 API
-			// policy_lu_inverse_row_with_info が明示因子 (L,U,p,q) を取る
-			// [確認済み spmats.hpp L1546-1560] ため --- 型欄「_AP / ハンドル」
-			// の前者)
+			// L, U (+ permutations p, q): the LU factors already extracted in the earlier stage
+			// (the convention P Am Q = L U [checked spmats.hpp],
+			// pivoting included) are [shared]. The factorization is done
+			// once in total. After that, there are
+			// only the transposed triangular solves per row.
+			// (Explicit factors are used instead of a handle because the designated API for Ri,
+			// policy_lu_inverse_row_with_info, takes explicit factors (L,U,p,q)
+			// [checked spmats.hpp])
 
-			// r = [A]·xh − [b](フロー: r。R2 mul_im_v で [A]·xh を包含し
-			// [b] を区間減算。xh は点・[A] [b] は区間)
+			// r = [A]*xh - [b] (flow: r. Enclose [A]*xh with R2 mul_im_v and
+			// subtract [b] by interval subtraction. xh is a point, [A] [b] are intervals)
 			const base_type* Ap; base_type Ac_storage;
 			if (this->is_finalized() && this->format() == vcp::sparse_csr) { Ap = static_cast<const base_type*>(this); }
 			else { Ac_storage = static_cast<const base_type&>(*this).as_csr(); Ap = &Ac_storage; }
 			std::vector<interval_type> r(n);
-			vcp::spimats_kernel::mul_im_v(*Ap, xh, r);     // [確認済み R2: 残差 A x~ 用]
+			vcp::spimats_kernel::mul_im_v(*Ap, xh, r);     // [checked R2: for the residual A x~]
 			for (std::size_t i = 0; i < n; i++) {
 				r[i] -= b[i];
 			}
 
-			// 器(フロー: Rir / RiAe / err。RiA は行ごとの作業横ベクトル)
-			std::vector<interval_type> Rir(n);             // Rir[i] = Ri·r
-			std::vector<interval_type> RiAe(n);            // abs 済み行和 = (|G|e)_i
-			std::vector<_T> Ri;                            // R = Am⁻¹ の第 i 行
-			std::vector<interval_type> RiA;                // Ri·[A](横ベクトル、行ごとに再利用)
-			// 訂正合意 ①: ここに「列和累積の n 次元 tmp」は【置かない】。
-			// abs 済み RiA を成分別に別ベクトルへ累積すると Σ_i |G_ij|
-			// (列和 = ‖G‖₁ の材料)になり、系 3.2.1 の ‖G‖∞(行和の最大)
-			// と取り違える。行和は次の行ループ内で RiAe[i] に畳む。
+			// Containers (flow: Rir / RiAe / err. RiA is the work row vector per row)
+			std::vector<interval_type> Rir(n);             // Rir[i] = Ri*r
+			std::vector<interval_type> RiAe(n);            // abs-applied row sum = (|G|e)_i
+			std::vector<_T> Ri;                            // the i-th row of R = Am^{-1}
+			std::vector<interval_type> RiA;                // Ri*[A] (row vector, reused for each row)
+			// Mix-up (1): the "n-dimensional tmp accumulating the column sums" is [not placed] here.
+			// Accumulating the abs-applied RiA componentwise into another vector gives Sigma_i |G_ij|
+			// (column sum = material of ||G||_1), which is a mix-up with the ||G||_inf (maximum of the row sums) of Corollary 3.2.1.
+			// The row sum is folded into RiAe[i] inside the row loop that follows.
 
-			// --- 6.2 行ループ(i = 0 .. n−1。R は行ストリーミング --- DD-7)---
-			last_verify_info.stage = 2;                    // ノルム評価段
+			// --- 6.2 Row loop (i = 0 .. n-1. R is row-streamed) ---
+			last_verify_info.stage = 2;                    // norm evaluation stage
 #if VCP_SPMATS_USE_OPENMP
-			// SPOMP-2(設計 §3.2/§4.2): 行並列版。行 i の処理は行間で
-			// データを共有せず(共有は const 読みのみ)、書き込み先
-			// Rir[i]/RiAe[i] は行ごとに素。成功時の演算列は逐次側と行ごとに
-			// 同一 = result.x は全ビット一致(D-8)。ループ後の縮約(6.3)は
-			// 無変更。
+			// Row-parallel version. The processing of row i shares no data
+			// between rows (the only sharing is const reads), and the write destinations
+			// Rir[i]/RiAe[i] are disjoint per row. On success, the sequence of operations is identical, row by row, to the sequential side
+			// = result.x is bit-identical in all bits. The reduction after the loop (6.3) is
+			// unchanged.
 			{
-				// 準備済み因子の構築(1 回・逐次・並列領域外 --- D-9 の
-				// 構築相。検証・CSC コピー・qinv 構築をここで完了し、行ループ
-				// 内は const 読みの行解コアのみ --- 設計 §4.3)。構築失敗
-				// (構造契約違反)は逐次側の「最初の行での inverse-row 失敗」と
-				// 同じ verification_error 文言に合流。
+				// Construction of the prepared factors (once, sequential, outside the parallel region.
+				// Validation, the CSC copy and the qinv construction are completed here, and inside the row loop
+				// there is only the row-solve core with const reads). A construction failure
+				// (violation of the structure contract) joins the same verification_error wording as
+				// the "inverse-row failure at the first row" of the sequential side.
 				vcp::spmats_lu_extract_detail::prepared_lu_factors_<_T, index_type> Fprep;
 				{
 					const vcp::lu_apply_status ps =
@@ -1723,39 +1680,38 @@ protected:
 							"spimats::policy_lss_with_info: inverse-row extraction failed (no claim)");
 					}
 				}
-				// mul_v_im 生配列オーバーロード用の finalize 済み CSR
-				// (コピーは全体で 1 回 --- D-7。旧経路はループ内の公開
-				// mul_v_im が毎回 as_csr() コピーを払っていた)。
+				// Finalized CSR for the raw-array overload of mul_v_im
+				// (the copy is made once in total. Calling the public
+				// mul_v_im inside the loop would pay for an as_csr() copy every time).
 				const base_type& Acsr = *Ap;
 				const std::vector<index_type>& u3_ao = Acsr.outer_index();
 				const std::vector<index_type>& u3_ai = Acsr.inner_index();
 				const std::vector<interval_type>& u3_av = Acsr.values();
 				const index_type u3_rows = Acsr.rowsize();
 				const index_type u3_cols = Acsr.columnsize();
-				// 完了行数カウンタ(D-5): 並列側は atomic fetch_add(relaxed)。
-				// 意味は【完了行数】(先頭からの連続到達数ではない)。
+				// Counter of completed rows: the parallel side uses atomic fetch_add (relaxed).
+				// Its meaning is [the number of completed rows] (not the number reached contiguously from the beginning).
 				std::atomic<std::size_t> rows_done(0);
 				std::atomic<bool> caught(false);
 				std::exception_ptr eptr;
 				const std::ptrdiff_t pn = static_cast<std::ptrdiff_t>(n);
-				// work = n×n(暫定 --- 設計 §2)、入れ子並列は抑止(D-10)
+				// work = n x n (provisional), nested parallelism is suppressed
 				const bool par_on =
 					(n * n >= static_cast<std::size_t>(VCP_SPMATS_OMP_THRESHOLD))
 					&& !omp_in_parallel();
 #pragma omp parallel if(par_on)
 				{
-					// Ri/RiA のスレッド私有化(設計 §3.2-1: 共有作業ベクトル
-					// だった Ri/RiA は並列領域内で各スレッドが実体を確保)
+					// Making Ri/RiA thread-private (the work vectors
+					// Ri/RiA are allocated by each thread inside the parallel region)
 					std::vector<_T> Ri_t;
 					std::vector<interval_type> RiA_t;
 #pragma omp for schedule(static)
 					for (std::ptrdiff_t ip = 0; ip < pn; ip++) {
 						try {
 							const std::size_t i = static_cast<std::size_t>(ip);
-							// 6.2-1: Ri = (Am⁻¹)_i(準備済み因子の行解コア ---
-							// 共有 const 読みのみ。転置三角解の演算列は旧
-							// impl の字句的移動 --- P1 で単体一致確認済み)。
-							// 失敗は verification_error 側(設計 6.2-1)。
+							// 6.2-1: Ri = (Am^{-1})_i (row-solve core of the prepared factors ---
+							// shared const reads only. The sequence of operations of the transposed triangular solve is identical to the sequential side).
+							// A failure goes to the verification_error side.
 							const vcp::lu_apply_status rst =
 								vcp::spmats_lu_extract_detail::lu_inverse_row_core_<_T, index_type>(
 									Fprep, static_cast<index_type>(i), Ri_t);
@@ -1763,8 +1719,8 @@ protected:
 								vcp::throw_error<vcp::verification_error>(
 									"spimats::policy_lss_with_info: inverse-row extraction failed (no claim)");
 							}
-							// 6.2-2: Rir[i] = Ri·r(逐次側と同一の演算列。
-							// SR-1: 点因子の明示昇格は書かない)
+							// 6.2-2: Rir[i] = Ri*r (the same sequence of operations as the sequential side.
+							// No explicit promotion of the point factor is written)
 							{
 								interval_type acc(_T(0));
 								for (std::size_t j = 0; j < n; j++) {
@@ -1772,18 +1728,18 @@ protected:
 								}
 								Rir[i] = acc;
 							}
-							// 6.2-3: RiA = Ri·[A](生配列オーバーロード ---
-							// 逐次実装。並列カーネルへは到達しない = D-10 の
-							// 入れ子抑止の実現形)。
+							// 6.2-3: RiA = Ri*[A] (raw-array overload ---
+							// sequential implementation. It does not reach the parallel kernel = the realized form of the suppression of
+							// nested parallelism).
 							vcp::spimats_kernel::mul_v_im(
 								Ri_t, u3_rows, u3_cols, u3_ao, u3_ai, u3_av, RiA_t);
-							// RiA[i] から【厳密な 1】を減算(SR-1、R-3)。
+							// Subtract [the exact 1] from RiA[i].
 							RiA_t[i] -= 1;
-							// 全成分に abs(kv abs は |·| の区間包含)。
+							// abs on all components (kv abs is an interval enclosure of |.|).
 							for (std::size_t j = 0; j < n; j++) {
 								RiA_t[j] = abs(RiA_t[j]);
 							}
-							// 6.2-4: RiAe[i] = Σ_j RiA[j](abs 済み行和)。
+							// 6.2-4: RiAe[i] = Sigma_j RiA[j] (abs-applied row sum).
 							{
 								interval_type rs(_T(0));
 								for (std::size_t j = 0; j < n; j++) {
@@ -1791,12 +1747,12 @@ protected:
 								}
 								RiAe[i] = rs;
 							}
-							// 6.2-5: 進行記録(検死用 --- 主張ではない)
+							// 6.2-5: progress record (for post-mortem --- not a claim)
 							rows_done.fetch_add(1, std::memory_order_relaxed);
 						}
 						catch (...) {
-							// 例外は領域外 rethrow(採用は CAS で 1 回 ---
-							// どの行の例外を採るかは不定 = 診断のみの差、D-8)
+							// The exception is rethrown outside the region (it is adopted once, by CAS ---
+							// which row's exception is taken is unspecified = a difference in diagnostics only)
 							bool expected = false;
 							if (caught.compare_exchange_strong(expected, true)) {
 								eptr = std::current_exception();
@@ -1804,7 +1760,7 @@ protected:
 						}
 					}
 				}
-				// ループ後にメンバへ最終値を書く(意味 =「完了行数」--- D-5)
+				// After the loop, write the final value to the member (meaning = "number of completed rows")
 				last_verify_info.lss_rows_done = rows_done.load();
 				if (caught.load()) std::rethrow_exception(eptr);
 			}
@@ -1820,10 +1776,9 @@ protected:
 				}
 			}
 			for (std::size_t i = 0; i < n; i++) {
-				// 6.2-1: Ri = (Am⁻¹)_i を取り出す(転置三角解・P/Q 込み
-				// [確認済み spmats.hpp L1533-1536: row_i(A^{-1})^T =
-				// P^T L^{-T} U^{-T} Q^T e_i])。失敗は verification_error 側
-				// (設計 6.2-1)。
+				// 6.2-1: extract Ri = (Am^{-1})_i (transposed triangular solves, including P/Q
+				// [checked, spmats.hpp: row_i(A^{-1})^T =
+				// P^T L^{-T} U^{-T} Q^T e_i]). Failure goes to the verification_error side.
 				const vcp::lu_apply_status rst =
 					vcp::spmats_lu_extract_detail::lu_inverse_row_core_<_T, index_type>(
 						Fprep, static_cast<index_type>(i), Ri);
@@ -1831,10 +1786,10 @@ protected:
 					vcp::throw_error<vcp::verification_error>(
 						"spimats::policy_lss_with_info: inverse-row extraction failed (no claim)");
 				}
-				// 6.2-2: Rir[i] = Ri·r(点×区間の内積。区画内直接ループ ---
-				// 設計 6.1 Rir 行)。点因子の明示昇格は書かない(SR-1:
-				// kv の混合演算子 [数値スカラー×区間 = acceptable_n 専用
-				// 経路・2 乗算] が方向保証を担う --- R-2)。
+				// 6.2-2: Rir[i] = Ri*r (inner product of point * interval; direct loop inside the block).
+				// No explicit promotion of the point factor is written (
+				// the mixed operators of kv [numeric scalar * interval = the path dedicated to
+				// acceptable_n, 2 multiplications] carry the direction guarantee).
 				{
 					interval_type acc(_T(0));
 					for (std::size_t j = 0; j < n; j++) {
@@ -1842,21 +1797,21 @@ protected:
 					}
 					Rir[i] = acc;
 				}
-				// 6.2-3: RiA = Ri·[A](R2 mul_v_im --- ヘッダコメント自体が
-				// 「RA − I の行ごと構成」用と明記 [確認済み
-				// spimats_mixed_ops.hpp L15])。
+				// 6.2-3: RiA = Ri*[A] (R2 mul_v_im --- the header comment itself states
+				// that it is for "the row-by-row construction of RA - I" [checked,
+				// spimats_mixed_ops.hpp]).
 				vcp::spimats_kernel::mul_v_im(Ri, *Ap, RiA);
-				// RiA[i] から【厳密な 1】を減算 → G = RA − I の第 i 行
-				// (I は厳密。整数 1 の混合減算は kv acceptable_n 経路で
-				// 厳密 --- SR-1、R-3)。
+				// Subtract [the exact 1] from RiA[i] -> row i of G = RA - I
+				// (I is exact. The mixed subtraction of the integer 1 is exact on the
+				// kv acceptable_n path).
 				RiA[i] -= 1;
-				// 全成分に abs(区間の絶対値包含: kv abs は |·| の区間包含)。
+				// abs on all components (enclosure of the absolute value of an interval: kv abs is an interval enclosure of |.|).
 				for (std::size_t j = 0; j < n; j++) {
 					RiA[j] = abs(RiA[j]);
 				}
-				// 6.2-4: RiAe[i] = Σ_j RiA[j](abs 済み行和 = (|G|e)_i)。
-				// RiAe は【二役】: max_i で ‖G‖∞ の材料 + 第 2 項の係数
-				// ベクトル |G|e(訂正合意 ① --- 行和は RiAe だけが担う)。
+				// 6.2-4: RiAe[i] = Sigma_j RiA[j] (row sum after abs = (|G|e)_i).
+				// RiAe has [two roles]: the material of ||G||_inf by max_i + the coefficient
+				// vector |G|e of the second term (mix-up (1) --- only RiAe carries the row sums).
 				{
 					interval_type rs(_T(0));
 					for (std::size_t j = 0; j < n; j++) {
@@ -1864,124 +1819,123 @@ protected:
 					}
 					RiAe[i] = rs;
 				}
-				// 6.2-5: 進行記録(検死用 --- 主張ではない)
+				// 6.2-5: progress record (for post-mortem --- not a claim)
 				last_verify_info.lss_rows_done = i + 1;
 			}
 #endif
 
-			// --- 6.3 判定と組み立て(全合成は区間演算 --- 丸めモード操作なし)---
-			// 事前の端点有限性チェックは置かない(R-4、SR-2: T 汎用区画に
-			// double cast / isfinite を書かない)。NaN・∞ の防御は
-			//   - Gnorm 側: 下の certified 判定 !(sup < 1) が NaN/∞ を
-			//     そのまま失敗側に落とす
-			//   - Rir/err 側: err[i] 計算直後の案 A 出口ゲート(6.3-5)
-			// の比較演算のみで行う。
-			last_verify_info.stage = 3;                    // 判定段
-			// 6.3-2: Gnorm = max_i RiAe[i](最大は .upper() 比較で選び、
-			// 【区間のまま保持】--- オーナー方針: 以降の合成を区間演算で行う。
-			// 採った行の区間 [lo*, up*] は max_i lo_i ≥ lo* により真の ‖G‖∞
-			// ∈ [max_i lo_i, up*] ⊆ [lo*, up*] を包含する = 広い側で健全)。
+			// --- 6.3 Decision and assembly (all compositions are interval arithmetic --- no rounding mode operations) ---
+			// No advance check of the finiteness of the endpoints is placed (no
+			// double cast / isfinite is written in a T-generic block). The defense against NaN and inf is done
+			//   - Gnorm side: the certified test !(sup < 1) below drops NaN/inf
+			//     to the failure side as they are
+			//   - Rir/err side: the exit gate (6.3-5) right after the computation of err[i]
+			// by these comparison operations only.
+			last_verify_info.stage = 3;                    // decision stage
+			// 6.3-2: Gnorm = max_i RiAe[i] (the maximum is chosen by comparing .upper(), and
+			// [kept as an interval] --- the later compositions are done in interval arithmetic.
+			// By max_i lo_i >= lo*, the interval [lo*, up*] of the chosen row encloses the true ||G||_inf
+			// in [max_i lo_i, up*] subset of [lo*, up*] = sound on the wide side).
 			interval_type Gnorm = RiAe[0];
 			for (std::size_t i = 1; i < n; i++) {
 				if (RiAe[i].upper() > Gnorm.upper()) Gnorm = RiAe[i];
 			}
-			// 記録は double フィールドへの暗黙変換(設計 §3 の型規約。
-			// フライトレコーダの縮小であり判定には使わない --- SR-2 の
-			// grep 対象 static_cast は書かない)
+			// The record is an implicit conversion to a double field (
+			// a narrowing for the flight recorder, not used for the decision ---
+			// no static_cast is written)
 			last_verify_info.lss_g_norm_sup = Gnorm.upper();
-			// certified 判定(失敗側ゲート !(sup < 1) --- SLU-GT1 P1。NaN も
-			// 失敗側)。不成立は無主張 throw。この判定は分母 1 − Gnorm の
-			// 正値保証を兼ねる(sup < 1 なら radix-2 の Sterbenz 型減算で
-			// 1 − sup の下端 > 0)。
+			// certified test (failure-side gate !(sup < 1). NaN is also on
+			// the failure side). If it does not hold: no-claim throw. This test also serves as the guarantee
+			// that the denominator 1 - Gnorm is positive (if sup < 1, by the radix-2 Sterbenz-type subtraction
+			// the lower endpoint of 1 - sup > 0).
 			if (!(Gnorm.upper() < _T(1))) {
 				vcp::throw_error<vcp::verification_error>(
 					"spimats::policy_lss_with_info: ||RA - I||_inf >= 1, verification failed (no claim; see last_verify_info.lss_g_norm_sup)");
 			}
-			// 6.3-3: Rir 全成分に abs → Tnorm = max_i abs(Rir[i])(選び方は
-			// Gnorm と同じ .upper() 比較・区間のまま保持)。abs と max は
-			// 1 ループに融合(R-5 --- 走査 1 回で二役)。
+			// 6.3-3: abs on all components of Rir -> Tnorm = max_i abs(Rir[i]) (chosen in the same way as
+			// Gnorm: .upper() comparison, kept as an interval). abs and max are
+			// fused into 1 loop (two roles in 1 scan).
 			Rir[0] = abs(Rir[0]);
 			interval_type Tnorm = Rir[0];
 			for (std::size_t i = 1; i < n; i++) {
 				Rir[i] = abs(Rir[i]);
 				if (Rir[i].upper() > Tnorm.upper()) Tnorm = Rir[i];
 			}
-			last_verify_info.lss_t_norm_sup = Tnorm.upper();   // 同上(暗黙変換の記録)
-			// 6.3-4: 乗数 β = Tnorm / (1 − Gnorm)(【訂正合意 ②】: 分子 =
-			// 残差ノルム Tnorm、分母 = 1 − ‖G‖∞。区間除算 --- 分母は 6.3-2 の
-			// 判定により certified 正)。Gnorm / (1 − Tnorm) 型の式は誤り
-			// (書きそうになったら STOP --- 指示書 §3-2)。整数 1 の混合
-			// 減算は kv acceptable_n 経路(SR-1、R-6)。
+			last_verify_info.lss_t_norm_sup = Tnorm.upper();   // same as above (record by implicit conversion)
+			// 6.3-4: multiplier beta = Tnorm / (1 - Gnorm) ([mix-up (2)]: numerator =
+			// residual norm Tnorm, denominator = 1 - ||G||_inf. Interval division --- the denominator is
+			// certified positive by the test of 6.3-2). A formula of the form Gnorm / (1 - Tnorm) is wrong.
+			// The mixed subtraction of the integer 1
+			// is on the kv acceptable_n path.
 			const interval_type beta = Tnorm / (1 - Gnorm);
-			// 6.3-5: err[i] = abs(Rir[i]) + β · RiAe[i](第 1 項 = 成分別
-			// 残差項 |R(Ax̂−b)|_i、第 2 項 = β·(|G|e)_i。Rir は 6.3-3 で
-			// abs 済み)。対称化 err[i] = [−upper, upper](フローの
-			// 「lower = −upper」の実装形: 系 3.2.1 は |x*−x̂| の成分別上界
-			// なので誤差区間は上端の対称区間)。
+			// 6.3-5: err[i] = abs(Rir[i]) + beta * RiAe[i] (first term = componentwise
+			// residual term |R(Ax^-b)|_i, second term = beta*(|G|e)_i. abs has already been applied
+			// to Rir in 6.3-3). Symmetrization err[i] = [-upper, upper] (the implementation form of
+			// "lower = -upper" of the flow: Corollary 3.2.1 is a componentwise upper bound of |x*-x^|,
+			// so the error interval is the symmetric interval of the upper endpoint).
 			std::vector<interval_type> err(n);
 			for (std::size_t i = 0; i < n; i++) {
 				const interval_type e = Rir[i] + beta * RiAe[i];
 				const _T eu = e.upper();
-				// 案 A 出口ゲート(R-4、設計 §6.3-4 根拠): err の上端は
-				// abs 済み量(Rir・RiAe ⪰ 0)と正の乗数 β の積和なので、
-				// 真正な値なら必ず ≥ 0。NaN は !(NaN ≥ 0) で失敗側に落ち、
-				// これが T 汎用(SR-2: double cast / isfinite なし)の
-				// 唯一の NaN 防御(比較演算 1 本のみ)。+∞ は ≥ 0 を
-				// 通過するが err = [−∞, +∞] は包含として健全(無限幅 =
-				// 情報ゼロの正直な包含)。
+				// Exit gate: the upper endpoint of err is
+				// a sum of products of quantities after abs (Rir, RiAe >= 0) and the positive multiplier beta, so
+				// a genuine value is always >= 0. NaN falls to the failure side by !(NaN >= 0), and
+				// this is the only NaN defense of the T-generic code (no double cast / isfinite)
+				// (1 comparison operation only). +inf passes
+				// >= 0, but err = [-inf, +inf] is sound as an enclosure (infinite width =
+				// an enclosure with zero information).
 				if (!(eu >= _T(0))) {
 					vcp::throw_error<vcp::verification_error>(
 						"spimats::policy_lss_with_info: error bound is not a nonnegative number (no claim)");
 				}
 				err[i] = interval_type(-eu, eu);
 			}
-			// 6.3-6: result.x[i] = xh[i] + err[i](x̂ は点 → 点+区間の混合
-			// 加算 --- kv acceptable_n 経路が方向保証を担う。SR-1、R-7)。
-			// solution も基底規約に合わせて複製
-			// [確認済み spmats_lu_factor.hpp L112: solution = x]。
+			// 6.3-6: result.x[i] = xh[i] + err[i] (x^ is a point -> mixed addition of point + interval
+			// --- the kv acceptable_n path carries the direction guarantee).
+			// solution is also duplicated, following the base convention
+			// [checked, spmats_lu_factor.hpp: solution = x].
 			result.x.resize(n);
 			for (std::size_t i = 0; i < n; i++) {
 				result.x[i] = xh[i] + err[i];
 			}
 			result.solution = result.x;
-			last_verify_info.stage = 4;                    // 成功
+			last_verify_info.stage = 4;                    // success
 			return result;
 		}
 		// >>> END [SPI-U3] <<<
 
-		// 【将来追記の方法(オーナー向け)】SPD 経路(is_spd + エネルギー
-		// ノルム評価)や H 行列経路(対角優位性による可逆性証明)を追加する
-		// 場合は、SPI-U3 区画の内側の分岐として実装する(保証コアの選択は
-		// U3 の内側で行い、前段・器の初期化は共有する。新しい R 区画や
-		// override は増やさない)。
+		// [How to add in the future] When adding an SPD path (is_spd + energy
+		// norm evaluation) or an H-matrix path (proof of invertibility by diagonal dominance),
+		// implement it as a branch inside the SPI-U3 block (the verification core is chosen
+		// inside U3, and the earlier stage and the initialization of the containers are shared. Do not add
+		// new R blocks or overrides).
 		return result;   // not reached
 	}
 
 	// -------------------------------------------------------------------
-	// override #2(設計 §3): 標準固有値は B = I の転送層。
-	// U4 相当の記入はない(設計 §11: U4 = B=I 転送、記入なし)。
+	// override #2: the standard eigenvalue problem is a forwarding layer with B = I.
+	// Nothing is filled in as the equivalent of U4 (U4 = B=I forwarding, nothing filled in).
 	// -------------------------------------------------------------------
-	// >>> SPM-A2 [spimats: multi-RHS verified lss, 併設] <<<
-	// 単一右辺コア(policy_lss_with_info_impl、SPI-U3)と同じ定理・同じ量を、
-	// m 本の右辺について共有できるものは共有して計算する:
-	//   共有: mid(A) の LU(1 回)、R の行ストリーミング(1 周)、G = ‖RA − I‖∞
-	//   列ごと: xh_c、残差 r_c = [A] xh_c − [b_c]、Rir_c = R r_c、Tnorm_c、beta_c、err_c
-	// 列 c の包含は単一右辺コアに b_c を与えたときの包含と同一の演算列で得る
-	// (受け入れ基準: 列ごとにビット一致)。USER-IMPLEMENTS の担保者はオーナー
-	// (単一右辺コアと同じ規律)。既存の単一右辺コアには触れない。
-	// 段構成(単一右辺コアとの対応): 入口検査 → last_verify_info.clear() →
-	// mid(A) → LU 1 回(DD-10 と同一の既定 lu_extract_options)→ 列ごと xh_c
-	// → stage 1: 列ごと r_c → stage 2: 行ストリーミング 1 周(#if 側 = 単一右辺
-	// コア :1702-1808 の写し、#else 側 = 串行版)→ stage 3: 共有 G 判定 →
-	// 列ごと Tnorm_c / beta_c / err_c / x_c → stage 4。
-	// last_verify_info: stage 1〜4、lss_rows_done、lss_g_norm_sup(共有値)、
-	// lss_t_norm_sup と ap_lss_result.x は最後の列。
+	// multi-RHS verified lss
+	// The same theorem and the same quantities as the single right-hand-side core (policy_lss_with_info_impl, SPI-U3)
+	// are computed for m right-hand sides, sharing what can be shared:
+	//   shared: LU of mid(A) (once), row streaming of R (1 pass), G = ||RA - I||_inf
+	//   per column: xh_c, residual r_c = [A] xh_c - [b_c], Rir_c = R r_c, Tnorm_c, beta_c, err_c
+	// The enclosure of column c is obtained by the same sequence of operations as the enclosure
+	// obtained when b_c is given to the single right-hand-side core.
+	// Stage structure (correspondence with the single right-hand-side core): entry check -> last_verify_info.clear() ->
+	// mid(A) -> LU once (the same default lu_extract_options as the single right-hand-side core) -> xh_c per column
+	// -> stage 1: r_c per column -> stage 2: row streaming, 1 pass (#if side = copy of the OpenMP branch of the
+	// single right-hand-side core, #else side = serial version) -> stage 3: shared G test ->
+	// Tnorm_c / beta_c / err_c / x_c per column -> stage 4.
+	// last_verify_info: stage 1 to 4, lss_rows_done, lss_g_norm_sup (shared value);
+	// lss_t_norm_sup and ap_lss_result.x are those of the last column.
 	virtual std::vector<linear_solve_result<kv::interval<_T> > > policy_lss_multi_with_info_impl(
 		const std::vector<std::vector<kv::interval<_T> > >& B,
 		const linear_solve_options<kv::interval<_T> >& opt) const override
 	{
 		typedef kv::interval<_T> interval_type;
-		// 入口検査(単一右辺コアの鏡映)
+		// entry check (mirror of the single right-hand-side core)
 		if (this->rowsize() != this->columnsize()) {
 			vcp::throw_error<vcp::dimension_error>("spimats::policy_lss_multi_with_info: matrix must be square");
 		}
@@ -1995,7 +1949,7 @@ protected:
 		if (opt.max_iter == 0) {
 			vcp::throw_error<vcp::invalid_argument>("spimats::policy_lss_multi_with_info: max_iter must be positive");
 		}
-		if (!(opt.tol.upper() > _T(0))) {   // 失敗側ゲート(certified-only の書き方)
+		if (!(opt.tol.upper() > _T(0))) {   // failure-side gate (written in the certified-only style)
 			vcp::throw_error<vcp::invalid_argument>("spimats::policy_lss_multi_with_info: tol must be positive");
 		}
 		last_verify_info.clear();
@@ -2003,15 +1957,15 @@ protected:
 		for (std::size_t c = 0; c < m; c++) { out[c].converged = true; out[c].method = opt.method; }
 		if (m == 0) return out;
 
-		// 前段: mid 抽出と LU(【全列で 1 回】)、列ごとの xh_c(単一右辺コアの
-		// DD-10 と同一: 既定 lu_extract_options、policy_lu_with_info →
+		// Earlier stage: mid extraction and LU ([once for all columns]), xh_c per column (the same as the earlier
+		// stage of the single right-hand-side core: default lu_extract_options, policy_lu_with_info ->
 		// policy_lu_solve_with_info)
 		_AP Amid;
 		vcp::mid_for_approximation(static_cast<const base_type&>(*this), Amid);
 		spmats<_T, index_type> Lf, Uf;
 		std::vector<index_type> pperm, qperm;
 		{
-			const lu_extract_options<_T> lopt;   // 既定(equilibration=false)
+			const lu_extract_options<_T> lopt;   // default (equilibration=false)
 			const lu_extract_result<_T, index_type> lres =
 				Amid.policy_lu_with_info(Lf, Uf, pperm, qperm, lopt);
 			if (!(lres.status == vcp::sparse_lu_extract_status::success)) {
@@ -2019,8 +1973,8 @@ protected:
 					"spimats::policy_lss_multi_with_info: LU factorization of mid(A) failed (see last_verify_info)");
 			}
 		}
-		// 列のループの前に、L・U(CSC)と A(CSR)を「そのまま読める」形にそろえる(1 回だけ)。
-		// *this と因子の持ち方は変えない。満たしていない行列だけ局所の複製を使う。
+		// Before the loop over the columns, put L, U (CSC) and A (CSR) into a form that "can be read as is" (only once).
+		// How *this and the factors are stored is not changed. A local copy is used only for a matrix that does not satisfy this.
 		const spmats<_T, index_type>* Lp; spmats<_T, index_type> Lc_storage;
 		if (Lf.is_finalized() && Lf.format() == vcp::sparse_csc) { Lp = &Lf; }
 		else { Lc_storage = Lf.as_csc(); Lp = &Lc_storage; }
@@ -2083,12 +2037,12 @@ protected:
 			}
 		}
 #endif
-		last_verify_info.ap_lss_result.x = xh[m - 1];   // 記録(最後の列)
+		last_verify_info.ap_lss_result.x = xh[m - 1];   // record (last column)
 
 		{
-			last_verify_info.stage = 1;                    // 前処理段(LU)
+			last_verify_info.stage = 1;                    // preprocessing stage (LU)
 			const _AP& Am = Amid;
-			// 6.1: 残差 r_c = [A]·xh_c − [b_c](列ごと。単一右辺コアと同一の演算列)
+			// 6.1: residual r_c = [A]*xh_c - [b_c] (per column; the same sequence of operations as the single right-hand-side core)
 			std::vector<std::vector<interval_type> > r(m, std::vector<interval_type>(n));
 #if VCP_SPMATS_USE_OPENMP
 			{
@@ -2128,17 +2082,17 @@ protected:
 				}
 			}
 #endif
-			// 器: Rir[c][i] = Ri·r_c(列ごと)、RiAe[i] = abs 済み行和(共有)
+			// Containers: Rir[c][i] = Ri*r_c (per column), RiAe[i] = row sum after abs (shared)
 			std::vector<std::vector<interval_type> > Rir(m, std::vector<interval_type>(n));
 			std::vector<interval_type> RiAe(n);
 
-			// 6.2 行ループ(行ストリーミング 1 周 --- R_i は 1 回だけ取り出し、
-			// m 本の残差すべてと内積、G の行和は 1 回)
-			last_verify_info.stage = 2;                    // ノルム評価段
+			// 6.2 Row loop (row streaming, 1 pass --- R_i is extracted only once,
+			// inner products with all m residuals, the row sum of G once)
+			last_verify_info.stage = 2;                    // norm evaluation stage
 #if VCP_SPMATS_USE_OPENMP
-			// 単一右辺コアの OpenMP 分岐(:1702-1808)の写し。行 i の書き込み先
-			// Rir[c][i](c = 0..m−1)/ RiAe[i] は行ごとに素。行間縮約なし =
-			// 並列でも値は同じ(D-8 と同じ論法)。
+			// Copy of the OpenMP branch of the single right-hand-side core. The write destinations of row i,
+			// Rir[c][i] (c = 0..m-1) / RiAe[i], are disjoint for each row. No reduction across rows =
+			// the values are the same also in parallel (the same argument as the single right-hand-side core).
 			{
 				vcp::spmats_lu_extract_detail::prepared_lu_factors_<_T, index_type> Fprep;
 				{
@@ -2171,7 +2125,7 @@ protected:
 					for (std::ptrdiff_t ip = 0; ip < pn; ip++) {
 						try {
 							const std::size_t i = static_cast<std::size_t>(ip);
-							// 6.2-1: Ri = (Am⁻¹)_i(1 回)
+							// 6.2-1: Ri = (Am^{-1})_i (once)
 							const vcp::lu_apply_status rst =
 								vcp::spmats_lu_extract_detail::lu_inverse_row_core_<_T, index_type>(
 									Fprep, static_cast<index_type>(i), Ri_t);
@@ -2179,7 +2133,7 @@ protected:
 								vcp::throw_error<vcp::verification_error>(
 									"spimats::policy_lss_multi_with_info: inverse-row extraction failed (no claim)");
 							}
-							// 6.2-2: Rir[c][i] = Ri·r_c(m 列すべて。単一右辺コアと同一の演算列)
+							// 6.2-2: Rir[c][i] = Ri*r_c (all m columns; the same sequence of operations as the single right-hand-side core)
 							for (std::size_t c = 0; c < m; c++) {
 								interval_type acc(_T(0));
 								for (std::size_t j = 0; j < n; j++) {
@@ -2187,14 +2141,14 @@ protected:
 								}
 								Rir[c][i] = acc;
 							}
-							// 6.2-3: RiA = Ri·[A](1 回。生配列オーバーロード)
+							// 6.2-3: RiA = Ri*[A] (once; raw-array overload)
 							vcp::spimats_kernel::mul_v_im(
 								Ri_t, u3_rows, u3_cols, u3_ao, u3_ai, u3_av, RiA_t);
 							RiA_t[i] -= 1;
 							for (std::size_t j = 0; j < n; j++) {
 								RiA_t[j] = abs(RiA_t[j]);
 							}
-							// 6.2-4: RiAe[i] = Σ_j RiA[j](1 回)
+							// 6.2-4: RiAe[i] = Sigma_j RiA[j] (once)
 							{
 								interval_type rs(_T(0));
 								for (std::size_t j = 0; j < n; j++) {
@@ -2202,7 +2156,7 @@ protected:
 								}
 								RiAe[i] = rs;
 							}
-							// 6.2-5: 進行記録
+							// 6.2-5: progress record
 							rows_done.fetch_add(1, std::memory_order_relaxed);
 						}
 						catch (...) {
@@ -2217,8 +2171,8 @@ protected:
 				if (caught.load()) std::rethrow_exception(eptr);
 			}
 #else
-			std::vector<_T> Ri;                            // R = Am⁻¹ の第 i 行
-			std::vector<interval_type> RiA;                // Ri·[A](横ベクトル、行ごとに再利用)
+			std::vector<_T> Ri;                            // row i of R = Am^{-1}
+			std::vector<interval_type> RiA;                // Ri*[A] (row vector, reused for each row)
 			vcp::spmats_lu_extract_detail::prepared_lu_factors_<_T, index_type> Fprep;
 			{
 				const vcp::lu_apply_status ps =
@@ -2230,7 +2184,7 @@ protected:
 				}
 			}
 			for (std::size_t i = 0; i < n; i++) {
-				// 6.2-1: Ri = (Am⁻¹)_i を取り出す(1 回)
+				// 6.2-1: extract Ri = (Am^{-1})_i (once)
 				const vcp::lu_apply_status rst =
 					vcp::spmats_lu_extract_detail::lu_inverse_row_core_<_T, index_type>(
 						Fprep, static_cast<index_type>(i), Ri);
@@ -2238,7 +2192,7 @@ protected:
 					vcp::throw_error<vcp::verification_error>(
 						"spimats::policy_lss_multi_with_info: inverse-row extraction failed (no claim)");
 				}
-				// 6.2-2: Rir[c][i] = Ri·r_c(m 列すべて。単一右辺コアと同一の演算列)
+				// 6.2-2: Rir[c][i] = Ri*r_c (all m columns; the same sequence of operations as the single right-hand-side core)
 				for (std::size_t c = 0; c < m; c++) {
 					interval_type acc(_T(0));
 					for (std::size_t j = 0; j < n; j++) {
@@ -2246,13 +2200,13 @@ protected:
 					}
 					Rir[c][i] = acc;
 				}
-				// 6.2-3: RiA = Ri·[A](1 回)
+				// 6.2-3: RiA = Ri*[A] (once)
 				vcp::spimats_kernel::mul_v_im(Ri, *Ap, RiA);
 				RiA[i] -= 1;
 				for (std::size_t j = 0; j < n; j++) {
 					RiA[j] = abs(RiA[j]);
 				}
-				// 6.2-4: RiAe[i] = Σ_j RiA[j](1 回)
+				// 6.2-4: RiAe[i] = Sigma_j RiA[j] (once)
 				{
 					interval_type rs(_T(0));
 					for (std::size_t j = 0; j < n; j++) {
@@ -2260,14 +2214,14 @@ protected:
 					}
 					RiAe[i] = rs;
 				}
-				// 6.2-5: 進行記録
+				// 6.2-5: progress record
 				last_verify_info.lss_rows_done = i + 1;
 			}
 #endif
 
-			// 6.3 判定と組み立て
-			last_verify_info.stage = 3;                    // 判定段
-			// 6.3-2: Gnorm = max_i RiAe[i](共有。単一右辺コアと同一の選び方)
+			// 6.3 Decision and assembly
+			last_verify_info.stage = 3;                    // decision stage
+			// 6.3-2: Gnorm = max_i RiAe[i] (shared; chosen in the same way as the single right-hand-side core)
 			interval_type Gnorm = RiAe[0];
 			for (std::size_t i = 1; i < n; i++) {
 				if (RiAe[i].upper() > Gnorm.upper()) Gnorm = RiAe[i];
@@ -2277,8 +2231,8 @@ protected:
 				vcp::throw_error<vcp::verification_error>(
 					"spimats::policy_lss_multi_with_info: ||RA - I||_inf >= 1, verification failed (no claim; see last_verify_info.lss_g_norm_sup)");
 			}
-			// 列ごとの誤差評価(6.3-3 〜 6.3-6。単一右辺コアと同一の演算列)
-			_T tnorm_sup_last = _T(0);   // 最後の列の Tnorm の上端(記録用。ループの外で書く)
+			// Error evaluation per column (6.3-3 to 6.3-6; the same sequence of operations as the single right-hand-side core)
+			_T tnorm_sup_last = _T(0);   // upper endpoint of Tnorm of the last column (for the record; written outside the loop)
 #if VCP_SPMATS_USE_OPENMP
 			{
 				std::atomic<bool> caught(false);
@@ -2294,7 +2248,7 @@ protected:
 					for (std::ptrdiff_t cp = 0; cp < pm; cp++) {
 						try {
 							const std::size_t c = static_cast<std::size_t>(cp);
-							// 6.3-3: Tnorm_c = max_i abs(Rir[c][i])(abs と max を 1 ループに融合)
+							// 6.3-3: Tnorm_c = max_i abs(Rir[c][i]) (abs and max fused into 1 loop)
 							Rir[c][0] = abs(Rir[c][0]);
 							interval_type Tnorm = Rir[c][0];
 							for (std::size_t i = 1; i < n; i++) {
@@ -2302,9 +2256,9 @@ protected:
 								if (Rir[c][i].upper() > Tnorm.upper()) Tnorm = Rir[c][i];
 							}
 							if (c == m - 1) tnorm_sup_last = Tnorm.upper();
-							// 6.3-4: beta_c = Tnorm_c / (1 − Gnorm)
+							// 6.3-4: beta_c = Tnorm_c / (1 - Gnorm)
 							const interval_type beta = Tnorm / (1 - Gnorm);
-							// 6.3-5 / 6.3-6: err_c[i] = abs(Rir[c][i]) + beta_c · RiAe[i]、x_c[i] = xh_c[i] + [−eu, eu]
+							// 6.3-5 / 6.3-6: err_c[i] = abs(Rir[c][i]) + beta_c * RiAe[i], x_c[i] = xh_c[i] + [-eu, eu]
 							out[c].x.resize(n);
 							for (std::size_t i = 0; i < n; i++) {
 								const interval_type e = Rir[c][i] + beta * RiAe[i];
@@ -2329,7 +2283,7 @@ protected:
 			}
 #else
 			for (std::size_t c = 0; c < m; c++) {
-				// 6.3-3: Tnorm_c = max_i abs(Rir[c][i])(abs と max を 1 ループに融合)
+				// 6.3-3: Tnorm_c = max_i abs(Rir[c][i]) (abs and max fused into 1 loop)
 				Rir[c][0] = abs(Rir[c][0]);
 				interval_type Tnorm = Rir[c][0];
 				for (std::size_t i = 1; i < n; i++) {
@@ -2337,9 +2291,9 @@ protected:
 					if (Rir[c][i].upper() > Tnorm.upper()) Tnorm = Rir[c][i];
 				}
 				if (c == m - 1) tnorm_sup_last = Tnorm.upper();
-				// 6.3-4: beta_c = Tnorm_c / (1 − Gnorm)
+				// 6.3-4: beta_c = Tnorm_c / (1 - Gnorm)
 				const interval_type beta = Tnorm / (1 - Gnorm);
-				// 6.3-5 / 6.3-6: err_c[i] = abs(Rir[c][i]) + beta_c · RiAe[i]、x_c[i] = xh_c[i] + [−eu, eu]
+				// 6.3-5 / 6.3-6: err_c[i] = abs(Rir[c][i]) + beta_c * RiAe[i], x_c[i] = xh_c[i] + [-eu, eu]
 				out[c].x.resize(n);
 				for (std::size_t i = 0; i < n; i++) {
 					const interval_type e = Rir[c][i] + beta * RiAe[i];
@@ -2353,12 +2307,11 @@ protected:
 				out[c].solution = out[c].x;
 			}
 #endif
-			last_verify_info.lss_t_norm_sup = tnorm_sup_last;   // 記録(最後の列)
-			last_verify_info.stage = 4;                    // 成功
+			last_verify_info.lss_t_norm_sup = tnorm_sup_last;   // record (last column)
+			last_verify_info.stage = 4;                    // success
 			return out;
 		}
 	}
-	// >>> END SPM-A2 <<<
 
 	virtual eig_result<kv::interval<_T> > policy_eigs_with_info_impl(
 		std::size_t k,
@@ -2367,33 +2320,32 @@ protected:
 		if (this->rowsize() != this->columnsize()) {
 			vcp::throw_error<vcp::dimension_error>("spimats::policy_eigs_with_info: matrix must be square");
 		}
-		// B = I を厳密構成(SPI-R3)して一般化固有値 override へ転送。
-		// 近似層(AP)の呼び出しは #3 側で B=I を厳密検出して標準
-		// policy_eigs_with_info に戻る(spi_is_exact_identity_ 参照)。
+		// Construct B = I exactly (SPI-R3) and forward to the generalized eigenvalue override.
+		// The call of the approximation layer (AP) detects B=I exactly on the #3 side and returns to the standard
+		// policy_eigs_with_info (see spi_is_exact_identity_).
 		base_type IB;
 		vcp::identity_interval(this->rowsize(), IB);
 		return policy_generalized_eigs_with_info_impl(IB, k, opt);
 	}
 
 	// -------------------------------------------------------------------
-	// [SPI-F2 F2-3] spi_inertia_interval_: 1×1 / 2×2 ブロック対角 D(点)の
-	// 慣性を kv::interval<_T> の演算で再計算する(非仮想・static。U5 の
-	// sep_eval が共有カーネル policy_inertia_from_block_diagonal の success
-	// 判定の直後に呼び、以後の計数にはこちらの (neg, zero) を使う)。
-	// 動機: 共有カーネル(spmats_base/spmats_ldl_impl.hpp L268-310)は 2×2
-	// ブロックの det = dk·dk1 − e² を点演算で評価し、その符号で計数する。
-	// double / mpfr は乗算・減算が正しく丸められ単調なので符号は逆転しない
-	// (0 に潰れるだけ)が、kv::dd は非単調で近特異ブロックの符号が逆転する
-	// (SPI-F2 P0 の dd 乱数探索: 10,800,000 組中 199,147 組で反転)。
-	// ブロック構造の読み方は共有カーネルと同一(対角 (k,k)、副対角 |i−j|=1 が
-	// 2×2 ブロック (k,k+1) の印、非格納対角は 0、|i−j|>1 の格納値は非ブロック
-	// 対角 → false)。判定(設計 F2-3): 2×2 は det=[dk][dk1]−[e]²、tr=[dk]+[dk1]
-	// で det.lower()>0 ∧ tr.lower()>0 → pos 2 / det.lower()>0 ∧ tr.upper()<0 →
-	// neg 2 / det.upper()<0 → pos 1 neg 1 / それ以外 → zero 2。1×1 は [d] の符号
-	// が確定しなければ zero。構造的空列は zero 1。戻り false = 非ブロック対角
-	// または計数不整合(呼び出し側は失敗側 return 1 に落とす)。
-	// 区間演算は kv::interval<_T> の有向丸め(rdouble / rdd / rmpfr)に依る。
-	// 共有カーネル・is_spd には触れない(SPI-F2 設計 非対象)。
+	// spi_inertia_interval_: recomputes the inertia of a 1x1 / 2x2 block diagonal D (point)
+	// with the arithmetic of kv::interval<_T> (non-virtual, static. sep_eval of U5
+	// calls it right after the success test of the shared kernel
+	// policy_inertia_from_block_diagonal, and uses the (neg, zero) of this function for the later counting).
+	// Motivation: the shared kernel (spmats_base/spmats_ldl_impl.hpp) evaluates det = dk*dk1 - e^2
+	// of a 2x2 block in point arithmetic and counts by its sign.
+	// For double / mpfr, multiplication and subtraction are correctly rounded and monotone, so the sign is not reversed
+	// (it only collapses to 0), but kv::dd is not monotone and the sign of a nearly singular block is reversed
+	// (dd random search: flipped in 199,147 of 10,800,000 cases).
+	// The block structure is read in the same way as the shared kernel (diagonal (k,k), subdiagonal |i-j|=1 is
+	// the mark of a 2x2 block (k,k+1), an unstored diagonal is 0, a stored value with |i-j|>1 is non-block-diagonal
+	// -> false). Decision: for 2x2, with det=[dk][dk1]-[e]^2, tr=[dk]+[dk1],
+	// det.lower()>0 and tr.lower()>0 -> pos 2 / det.lower()>0 and tr.upper()<0 ->
+	// neg 2 / det.upper()<0 -> pos 1 neg 1 / otherwise -> zero 2. For 1x1, zero if the sign of [d]
+	// is not determined. A structurally empty column is zero 1. Return false = non-block-diagonal
+	// or inconsistent count (the caller drops to the failure side, return 1).
+	// The interval arithmetic relies on the directed rounding of kv::interval<_T> (rdouble / rdd / rmpfr).
 	// -------------------------------------------------------------------
 	static bool spi_inertia_interval_(const spmats<_T, index_type>& D,
 	                                  index_type& n_pos, index_type& n_neg, index_type& n_zero) {
@@ -2412,20 +2364,20 @@ protected:
 					const std::size_t i = static_cast<std::size_t>(inner[static_cast<std::size_t>(q)]);
 					const _T& v = value[static_cast<std::size_t>(q)];
 					if (i == o) { dv[o] = v; dhas[o] = char(1); }
-					// [SPI-F3 F3-10 (i)] 副対角 (i, i+1) と (i+1, i) が両方格納されて
-					// いれば値の厳密一致を要求(不一致 = 非対称 D → false)
+					// If the subdiagonals (i, i+1) and (i+1, i) are both stored,
+					// require exact equality of the values (mismatch = nonsymmetric D -> false)
 					else if (i + 1u == o) { if (ehas[i] == char(0)) { ev[i] = v; ehas[i] = char(1); } else if (!(ev[i] == v)) return false; }
 					else if (o + 1u == i) { if (ehas[o] == char(0)) { ev[o] = v; ehas[o] = char(1); } else if (!(ev[o] == v)) return false; }
-					else return false;                                  // 非ブロック対角
+					else return false;                                  // non-block-diagonal
 				}
 			}
 		}
 		std::size_t k = 0;
 		while (k < un) {
 			if (k + 1u < un && ehas[k] != char(0)) {
-				// 2×2 ブロック (k, k+1)(非格納対角は 0)。[SPI-F3 F3-10 (ii)] ブロックを
-				// 使ったら e_{k+1} が格納されていてはならない(三重対角の鎖 = 非ブロック
-				// 対角 → false)
+				// 2x2 block (k, k+1) (an unstored diagonal is 0). Once the block is
+				// used, e_{k+1} must not be stored (tridiagonal chain = non-block-diagonal
+				// -> false)
 				if (k + 2u < un && ehas[k + 1u] != char(0)) return false;
 				const kv::interval<_T> idk(dv[k]), idk1(dv[k + 1u]), ie(ev[k]);
 				const kv::interval<_T> det = idk * idk1 - ie * ie;
@@ -2433,7 +2385,7 @@ protected:
 				if (det.lower() > _T(0) && tr.lower() > _T(0)) { n_pos = n_pos + index_type(2); }
 				else if (det.lower() > _T(0) && tr.upper() < _T(0)) { n_neg = n_neg + index_type(2); }
 				else if (det.upper() < _T(0)) { n_pos = n_pos + index_type(1); n_neg = n_neg + index_type(1); }
-				else { n_zero = n_zero + index_type(2); }                // 符号未確定 = 無主張側
+				else { n_zero = n_zero + index_type(2); }                // sign not determined = the no-claim side
 				k += 2;
 			}
 			else if (dhas[k] != char(0)) {
@@ -2443,22 +2395,22 @@ protected:
 				else { n_zero = n_zero + index_type(1); }
 				k += 1;
 			}
-			else { n_zero = n_zero + index_type(1); k += 1; }            // 構造的空列
+			else { n_zero = n_zero + index_type(1); k += 1; }            // structurally empty column
 		}
 		return static_cast<std::size_t>(n_pos + n_neg + n_zero) == un;
 	}
 
 	// -------------------------------------------------------------------
-	// override #3(設計 §3): 一般化固有値 mid → AP 近似固有対 → 保証(SPI-U5)。
-	// [SPI-F3 F3-1] 入口検査を spi_veigs_entry_checks_ に、本体を
-	// spi_veigs_core_<Prec>(B, k, opt, M) に切り出した。_impl(M なし)は
-	// M = null で、M 付き入口(public 区画の spi_veigs_dispatch_)は M 非 null
-	// で同じコアを通る(M は近似段にだけ渡る)。
+	// override #3: generalized eigenvalue problem, mid -> AP approximate eigenpairs -> verification (SPI-U5).
+	// The entry check is in spi_veigs_entry_checks_, and the body is in
+	// spi_veigs_core_<Prec>(B, k, opt, M). _impl (without M) goes through the same core
+	// with M = null, and the entry with M (spi_veigs_dispatch_ in the public section) with M non-null
+	// (M is passed only to the approximation stage).
 	// -------------------------------------------------------------------
 	void spi_veigs_entry_checks_(const base_type& B, std::size_t k,
 	                             const eig_options<interval_type>& opt) const
 	{
-		// 入口検査(misuse -> vcp::error 系)
+		// entry check (misuse -> vcp::error family)
 		if (this->rowsize() != this->columnsize()) {
 			vcp::throw_error<vcp::dimension_error>("spimats::policy_generalized_eigs_with_info: matrix must be square");
 		}
@@ -2474,14 +2426,13 @@ protected:
 		if (opt.max_iter == 0) {
 			vcp::throw_error<vcp::invalid_argument>("spimats::policy_generalized_eigs_with_info: max_iter must be positive");
 		}
-		if (!(opt.tol.upper() > _T(0))) {   // 失敗側ゲート(certified-only の書き方)
+		if (!(opt.tol.upper() > _T(0))) {   // failure-side gate (written in the certified-only style)
 			vcp::throw_error<vcp::invalid_argument>("spimats::policy_generalized_eigs_with_info: tol must be positive");
 		}
-		if (!B.is_finalized()) B.finalize();   // 基底外殻経由なら finalize 済み(防御)
-		// [SPI-F3 F3-11] 入口の対称性検査(D-2): [A]・[B] が区間行列として厳密
-		// 対称(端点一致)でなければ domain_error。veigs.m は対称を前提とし、
-		// 経路によって内部 is_spd の domain_error / 黙った返却に分かれていた
-		// のを入口で統一する。nosymcheck 相当のノブは設けない。
+		if (!B.is_finalized()) B.finalize();   // already finalized if coming through the base outer shell (defensive)
+		// Symmetry check at entry: domain_error unless [A] and [B] are exactly
+		// symmetric as interval matrices (endpoints equal). veigs.m assumes symmetry.
+		// No knob corresponding to nosymcheck is provided.
 		if (!policy_is_symmetric(static_cast<const base_type&>(*this)) || !policy_is_symmetric(B)) {
 			vcp::throw_error<vcp::domain_error>("spimats::policy_generalized_eigs_with_info: A (or B) is not exactly symmetric as an interval matrix");
 		}
@@ -2497,16 +2448,16 @@ protected:
 	}
 
 	// -------------------------------------------------------------------
-	// [SPI-F3 F3-6] 入口 2 冪正規化の補助(非仮想・static)。
-	// spi_max_abs_exp_: X の全格納成分の端点の max|x| = m·2^e(m ∈ [1/2, 1))の
-	//   e − 1 を返す(正規化後の max|x| ∈ [1, 2))。零行列・非有限・double の
-	//   表現範囲外は 0(正規化しない)。指数の選択は近似でよい(approximation
-	//   only --- 主張は往復検査と区間演算が担う)。
-	// spi_scale_pow2_: Y = 2^e·X を端点ごとの点乗算で作り、各端点で往復検査
-	//   (x·2^e)·2^-e == x(両方向とも点乗算)を課す。1 成分でも不成立
-	//   (subnormal 落ち・0 落ち・inf)なら false(呼び出し側が正規化を断念)。
-	//   成立すれば Y の各成分は X の成分の厳密な 2^e 倍であり、区間として
-	//   等価な問題(固有値が厳密に 2^e 倍)である。
+	// Helpers for the power-of-two normalization at entry (non-virtual, static).
+	// spi_max_abs_exp_: for max|x| = m*2^e (m in [1/2, 1)) over the endpoints of all stored entries of X,
+	//   returns e - 1 (max|x| after normalization is in [1, 2)). For a zero matrix, non-finite values, or values outside
+	//   the representable range of double, returns 0 (no normalization). The choice of the exponent may be approximate (approximation
+	//   only --- the claim is carried by the round-trip check and interval arithmetic).
+	// spi_scale_pow2_: builds Y = 2^e*X by point multiplication of each endpoint, and imposes at each endpoint the round-trip check
+	//   (x*2^e)*2^-e == x (point multiplication in both directions). If it fails for even 1 entry
+	//   (falling to subnormal, falling to 0, inf), returns false (the caller gives up the normalization).
+	//   If it holds, each entry of Y is exactly 2^e times the entry of X, and as intervals
+	//   the problem is equivalent (the eigenvalues are exactly 2^e times).
 	// -------------------------------------------------------------------
 	static int spi_max_abs_exp_(const base_type& X) {
 		const base_type Xc = X.as_csr();
@@ -2515,22 +2466,22 @@ protected:
 		for (std::size_t p = 0; p < valv.size(); p++) {
 			const double lo = static_cast<double>(valv[p].lower());   // approximation only
 			const double up = static_cast<double>(valv[p].upper());   // approximation only
-			if (!(lo == lo) || !(up == up)) return 0;      // NaN → 正規化しない
+			if (!(lo == lo) || !(up == up)) return 0;      // NaN -> no normalization
 			const double alo = (lo < 0.0) ? -lo : lo;
 			const double aup = (up < 0.0) ? -up : up;
 			if (alo > mx) mx = alo;
 			if (aup > mx) mx = aup;
 		}
-		if (!(mx > 0.0) || !(mx - mx == 0.0)) return 0;   // 零行列 / ∞ → 正規化しない
+		if (!(mx > 0.0) || !(mx - mx == 0.0)) return 0;   // zero matrix / inf -> no normalization
 		int e = 0;
-		(void)std::frexp(mx, &e);                          // mx = m·2^e, m ∈ [1/2, 1)
+		(void)std::frexp(mx, &e);                          // mx = m*2^e, m in [1/2, 1)
 		e = e - 1;
-		if (e > 1000 || e < -1000) return 0;               // 2^±e の双方が正規数である範囲のみ
+		if (e > 1000 || e < -1000) return 0;               // only the range where both of 2^+/-e are normal numbers
 		return e;
 	}
 	static bool spi_scale_pow2_(const base_type& X, int e, base_type& Y) {
-		const _T s = _T(std::ldexp(1.0, e));              // 2^e(厳密)
-		const _T si = _T(std::ldexp(1.0, -e));            // 2^-e(厳密)
+		const _T s = _T(std::ldexp(1.0, e));              // 2^e (exact)
+		const _T si = _T(std::ldexp(1.0, -e));            // 2^-e (exact)
 		const base_type Xc = X.as_csr();
 		const std::vector<index_type>& outerv = Xc.outer_index();
 		const std::vector<index_type>& innerv = Xc.inner_index();
@@ -2543,7 +2494,7 @@ protected:
 				const interval_type& x = valv[static_cast<std::size_t>(p)];
 				const _T lo = x.lower() * s;
 				const _T up = x.upper() * s;
-				if (!(lo * si == x.lower()) || !(up * si == x.upper())) return false;   // 往復検査
+				if (!(lo * si == x.lower()) || !(up * si == x.upper())) return false;   // round-trip check
 				Y.add(i, innerv[static_cast<std::size_t>(p)], interval_type(lo, up));
 			}
 		}
@@ -2557,7 +2508,7 @@ protected:
 		return (y * si == x);
 	}
 
-	// [SPI-F3 F3-1] 保証コア(旧 _impl 本体)。M は AP 呼び出しにだけ使う。
+	// Verification core. M is used only for the AP call.
 	template <class Prec>
 	eig_result<kv::interval<_T> > spi_veigs_core_(
 		const base_type& B_in,
@@ -2567,15 +2518,15 @@ protected:
 	{
 		last_verify_info.clear();
 
-		// [SPI-F3 F3-6] 入口 2 冪正規化: A' = 2^-a·A、B' = 2^-b·B(a, b は
-		// max|端点| の二進指数、零行列なら 0)。以降の全処理(mid 抽出・AP・
-		// shift LDL・分離・Rough・Lehmann)は正規化後の (A', B') で行い、
-		// 固有値は μ = λ·2^(b−a)(厳密)なので出力で λ = μ·2^(a−b) に戻す
-		// (区間乗算 --- 常に包含)。シフト σ も μ 尺度 σ' = σ·2^(b−a) に
-		// 変換して渡す(点乗算 + 往復検査)。往復検査が 1 つでも不成立なら
-		// 正規化全体を断念して a = b = 0(記録 veigs_scale_abandoned)。
-		// 2 冪倍は丸めなし(往復検査で確認済み)なので区間問題として等価
-		// であり、主張は変わらない。
+		// Power-of-2 normalization at entry: A' = 2^-a*A, B' = 2^-b*B (a, b are
+		// the binary exponents of max|endpoint|, 0 for a zero matrix). All later processing (mid extraction, AP,
+		// shift LDL, separation, Rough, Lehmann) is done with the normalized (A', B'), and
+		// the eigenvalues are mu = lambda*2^(b-a) (exact), so the output is restored by lambda = mu*2^(a-b)
+		// (interval multiplication --- always an enclosure). The shift sigma is also converted to the mu scale
+		// sigma' = sigma*2^(b-a) and passed (point multiplication + round-trip check). If even one round-trip check fails,
+		// the whole normalization is given up and a = b = 0 (record veigs_scale_abandoned).
+		// Multiplication by a power of two has no rounding (checked by the round-trip check), so it is equivalent
+		// as an interval problem, and the claim does not change.
 		int sc_a = spi_max_abs_exp_(static_cast<const base_type&>(*this));
 		int sc_b = spi_max_abs_exp_(B_in);
 		base_type IAn, IBn;
@@ -2583,7 +2534,7 @@ protected:
 		bool sc_ok = (sc_a != 0 || sc_b != 0);
 		if (sc_ok) sc_ok = spi_scale_pow2_(static_cast<const base_type&>(*this), -sc_a, IAn);
 		if (sc_ok) sc_ok = spi_scale_pow2_(B_in, -sc_b, IBn);
-		if (sc_ok) {                                   // σ は use_shift に関わらず target_* の中心として AP が参照する
+		if (sc_ok) {                                   // AP refers to sigma as the center of target_* regardless of use_shift
 			_T lo_s, up_s;
 			sc_ok = spi_scale_pow2_scalar_(opt_in.shift.lower(), sc_b - sc_a, lo_s)
 			     && spi_scale_pow2_scalar_(opt_in.shift.upper(), sc_b - sc_a, up_s);
@@ -2599,59 +2550,58 @@ protected:
 		last_verify_info.veigs_scale_exp.assign(2, 0);
 		last_verify_info.veigs_scale_exp[0] = sc_a;
 		last_verify_info.veigs_scale_exp[1] = sc_b;
-		const base_type& B = IBn;                          // 以降、B / IA は正規化後
+		const base_type& B = IBn;                          // from here on, B / IA are the normalized ones
 		const eig_options<kv::interval<_T> >& opt = opt_n;
-		const interval_type restore_scale(_T(std::ldexp(1.0, sc_a - sc_b)));   // 2^(a−b)(厳密)
-		const _T prec_scale = _T(std::ldexp(1.0, sc_a));                      // adapter 用 2^a(F3-2)
+		const interval_type restore_scale(_T(std::ldexp(1.0, sc_a - sc_b)));   // 2^(a-b) (exact)
+		const _T prec_scale = _T(std::ldexp(1.0, sc_a));                      // 2^a for the adapter
 
-		// mid 抽出(SPI-R1)→ AP で近似固有対。
-		// B が厳密単位行列(#2 の B=I 転送を含む)のときは近似層のみ標準
-		// policy_eigs_with_info に戻す(基底 AP の一般化ソルバーは B=I でも
-		// 不収束を返すため。spi_is_exact_identity_ のコメント参照。保証コア
-		// SPI-U5 が見る形は一般化のまま)。
+		// mid extraction (SPI-R1) -> approximate eigenpairs by AP.
+		// When B is the exact identity matrix (including the B=I forwarding of #2), only the approximation layer is
+		// returned to the standard policy_eigs_with_info (because the generalized solver of the base AP returns
+		// failure to converge even for B=I; see the comment of spi_is_exact_identity_. The form seen by the
+		// verification core SPI-U5 remains the generalized one).
 		_AP Amid;
 		vcp::mid_for_approximation(IAn, Amid);
-		eig_options<_T> popt = spi_extract_eig_options_(opt);   // [SPI-E1 E-2a] 下で「ライブラリに任せる」の値だけを補う
-		// [SPI-SH1] B2 シフト LDL handle(SLDL-SH)と workspace を Amid/Bmid
-		// 抽出直後に関数ローカルで構築(設計 SPI-SH1 §1(a)。クラスメンバ・
-		// static は追加しない)。options は B2 既定 = supernodal×none
-		// 【裁定 V-3】。σ 非依存工程(変換・certified 対称性検査・パターン
-		// マージ・ordering・symbolic)はここで 1 回だけ実行され、後段
-		// sep_eval の λ ごとには値組み立て+numeric のみが残る。
-		// B が厳密単位行列(#2 の B=I 転送を含む)のときは B 省略形
-		// (A − σI)を用いる(SLDL-SH 受け入れ 2: B 省略 ≡ B=I 明示の
-		// 一致は B2 で実証済み)。
+		eig_options<_T> popt = spi_extract_eig_options_(opt);   // below, only the values "left to the library" are filled in
+		// The shift LDL handle and the workspace are constructed function-locally
+		// right after the extraction of Amid/Bmid (no class member or
+		// static is added). The options are the default (ldl_shift_default_options).
+		// The sigma-independent steps (conversion, certified symmetry check, pattern
+		// merge, ordering, symbolic) are executed only once here, and for each lambda of the later-stage
+		// sep_eval only the value assembly + numeric remain.
+		// When B is the exact identity matrix (including the B=I forwarding of #2), the form with B omitted
+		// (A - sigma*I) is used.
 		vcp::ldl_shift_handle<_T, index_type> sh;
 		typename vcp::ldl_shift_handle<_T, index_type>::workspace_type sh_ws;
 		eig_result<_T> ap;
-		// [SPI-F3 F3-1 / F3-2] M が非 null なら adapter で包んで AP の M 付き
-		// 入口へ(基底 spmats_eigs.hpp の前処理付き shift-invert 経路)。null
-		// なら従来どおり。AP が M 付きで converged=false(非対応 method 等)を
-		// 返した場合は下の従来の state_error に落ちる。
+		// If M is non-null, wrap it in the adapter and go to the entry of AP with M
+		// (the preconditioned shift-invert path of the base spmats_eigs.hpp). If null,
+		// as before. If AP with M returns converged=false (unsupported method etc.),
+		// it falls to the usual state_error below.
 		spi_prec_adapter_<Prec> prec_ad;
 		prec_ad.M = M;
-		prec_ad.scale = prec_scale;                        // (A' − σ'B')⁻¹ = 2^a·(A − σB)⁻¹
-		// [SPI-F3 F3-7] AP への要求個数【対応: veigs.m L109-113】: k = 1 なら
-		// min(10, n)、それ以外は min(n, k + 2)。余分な近似は選択集合 S の外側の
-		// 境界で実アンカーとして使う(人工アンカーはリストの真の端のみ)。
-		// result.requested_count は k のまま。
+		prec_ad.scale = prec_scale;                        // (A' - sigma'B')^{-1} = 2^a*(A - sigma*B)^{-1}
+		// Number requested from AP [corresponds to: veigs.m]: if k = 1,
+		// min(10, n); otherwise min(n, k + 2). The extra approximations are used as real anchors at the
+		// boundary outside the selected set S (artificial anchors only at the true ends of the list).
+		// result.requested_count remains k.
 		const std::size_t n_sz = static_cast<std::size_t>(this->rowsize());
 		const std::size_t k_req = (k == 1) ? ((n_sz < 10) ? n_sz : std::size_t(10))
 		                                   : ((n_sz < k + 2) ? n_sz : k + 2);
-		// 要求個数の梯子 k_req → min(n, k + 2) → k(重複は飛ばす): 基底 AP の
-		// Lanczos 系は要求個数が n に近い / 大きいと「exhausted orthogonal
-		// starting vectors」「mv_budget exhausted」で不収束を返すことがあり
-		// (veigs.m が頼る MATLAB eigs との差)、その場合は少ない個数で
-		// 再試行して k で通っていた入力を失わない。converged な最初の結果を
-		// 採用する(近似の個数が減るだけで主張の形は不変)。全段不収束なら
-		// 従来の state_error。
+		// Ladder of the requested number k_req -> min(n, k + 2) -> k (duplicates are skipped): the Lanczos family
+		// of the base AP may, when the requested number is close to n / large, return failure to converge with
+		// "exhausted orthogonal starting vectors" or "mv_budget exhausted"
+		// (a difference from MATLAB eigs, on which veigs.m relies); in that case it retries with a smaller
+		// number so as not to lose an input that passed with k. The first converged result is
+		// adopted (only the number of approximations decreases; the form of the claim is unchanged). If all stages
+		// fail to converge, the usual state_error.
 		const std::size_t k_ladder[3] = { k_req, (n_sz < k + 2) ? n_sz : k + 2, k };
 		const bool b_is_identity = spi_is_exact_identity_(B);
 		_AP Bmid;
 		if (!b_is_identity) vcp::mid_for_approximation(B, Bmid);
-		// [SPI-E1 E-2d] shift ハンドルの構築を近似の段の前へ移した(構築の内容は
-		// 不変。E-2c の慣性の計算に使う)。invalid のときの無主張は従来どおり
-		// 近似の段の収束検査の後で投げる。
+		// The shift handle is constructed before the approximation stage (it is used for the inertia
+		// computation that decides sigma of the approximation stage). The no-claim for the invalid case is
+		// thrown after the convergence check of the approximation stage.
 		if (b_is_identity) {
 			sh = Amid.policy_ldl_shift_setup_with_info(
 				vcp::ldl_shift_default_options<_T>());
@@ -2660,31 +2610,31 @@ protected:
 			sh = Amid.policy_ldl_shift_setup_with_info(
 				Bmid, vcp::ldl_shift_default_options<_T>());
 		}
-		// [SPI-E1 E-1a / E-1b / E-1c] λmin(B) の近似値 λ̃_B【対応: veigs.m L167
-		// eigs(mid(B),1,'smallestabs')。MATLAB の 'smallestabs' は σ = 0 の
-		// shift-invert】。求め方(G-1 裁定 1、2026-11-12): まず従来どおり shift
-		// なしの smallest_magnitude で求める。それが収束せず、n が点のソルバーの
-		// 密への切り替えの閾値(vcp::eig_auto_dense_threshold)より大きいときだけ、
-		// use_shift = true・shift = 0 で求め直す(E-1a)。閾値以下は従来のまま
-		// (密の経路。E-1b)。順番の理由: σ = 0 の shift-invert は B が悪条件の
-		// ときに効くが、B が良条件で最小側の固有値が密集していると B⁻¹ の
-		// スペクトルも密集して収束せず、shift なしで求まっていた入力を失う。
-		// ここで 1 回だけ求め(E-1c)、E-2c の σ と、後段の λ_B_min の区画の lb0 の
-		// 両方に使う。失敗の無主張(lambda_min(B) approximation failed)は従来の
-		// 位置(λ_B_min の区画)で投げる。近似値は手がかりで、certified 化は後段の
-		// is_spd の探索。
+		// Approximate value lambda~_B of lambda_min(B) [corresponds to: veigs.m
+		// eigs(mid(B),1,'smallestabs'). 'smallestabs' of MATLAB is the shift-invert
+		// with sigma = 0]. How it is computed: first compute it by
+		// smallest_magnitude without shift. Only when that does not converge and n is larger than the threshold
+		// of the point solver for switching to dense (vcp::eig_auto_dense_threshold),
+		// recompute it with use_shift = true, shift = 0. At or below the threshold it is not recomputed
+		// (dense path). Reason for the order: the shift-invert with sigma = 0 is effective when B is
+		// ill-conditioned, but when B is well-conditioned and the eigenvalues on the smallest side are clustered,
+		// the spectrum of B^{-1} is also clustered and it does not converge, losing an input that was obtained without shift.
+		// It is computed only once here and used for both sigma of the shift-invert below and lb0 of the
+		// lambda_B_min block in the later stage. The no-claim of the failure (lambda_min(B) approximation failed) is
+		// thrown in the lambda_B_min block. The approximate value is a hint, and the certification is the
+		// search by is_spd in the later stage.
 		_T e1_lamB = _T(1);
 		bool e1_lamB_ok = true;
 		if (!b_is_identity) {
 			eig_options<_T> bo;
-			bo.target = vcp::eig_target::smallest_magnitude;   // 'smallestabs'【L167】
-			eig_result<_T> br = Bmid.policy_eigs_with_info(1, bo);   // 従来どおり shift なし
-			// [EIG-T1 T-4] 2 回目の shift を「0 と Gershgorin の下界の大きい方」にする。
-			// mid(B) の Gershgorin の下界 g = min_i (b_ii − Σ_{j≠i} |b_ij|) が正なら、
-			// まず shift = g (1 − 1e-8) の shift-invert で求める(B − shift·I は正定値
-			// なので、shift に最も近い固有値が最小固有値)。g ≤ 0 か、それが失敗した
-			// ときは従来の shift = 0。g は近似の手がかりを作るためだけに使い、精度
-			// 保証の主張には使わない(丸めの向きを管理しない)。
+			bo.target = vcp::eig_target::smallest_magnitude;   // 'smallestabs'
+			eig_result<_T> br = Bmid.policy_eigs_with_info(1, bo);   // without shift
+			// The second shift is set to "the larger of 0 and the Gershgorin lower bound".
+			// If the Gershgorin lower bound of mid(B), g = min_i (b_ii - Sigma_{j!=i} |b_ij|), is positive,
+			// first compute by the shift-invert with shift = g (1 - 1e-8) (B - shift*I is positive definite,
+			// so the eigenvalue closest to shift is the smallest eigenvalue). When g <= 0 or that fails,
+			// shift = 0. g is used only to make a hint for the approximation and is not used for the
+			// claim of verification (the rounding direction is not controlled).
 			if (!(br.converged && !br.eigenvalues.empty())
 			    && n_sz > vcp::eig_auto_dense_threshold) {
 				const vcp::spmats<_T, index_type> Bc = Bmid.as_csr();
@@ -2711,31 +2661,31 @@ protected:
 				}
 			}
 			if (!(br.converged && !br.eigenvalues.empty())
-			    && n_sz > vcp::eig_auto_dense_threshold) {     // [SPI-E1 E-1b] 閾値以下は求め直さない
-				bo.use_shift = true;                           // [SPI-E1 E-1a] 失敗したときだけ σ = 0 の shift-invert
+			    && n_sz > vcp::eig_auto_dense_threshold) {     // not recomputed at or below the threshold
+				bo.use_shift = true;                           // shift-invert with sigma = 0 only on failure
 				bo.shift = _T(0);
 				br = Bmid.policy_eigs_with_info(1, bo);
 			}
 			e1_lamB_ok = (br.converged && !br.eigenvalues.empty());
 			if (e1_lamB_ok) e1_lamB = br.eigenvalues[0];
 		}
-		// [SPI-E1 E-2a] 利用者の opt の「ライブラリに任せる」の値だけを補う。
-		// 利用者が auto_* 以外を書いた項目と、opt そのもの(target・k・tol・
-		// max_iter・後段で使う opt.shift)は変えない。補うのは近似の段への
-		// 依頼(popt)だけで、保証には使わない。
-		// [SPI-E1 E-2b] structure == auto_detect → symmetric(入口の検査
-		// spi_veigs_entry_checks_ で A・B が厳密に対称であることを確認済み)。
+		// Only the values "left to the library" of the user's opt are filled in.
+		// The items for which the user wrote something other than auto_*, and opt itself (target, k, tol,
+		// max_iter, opt.shift used in the later stage) are not changed. What is filled in is only the request
+		// to the approximation stage (popt); it is not used for verification.
+		// structure == auto_detect -> symmetric (it has been checked by the entry check
+		// spi_veigs_entry_checks_ that A and B are exactly symmetric).
 		if (popt.structure == vcp::matrix_structure_hint::auto_detect) {
 			popt.structure = vcp::matrix_structure_hint::symmetric;
 		}
-		// [SPI-E1 E-2c] method == auto_select かつ use_shift == false かつ一般化
-		// 問題(B が厳密な単位行列でない)→ shift-invert。点の shift-invert は
-		// target を見ず σ に最も近い固有値を返すので、σ を target ごとに決める:
-		//   sa: A − 0·B の点の LDL の慣性(E-2d の sh)で負・零の個数がともに 0
-		//       なら σ = 0。そうでなければ σ = −2‖mid(A)‖∞ / λ̃_B【veigs.m L170
-		//       の粗い下界と同じ式を 2 倍】(λ̃_B が得られていなければ補わない)
-		//   sm: σ = 0 / target_real・target_magnitude: σ = mid(opt.shift)
-		//   la・lm: 補わない(shift なしの B 内積 Lanczos。E-2b だけを適用)
+		// method == auto_select and use_shift == false and a generalized
+		// problem (B is not the exact identity matrix) -> shift-invert. The point shift-invert does not look at
+		// target and returns the eigenvalues closest to sigma, so sigma is decided for each target:
+		//   sa: if, in the inertia of the point LDL of A - 0*B (shift handle sh), the numbers of negative and zero are both 0,
+		//       sigma = 0. Otherwise sigma = -2||mid(A)||_inf / lambda~_B [the same formula as the rough lower bound
+		//       of veigs.m, multiplied by 2] (not filled in if lambda~_B has not been obtained)
+		//   sm: sigma = 0 / target_real, target_magnitude: sigma = mid(opt.shift)
+		//   la, lm: not filled in (B-inner-product Lanczos without shift; only the filling of structure is applied)
 		if (!b_is_identity
 		    && popt.method == vcp::eig_solver_method::auto_select
 		    && !popt.use_shift) {
@@ -2758,7 +2708,7 @@ protected:
 						static_cast<const spmats<_T, index_type>&>(Amid).as_csr();
 					const std::vector<index_type>& ao = Ac.outer_index();
 					const std::vector<_T>& av = Ac.values();
-					_T an = _T(0);                             // ‖mid(A)‖∞(点計算。手がかり)
+					_T an = _T(0);                             // ||mid(A)||_inf (point computation; hint)
 					for (std::size_t i = 0; i + 1 < ao.size(); i++) {
 						_T rs = _T(0);
 						for (index_type p = ao[i]; p < ao[i + 1]; p++) {
@@ -2780,8 +2730,8 @@ protected:
 				popt.shift = mid(opt.shift);
 			}
 		}
-		// [SPI-E1 E-4a / E-4b] 点のソルバーへの依頼 1 回分(梯子と、整合検査の
-		// 後のやり直しが共用)。
+		// One request to the point solver (shared by the ladder and the retry after the
+		// consistency check).
 		auto e4_solve = [&](std::size_t kr) -> eig_result<_T> {
 			if (b_is_identity) {
 				return (M != 0) ? Amid.policy_eigs_with_info(kr, popt, prec_ad)
@@ -2790,16 +2740,16 @@ protected:
 			return (M != 0) ? Amid.policy_generalized_eigs_with_info(Bmid, kr, popt, prec_ad)
 			                : Amid.policy_generalized_eigs_with_info(Bmid, kr, popt);
 		};
-		// [SPI-E1 E-4a] 一部だけ収束した結果から、収束した固有対を取り出す。
-		// 特定の仕方(P0 測定 M-3): 点のソルバーは経路ごとに返すものが違い
-		// (一般化の shift-invert は不収束なら 0 個。標準の thick-restart Lanczos
-		// は未収束の対を混ぜて要求個数を返し converged_count も要求個数のまま。
-		// 標準の shift-invert Lanczos はロック済みの対だけ)、converged_count と
-		// 並びでは特定できない。全経路が対ごとに返す残差で決める: 対 i を収束と
-		// みなす ⇔ residuals_relative[i] ≤ tol または residuals_absolute[i] ≤ tol
-		// (点の Krylov–Schur コアの受理と同じ形。NaN は比較が偽で落ちる)。
-		// 残差の配列が固有対と同じ長さで返っていなければ特定できない(0 個)。
-		// 取り出すのは近似(手がかり)で、保証は後段が担う。
+		// Extract the converged eigenpairs from a result in which only a part converged.
+		// How they are identified: the point solver returns different things depending on the path
+		// (the generalized shift-invert returns 0 pairs on failure to converge. The standard thick-restart Lanczos
+		// returns the requested number with unconverged pairs mixed in, and converged_count also stays at the requested number.
+		// The standard shift-invert Lanczos returns only the locked pairs), so they cannot be identified by
+		// converged_count and the order. They are decided by the residuals that all paths return for each pair: pair i is
+		// regarded as converged <=> residuals_relative[i] <= tol or residuals_absolute[i] <= tol
+		// (the same form as the acceptance of the point Krylov-Schur core. NaN drops out because the comparison is false).
+		// If the residual arrays are not returned with the same length as the eigenpairs, they cannot be identified (0 pairs).
+		// What is extracted is an approximation (hint); the verification is carried by the later stage.
 		auto e4_partial = [&](const eig_result<_T>& r, eig_result<_T>& out) -> std::size_t {
 			out = eig_result<_T>();
 			const std::size_t ne = r.eigenvalues.size();
@@ -2814,12 +2764,12 @@ protected:
 			}
 			return out.eigenvalues.size();
 		};
-		// [SPI-E1 E-4a] 梯子: 全部が収束した段があればそれを採る(従来どおり)。
-		// 一部だけ収束した段は、収束した対が k 個以上あればその対だけで先へ進む
-		// (次の段に下げない)。k 個に満たない段は次の段も試し(少ない要求で全部
-		// 収束するなら従来の結果を失わない)、どの段も全部は収束しなかったら、
-		// 収束した対が最も多かった段の対だけで先へ進む。
-		bool e4_ap_ok = false;                             // ap が近似のリストとして使える
+		// Ladder: if there is a stage in which everything converged, take it.
+		// For a stage in which only a part converged, if there are k or more converged pairs, proceed with those pairs only
+		// (do not go down to the next stage). For a stage with fewer than k, the next stage is also tried (so as not to
+		// lose the result if everything converges with a smaller request), and if no stage converged completely,
+		// proceed with only the pairs of the stage that had the most converged pairs.
+		bool e4_ap_ok = false;                             // ap can be used as the list of approximations
 		{
 			eig_result<_T> best_part;
 			std::size_t best_cnt = 0, best_kr = 0;
@@ -2841,8 +2791,8 @@ protected:
 			}
 		}
 
-		// スナップショット(設計 §5.2: 既定は近似固有値のみ。近似固有
-		// ベクトルは opt-in --- 全固有値時に密 n×n が乗るため)
+		// Snapshot (by default the approximate eigenvalues only. The approximate eigenvectors
+		// are opt-in --- because a dense n x n is stored when all eigenvalues are requested)
 		last_verify_info.ap_eigenvalues = ap.eigenvalues;
 		if (spi_opt.keep_ap_eigenvectors) {
 			last_verify_info.ap_eigenvectors = ap.eigenvectors;
@@ -2853,146 +2803,143 @@ protected:
 				"spimats::policy_generalized_eigs_with_info: approximation eigensolver did not converge (see last_verify_info.ap_eigenvalues)");
 		}
 
-		// [SPI-SH1] setup が invalid のときは本関数の既存の失敗規約(no
-		// claim 系 verification_error)で終える(新しい報告形式は作らない
-		// --- 指示書 §1-1)。判定を AP 収束検査の後に置き、従来の失敗
-		// 優先順位(近似層の失敗 = state_error が先)を保存する。
+		// When setup is invalid, finish by the failure convention of this function (the no
+		// claim family, verification_error).
+		// The test is placed after the AP convergence check, to keep the
+		// priority of the failures (the failure of the approximation layer = state_error comes first).
 		if (!sh.valid()) {
 			vcp::throw_error<vcp::verification_error>(
 				"spimats::policy_generalized_eigs_with_info: shift LDL setup failed (no claim)");
 		}
 
-		// 成功時 result の器(設計 §5.3 有効性表):
-		//   eigenvalues     = 保証付き固有値区間(SPI-U5 が埋める)
-		//   eigenvectors    = 空のまま(veigs は固有値のみ対象)
-		//   converged       = true(失敗はここに到達する前後で throw)
-		//   requested_count = k / returned_count 等の個数系は SPI-U5 が
-		//                     「返した包含の個数」として正直に埋める
-		//   residuals_* / iterations / 内部診断 = 既定値のまま(G4)
-		//   used_method     = "spimats" 系の識別子
+		// Container of result on success:
+		//   eigenvalues     = verified eigenvalue intervals (filled by SPI-U5)
+		//   eigenvectors    = left empty (veigs covers eigenvalues only)
+		//   converged       = true (failures throw before or after reaching here)
+		//   requested_count = k / the count fields such as returned_count are filled by SPI-U5
+		//                     as "the number of enclosures returned"
+		//   residuals_* / iterations / internal diagnostics = left at the default values
+		//   used_method     = an identifier of the "spimats" family
 		eig_result<kv::interval<_T> > result;
 		result.converged = true;
 		result.requested_count = k;
 		result.used_method = "spimats_veigs";
 
-		// >>> USER-IMPLEMENTS [SPI-U5: veigs 一般化固有値コア(U4 = B=I 転送、記入なし)] <<<
-		//     正しさはオーナーが実装・保証。
+		// >>> USER-IMPLEMENTS [SPI-U5: veigs generalized eigenvalue core (U4 = B=I forwarding, nothing filled in)] <<<
 		//
-		// 【想定フロー】近似固有値は last_verify_info.ap_eigenvalues(点型)。
-		//   (1) 個数勘定の道具: 点側 _AP の policy_ldl_with_info /
-		//       policy_inertia_with_info [確認済み spmats.hpp L1428-1496 相当:
-		//       certified Bunch-Kaufman LDL + 慣性] を mid(A) − s·mid(B) に
-		//       適用した慣性で、シフト s 近傍の固有値個数の近似勘定 → 包含の
-		//       精密化に用いる(Sylvester の慣性則)。
-		//   (2) シフト s の保証側判定は is_spd の二分法(設計 §7.1):
-		//       保証付き区間演算で [A] − s[B] を構成(add_im_m / 点側 −s 倍)し、
-		//       is_spd([A] − s[B]) で固有値の存在範囲を締める。
-		//   (3) 幾何平均型の残差評価: imats::eigsymge [確認済み vcp/imats.hpp
-		//       L419-522。冒頭コメントに Shinya Miyajima, "Numerical enclosure
+		// [Assumed flow] The approximate eigenvalues are last_verify_info.ap_eigenvalues (point type).
+		//   (1) Tool for counting: with the inertia obtained by applying policy_ldl_with_info /
+		//       policy_inertia_with_info of the point side _AP [checked, the equivalent in spmats.hpp:
+		//       certified Bunch-Kaufman LDL + inertia] to mid(A) - s*mid(B),
+		//       an approximate count of the number of eigenvalues near the shift s -> used to
+		//       refine the enclosure (Sylvester's law of inertia).
+		//   (2) The verification-side decision of the shift s is the bisection of is_spd:
+		//       construct [A] - s[B] by verified interval arithmetic (add_im_m / multiplication by -s on the point side), and
+		//       tighten the range where the eigenvalues exist by is_spd([A] - s[B]).
+		//   (3) Residual evaluation of the geometric-mean type: imats::eigsymge [checked, vcp/imats.hpp.
+		//       Checked that the opening comment cites Shinya Miyajima, "Numerical enclosure
 		//       for each eigenvalue in generalized eigenvalue problem", JCAM 236,
-		//       pp.2545-2552 (2012) Theorem 3 の引用があることを確認] の疎版が参考:
-		//       Y(AX − BX·Λ) と YBX − I の ∞ ノルム評価から各固有値の包含を
-		//       構成する。疎では X / Y が密になる点の扱い(列ごと処理等)は
-		//       オーナー設計。
-		//   (4) ノルム評価は基底 norminf / normone(SPFN)を使用(normtwo は
-		//       保証に使用禁止)。判定前の端点有限性チェック(NaN 防御)は
-		//       SPI-U3 の (5) と同文。
-		//   (5) クラスタ・重複固有値のリカバリ(クラスタまとめ・シフト再選択)
-		//       を行うなら本区画の内側で。尽くしてなお失敗なら
-		//       vcp::throw_error<vcp::verification_error>(...)(無主張、§4.1)。
-		//       部分成功(クラスタ単位)の返却はしない(設計 §13 で棄却済み)。
-		//   (6) 成立時のみ result.eigenvalues に包含区間を格納し、
-		//       returned_count / converged_count 等を「返した包含の個数」で
-		//       正直に埋めて return result。
+		//       pp.2545-2552 (2012) Theorem 3], whose sparse version serves as a reference:
+		//       from the inf-norm evaluation of Y(AX - BX*Lambda) and YBX - I, the enclosure of each eigenvalue
+		//       is constructed.
+		//   (4) The norm evaluation uses the base norminf / normone (normtwo is
+		//       forbidden for verification). The check of the finiteness of the endpoints before the decision (NaN defense) is
+		//       the same text as (5) of SPI-U3.
+		//   (5) If recovery for clusters and multiple eigenvalues (grouping of clusters, reselection of the shift)
+		//       is done, do it inside this block. If it still fails after everything is exhausted,
+		//       vcp::throw_error<vcp::verification_error>(...) (no claim).
+		//       Partial success (per cluster) is not returned.
+		//   (6) Only when it holds, store the enclosing intervals in result.eigenvalues,
+		//       fill returned_count / converged_count etc. with "the number of enclosures returned",
+		//       and return result.
 		//
 		// ===============================================================
-		// [SPI-D1 v1.1 実装] U5-a: veigs 分離段(Yamamoto 2001 LDLᵀ 慣性法)
-		// 規範出典: 【対応: veigs.m(sandbox/reference/veigs-main/、
-		//   Liu–Yanagisawa、MIT)。行番号は同ファイル】+ 設計
-		//   SPI-D1_design.md §7.1。U5-b(Lehmann–Behnke 精密化 = veigs.m
-		//   L576-635 と veig.m)は STOP-R 承認後に本区画へ追記する。
-		// 実装範囲(v1 U5-a、[SPI-F3 F3-7] 改訂): veigs.m L109-113 の余分な
-		//   近似(k = 1 なら 10 個、それ以外は k + 2 個)を取り、target 順の
-		//   先頭 k 個を含むクラスタの和集合 = 選択集合 S だけを評価する
-		//   (veigs.m Step 3 の逐次クラスタ拡張ループ L196-254 の「目標
-		//   クラスタから外へ」に対応。S の外側のクラスタは実アンカーとして
-		//   使い、人工アンカー【L312/L392】はリストの真の端にだけ置く)。
-		//   ind(SIGMA 起点選択 L137-155)は S の target 順で再現する。
-		// 主張の形(各クラスタ c ∈ S): 「一般化固有値問題 (A,B) の固有値のうち
-		//   グローバル番号 [N_c+1, N_{c+1}] のものはすべて区間
-		//   [dn_c, up_{c+1}] に含まれる」。番号勘定は Yamamoto 2001 の
-		//   慣性移送、区間端は is_spd(U1)の certified 判定に基づく。
-		//   [SPI-F3 F3-4] smallest_algebraic / largest_algebraic は、返す
-		//   クラスタが端であること(N_{c_lo} = 0 / N_{c_hi+1} = n)を慣性で
-		//   証明する(満たせなければ F3-5 の Rayleigh 退路)。
-		//   smallest_magnitude / largest_magnitude / target_* は番号 N_c を
-		//   last_verify_info.veigs_index_lo / hi に露出し、それが要求順位
-		//   (最も近い / 最も大きい)であることは [SPI-F4 F4-1〜F4-4]
-		//   spi_opt.target_rank_check に従って慣性で検査し
-		//   last_verify_info.veigs_rank_certified(0 未検査 / 1 証明済み /
-		//   −1 証明できず)に記録する。既定 record では返却は変えない
-		//   (require でのみ −1 を無主張にする)。
-		//   証明される順位は非厳密(返却固有値より近い未返却固有値がないことを証明する。同距離は許す)。
-		// 丸め規律: 丸めモード操作なし(上界・下界は kv 区間 + 端点)。
+		// U5-a: veigs separation stage (Yamamoto 2001 LDL^T inertia method)
+		// Normative source: [corresponds to: veigs.m (Liu-Yanagisawa, MIT)].
+		//   U5-b (Lehmann-Behnke refinement = veigs.m
+		//   and veig.m) is in the latter half of this block.
+		// Implementation scope (U5-a): take the extra
+		//   approximations of veigs.m (10 if k = 1, otherwise k + 2), and evaluate only the union of
+		//   the clusters containing the first k in target order = the selected set S
+		//   (corresponds to "from the target cluster outward" of the sequential cluster
+		//   extension loop of veigs.m Step 3. The clusters outside S are used as real anchors,
+		//   and artificial anchors are placed only at the true ends of the list).
+		//   ind (selection of the SIGMA starting point) is reproduced in the target order of S.
+		// Form of the claim (each cluster c in S): "among the eigenvalues of the generalized eigenvalue problem (A,B),
+		//   all those with global indices [N_c+1, N_{c+1}] are contained in the interval
+		//   [dn_c, up_{c+1}]". The index counting is based on the inertia transfer of
+		//   Yamamoto 2001, and the interval ends on the certified test of is_spd (U1).
+		//   For smallest_algebraic / largest_algebraic, it is proved by inertia that the returned
+		//   clusters are at the end (N_{c_lo} = 0 / N_{c_hi+1} = n)
+		//   (if this cannot be satisfied, the Rayleigh fallback path).
+		//   For smallest_magnitude / largest_magnitude / target_*, the indices N_c are
+		//   exposed in last_verify_info.veigs_index_lo / hi, and that they are the requested rank
+		//   (the closest / the largest) is
+		//   checked by inertia according to spi_opt.target_rank_check and
+		//   recorded in last_verify_info.veigs_rank_certified (0 not checked / 1 certified /
+		//   -1 could not be proved). With the default record, what is returned is not changed
+		//   (only with require is -1 made a no-claim).
+		//   The certified rank is non-strict (it is proved that there is no unreturned eigenvalue closer than the returned eigenvalues; equal distance is allowed).
+		// Rounding discipline: no rounding mode operations (upper and lower bounds are kv intervals + endpoints).
 		// ===============================================================
 		{
-			typedef spmats<_T, index_type> PM_;            // 点疎(基底)
+			typedef spmats<_T, index_type> PM_;            // sparse point (base)
 			const index_type n = this->rowsize();
-			const base_type& IA = IAn;                     // [SPI-F3 F3-6] 正規化後の [A']
-			// lambda_ratio【対応: veigs.m L97/L271: 1E-5】。min_dist(L98)は
-			// veigs.m 本体でも未使用(L273-275 のコメjoint参照)のため移植しない。
+			const base_type& IA = IAn;                     // [A'] after normalization
+			// lambda_ratio [corresponds to veigs.m: 1E-5]. min_dist is not ported
+			// because it is unused in veigs.m itself as well (see the comments in veigs.m).
 			const _T ratio = _T(1e-5);
-			const _T one_m_ratio = _T(1) - ratio;          // (1−ratio)(閾値用の点計算)
-			// [MPFR-TODO] meps = 2⁻⁵²(MATLAB eps)は double 前提の探索刻み
-			// 下限。MPFR 解禁時は対象型のマシンイプシロンへ差し替え
-			// (探索制御専用 --- 主張には関与しない)。
-			// [SPI-F2 F2-2] λ_B_min の探索(下の RoughLower(B, I) 展開)では
-			// 刻みの下限と停止判定を lb0 相対(meps·lb0)に変更済み(絶対値
-			// 2⁻⁵² のままだと λmin(B) < 2⁻⁵² で負のシフトを試し、is_spd が
-			// 自明に通って λ_B_min < 0 が確定する --- 監査 2026-10-14)。A 側
-			// RoughLower / RoughUpper(L2208-2242 相当)の meps は符号に関与
-			// しないので未変更。
-			const _T meps = _T(std::ldexp(1.0, -52));      // MATLAB eps 相当【L522/L526】
-			last_verify_info.stage = 1;                    // 前処理段
+			const _T one_m_ratio = _T(1) - ratio;          // (1-ratio) (point computation for the threshold)
+			// [MPFR-TODO] meps = 2^{-52} (MATLAB eps) is a lower limit of the search step
+			// that assumes double. When MPFR is enabled, replace it with the machine epsilon of the target type
+			// (search control only --- it takes no part in the claim).
+			// In the search for lambda_B_min (the inlined RoughLower(B, I) below), the lower
+			// limit of the step and the stopping test are relative to lb0 (meps*lb0) (with the absolute value
+			// 2^{-52} kept, a negative shift would be tried when lambda_min(B) < 2^{-52}, is_spd would
+			// pass trivially, and lambda_B_min < 0 would be established). The meps of
+			// RoughLower / RoughUpper on the A side takes no part in the sign,
+			// so it stays an absolute value.
+			const _T meps = _T(std::ldexp(1.0, -52));      // the equivalent of MATLAB eps
+			last_verify_info.stage = 1;                    // preprocessing stage
 
-			// --- 区画内ローカルラムダ群(設計 §2-3)---
-			// is_spd 呼び出し(既定 spd_options<_T>() --- veigs.m の isspd 既定と
-			// 同じ)。判定対象 C を引数に取る区間版オーバーロードを *this 経由で
-			// 呼ぶ(SPI-G1 D-5: 派生ポリシーの _impl override が veigs から効く。
-			// 外殻は is_spd 所有フィールドのみクリアするので veigs の計数は
-			// 消えない --- 設計 SPI-G1 §2.5)。呼び出し回数は
-			// veigs_bisection_steps に計上(設計 §7.1 の診断)。
+			// --- Lambdas local to this block ---
+			// is_spd call (default spd_options<_T>() --- the same as the default of isspd in
+			// veigs.m). The interval overload that takes the matrix C to be tested as an argument is called
+			// through *this (so the _impl override of a derived policy takes effect from veigs.
+			// The outer shell clears only the fields owned by is_spd, so the counts of veigs
+			// are not lost). The number of calls is
+			// counted in veigs_bisection_steps (diagnostics).
 			auto check_spd = [&](const base_type& C) -> bool {
 				last_verify_info.veigs_bisection_steps++;
-				return this->is_spd(C, spd_options<_T>());   // virtual dispatch on *this (D-5)
+				return this->is_spd(C, spd_options<_T>());   // virtual dispatch on *this
 			};
-			// [A] − λ[B](要素ごとの区間演算。A・B が厳密対称なら結果も
-			// 厳密対称 --- veigs.m の hull(M,M') 対称化【L528/L557】は
-			// MATLAB の intval 積の丸め非対称への防御であり、要素演算のみの
-			// ここでは不要)
-			// [SPI-K2] K1-a リバートに伴う復元。基底 policy_scalar_mul は
-			// const _T&(区間)のみ受けるため昇格が必要。非昇格の混合スカラーが将来
-			// 必要なら、点型側を無制約でテンプレート化した spimats_base 自由関数
-			// (R2 カーネル mul_v_im の _TP 方式と同型・R8 候補)として spimats 系内で
-			// 実装する --- 門番・kv 特性参照は置かない(オーナー方針 2026-07-25)
+			// [A] - lambda[B] (entrywise interval arithmetic. If A and B are exactly symmetric, the result is also
+			// exactly symmetric --- the hull(M,M') symmetrization of veigs.m is
+			// a defense against the rounding asymmetry of the MATLAB intval product and is not needed
+			// here, where only entrywise operations are used)
+			// The base policy_scalar_mul accepts
+			// only const _T& (interval), so the promotion is needed. If an unpromoted mixed scalar is needed
+			// in the future, implement it inside the spimats family as a spimats_base free function
+			// templated without constraints on the point-type side (of the same form as the _TP scheme of the R2 kernel mul_v_im)
+			// --- no gatekeeper and no reference to kv traits are placed
 			auto pencil_AB = [&](const _T& lam) -> base_type {
 				return this->policy_sub(IA, this->policy_scalar_mul(B, interval_type(lam)));
 			};
-			// λ[B] − [A](RoughUpper 用【L556】)
+			// lambda[B] - [A] (for RoughUpper)
 			auto pencil_BA = [&](const _T& lam) -> base_type {
 				return this->policy_sub(this->policy_scalar_mul(B, interval_type(lam)), IA);
 			};
-			// hull 対称化【対応: veigs.m L346/L420/L607/L622 の hull(M,M')】:
-			// S_ij = S_ji = [min(lo_ij,lo_ji), max(up_ij,up_ji)](端点の
-			// min/max のみ --- 算術なしで厳密。対称メンバーの包含を保存)。
-			// 区間積由来の行列(diff_m 系)は演算順の差で端点対称が崩れ、
-			// U1 の R4 厳密対称検査に落ちるため、ここで対称化してから渡す。
+			// hull symmetrization [corresponds to hull(M,M') of veigs.m]:
+			// S_ij = S_ji = [min(lo_ij,lo_ji), max(up_ij,up_ji)] (only min/max of the
+			// endpoints --- exact, with no arithmetic. Preserves the enclosure of the symmetric members).
+			// A matrix that comes from interval products (the diff_m family) loses endpoint symmetry through differences in the order of operations
+			// and fails the R4 exact symmetry check of U1, so it is symmetrized here before being passed.
 			auto sym_hull = [&](const base_type& M) -> base_type {
 				const base_type Mc = M.as_csr();
 				const std::vector<index_type>& outerv = Mc.outer_index();
 				const std::vector<index_type>& innerv = Mc.inner_index();
 				const std::vector<interval_type>& valv = Mc.values();
-				// 鏡像値の取得(非格納 = [0,0])。R4 と同じ二分探索構造。
+				// Fetch the mirror value (unstored = [0,0]). The same binary-search structure as R4.
 				auto mirror_at = [&](index_type i, index_type j, interval_type& out) -> void {
 					out = interval_type(_T(0));
 					const index_type first = outerv[static_cast<std::size_t>(i)];
@@ -3017,9 +2964,9 @@ protected:
 						}
 						interval_type bm2;
 						mirror_at(j, i, bm2);
-						// (i,j) と (j,i) の組は「両方格納」なら i<j の走査で
-						// 1 回だけ、「片側のみ格納」なら格納側の走査で 1 回
-						// だけ発行する(重複 add 防止)。
+						// The pair (i,j) and (j,i) is emitted only once, in the scan with i<j, when "both are
+						// stored", and only once, in the scan of the stored side, when "only one side is
+						// stored" (to prevent a duplicate add).
 						const bool mirror_stored =
 							!(bm2.lower() == _T(0) && bm2.upper() == _T(0));
 						if (mirror_stored && i > j) continue;
@@ -3034,18 +2981,18 @@ protected:
 				return S;
 			};
 
-			// --- 入口: B の正定値性前提の検証(veigs.m ヘッダ契約 L7-8、
-			// 設計 §7.1)。false = 前提を証明できない → 無主張 throw。---
+			// --- Entry: verification of the precondition that B is positive definite (header contract of veigs.m).
+			// false = the precondition cannot be proved -> no-claim throw. ---
 			if (!check_spd(B)) {
 				vcp::throw_error<vcp::verification_error>(
 					"spimats::policy_generalized_eigs_with_info: B could not be verified positive definite (no claim)");
 			}
 
-			// --- λ_B_min: λmin(B) の certified 下界【対応: veigs.m L167-168】---
-			// 近似値: B = I なら厳密に 1(spi_is_exact_identity_ --- #2 転送の
-			// 標準固有値問題)。それ以外は AP eigs(smallestabs)【L167】。
-			// certified 化: is_spd([B] − λI) の探索【L168 → L518-541
-			// veigs_RoughLower(B, speye, λ0, λ0/2) の展開移植】。
+			// --- lambda_B_min: certified lower bound of lambda_min(B) [corresponds to veigs.m] ---
+			// Approximate value: exactly 1 if B = I (spi_is_exact_identity_ --- the standard eigenvalue
+			// problem of forwarding #2). Otherwise AP eigs (smallestabs).
+			// Certification: search with is_spd([B] - lambda*I) [inlined port of
+			// veigs_RoughLower(B, speye, lambda_0, lambda_0/2)].
 			_T lambda_B_min;
 			{
 				_T lb0;
@@ -3053,9 +3000,8 @@ protected:
 					lb0 = _T(1);
 				}
 				else {
-					// [SPI-E1 E-1c] 近似値 λ̃_B は近似の段の前で 1 回だけ求めてある
-					// (e1_lamB。求め方は E-1a・E-1b)。ここではその値を lb0 に使う。
-					// 失敗の無主張は従来と同じ位置・同じ文言。
+					// The approximate value lambda~_B has been computed only once, before the approximation
+					// stage (e1_lamB). That value is used for lb0 here.
 					if (!e1_lamB_ok) {
 						vcp::throw_error<vcp::verification_error>(
 							"spimats::policy_generalized_eigs_with_info: lambda_min(B) approximation failed (no claim)");
@@ -3066,71 +3012,71 @@ protected:
 					vcp::throw_error<vcp::verification_error>(
 						"spimats::policy_generalized_eigs_with_info: lambda_min(B) approximation is not positive (no claim)");
 				}
-				// RoughLower(B, I) 展開【対応: veigs.m L518-541。探索制御は
-				// 点計算で可(主張は is_spd の成功のみが担う)】
+				// Inlined RoughLower(B, I) [corresponds to veigs.m. The search control may use
+				// point computation (only the success of is_spd carries the claim)]
 				base_type II;
 				vcp::identity_interval(n, II);
-				const _T tmin = lb0 / _T(2);               // eig_test_min = λ0/2【L168】
-				// [SPI-F2 F2-2 (i)] 刻みの下限は lb0 相対(meps·lb0)。lb0 > 0 は
-				// 検査済みなので、試す lam はすべて tmin − meps·lb0 > 0 以上に
-				// なる(lb0 > 2⁻¹⁹ では旧 max(eps, ·) と同一の刻み --- ビット一致)。
+				const _T tmin = lb0 / _T(2);               // eig_test_min = lambda_0/2
+				// The lower limit of the step is relative to lb0 (meps*lb0). lb0 > 0 has been
+				// checked, so every lam that is tried is at least tmin - meps*lb0 > 0
+				// (for lb0 > 2^{-19} the step is identical to the one with max(eps, *)).
 				const _T meps_rel = meps * lb0;
-				_T delta = (lb0 - tmin) / _T(4294967296.0);   // (test−min)/2^32【L522】
-				if (!(delta > meps_rel)) delta = meps_rel;   // max(eps·lb0, ·)【L522 の相対化】
+				_T delta = (lb0 - tmin) / _T(4294967296.0);   // (test-min)/2^32
+				if (!(delta > meps_rel)) delta = meps_rel;   // max(eps*lb0, *) [relative version of the lower limit of the step of veigs.m]
 				_T step = delta;
-				_T lam = lb0 - step;                       // λ = test − δ·2^{k−1}【L523】
+				_T lam = lb0 - step;                       // lambda = test - delta*2^{k-1}
 				bool okB = false;
 				int k = 1;
-				while (true) {                             // 【L526-534】
-					// [SPI-K2] K1-a リバートに伴う復元。基底 policy_scalar_mul は
-					// const _T&(区間)のみ受けるため昇格が必要。非昇格の混合スカラーが将来
-					// 必要なら、点型側を無制約でテンプレート化した spimats_base 自由関数
-					// (R2 カーネル mul_v_im の _TP 方式と同型・R8 候補)として spimats 系内で
-					// 実装する --- 門番・kv 特性参照は置かない(オーナー方針 2026-07-25)
+				while (true) {
+					// The base policy_scalar_mul accepts
+					// only const _T& (interval), so the promotion is needed. If an unpromoted mixed scalar is needed
+					// in the future, implement it inside the spimats family as a spimats_base free function
+					// templated without constraints on the point-type side (of the same form as the _TP scheme of the R2 kernel mul_v_im)
+					// --- no gatekeeper and no reference to kv traits are placed
 					const base_type Pm = this->policy_sub(B,
 						this->policy_scalar_mul(II, interval_type(lam)));
-					if (check_spd(Pm)) { okB = true; break; }   // certified λmin(B) > lam
+					if (check_spd(Pm)) { okB = true; break; }   // certified lambda_min(B) > lam
 					k++;
 					step = step * _T(2);
 					lam = lb0 - step;
-					if (!(lam >= tmin - meps_rel) || k > 64) break;   // 停止【L526 の相対化(G-0 裁定 4-2)。k 上限は区画内防御定数】
+					if (!(lam >= tmin - meps_rel) || k > 64) break;   // stop [relative version of the stopping test of veigs.m. The upper limit of k is a defensive constant local to this block]
 				}
 				if (!okB) {
 					vcp::throw_error<vcp::verification_error>(
-						"spimats::policy_generalized_eigs_with_info: failed to certify a lower bound of lambda_min(B) (no claim)");   // 【対応: L539】
+						"spimats::policy_generalized_eigs_with_info: failed to certify a lower bound of lambda_min(B) (no claim)");
 				}
 				lambda_B_min = lam;
-				// [SPI-F2 F2-2 (ii)] 正値性の防御ゲート。(i) の後では到達しない
-				// はず(到達 = 設計の誤り → 報告)。err = ‖diff‖/λ_B_min と
-				// Lehmann の Err = ‖e‖²/λ_B_min の符号はこの正値性に依存する。
+				// Defensive gate for positivity. It should not be reached with the lb0-relative step
+				// above. The signs of err = ||diff||/lambda_B_min and of
+				// Err = ||e||^2/lambda_B_min of Lehmann depend on this positivity.
 				if (!(lambda_B_min > _T(0))) {
 					vcp::throw_error<vcp::verification_error>(
 						"spimats::policy_generalized_eigs_with_info: certified lower bound of lambda_min(B) is not positive (no claim)");
 				}
 			}
 
-			// --- 粗い探索範囲【対応: veigs.m L169-172】(探索制御専用の
-			// 点計算。主張には関与しない)---
+			// --- Rough search range [corresponds to veigs.m] (point computation
+			// for search control only. It takes no part in the claim) ---
 			_T lambda_rough_min, lambda_rough_max;
 			{
 				base_type NB;
-				IA.norminf(NB);                            // ‖sup|A|‖∞ 相当【L169】
+				IA.norminf(NB);                            // the equivalent of ||sup|A|||_inf
 				const _T An = NB.get(0, 0).upper();
-				lambda_rough_min = -(An / lambda_B_min);   // 【L170】
-				lambda_rough_max = (An / lambda_B_min);    // 【L171】
+				lambda_rough_min = -(An / lambda_B_min);
+				lambda_rough_max = (An / lambda_B_min);
 			}
 
-			// [SPI-E1 E-4b] ここから区画の末尾の return までを、近似のリスト ap に
-			// 対する 1 回分として回す(本体は字下げしない --- 下の try と同じ扱い)。
-			// 1 回目(e4_pass = 0)の整合検査で、慣性の番号の幅が近似の個数より
-			// 多いクラスタが見つかったら、点のソルバーへの要求を増やして ap を
-			// 取り直し、continue で 2 回目に入る【対応: veigs.m L485 の error
-			// 「Please consider increasing the value of EigNum」の意図】。やり直しは
-			// 1 回まで。それ以外の経路は、従来どおり return か throw でこのループを
-			// 抜ける(本体の末尾には到達しない)。分離子・慣性・is_spd・Lehmann・
-			// 順位の検査の計算は 1 回目も 2 回目も同じで、変えていない。
+			// From here to the return at the end of the block is run as one pass for
+			// the list of approximations ap (the body is not indented --- treated like the try below).
+			// If the consistency check of the first pass (e4_pass = 0) finds a cluster whose width of inertia
+			// indices is larger than its number of approximations, the request to the point solver is increased, ap is
+			// obtained again, and the second pass is entered with continue [corresponds to the intent of the error
+			// "Please consider increasing the value of EigNum" of veigs.m]. The redo is done
+			// at most once. Every other path leaves this loop by return or throw
+			// (the end of the body is not reached). The computations of the separators, the inertia, is_spd, Lehmann, and
+			// the rank check are the same in the first and the second pass.
 			for (int e4_pass = 0; ; e4_pass++) {
-			// --- 近似固有値のソート【対応: veigs.m L132: sort(diag(D))】---
+			// --- Sort of the approximate eigenvalues [corresponds to veigs.m: sort(diag(D))] ---
 			std::vector<_T> ev = ap.eigenvalues;
 			if (ev.empty()) {
 				vcp::throw_error<vcp::verification_error>(
@@ -3139,16 +3085,16 @@ protected:
 			std::sort(ev.begin(), ev.end());
 			const std::size_t m = ev.size();
 
-			// --- クラスタ分割【対応: veigs.m L306(右規則)/L387(左規則):
-			// 相対ギャップ < lambda_ratio·|隣接値| なら同一クラスタ】---
-			std::vector<std::size_t> clo, chi;             // 各クラスタの [lo, hi](ev 添字)
+			// --- Cluster partition [corresponds to veigs.m (right rule / left rule):
+			// the same cluster if the relative gap < lambda_ratio*|neighboring value|] ---
+			std::vector<std::size_t> clo, chi;             // [lo, hi] of each cluster (ev indices)
 			{
 				using std::abs;
 				std::size_t s0 = 0;
 				for (std::size_t j = 0; j + 1 <= m - 1; j++) {
-					// [SPI-F3 F3-8] 同一クラスタ ⇔ ev[j] >= ev[j+1] − ratio·|ev[j+1]|
-					// (等しい値 --- 厳密 0 の重複を含む --- は常に同一クラスタ)
-					if (!(ev[j] >= ev[j + 1] - ratio * abs(ev[j + 1]))) {   // 【L306 の否定 = クラスタ境界】
+					// same cluster <=> ev[j] >= ev[j+1] - ratio*|ev[j+1]|
+					// (equal values --- including duplicates of exact zero --- are always in the same cluster)
+					if (!(ev[j] >= ev[j + 1] - ratio * abs(ev[j + 1]))) {   // [negation = cluster boundary]
 						clo.push_back(s0);
 						chi.push_back(j);
 						s0 = j + 1;
@@ -3160,8 +3106,8 @@ protected:
 			const std::size_t C = clo.size();
 			last_verify_info.veigs_clusters = C;
 
-			// --- ソート順 → ap 原順の添字置換(U5-b の V 列対応と Rayleigh 退路の
-			// v の取得に使う)---
+			// --- Index permutation from the sorted order to the original order of ap (used for the V column correspondence of U5-b and
+			// for fetching v in the Rayleigh fallback path) ---
 			std::vector<std::size_t> ord(m);
 			for (std::size_t t = 0; t < m; t++) ord[t] = t;
 			std::sort(ord.begin(), ord.end(),
@@ -3169,27 +3115,27 @@ protected:
 					return ap.eigenvalues[x] < ap.eigenvalues[y];
 				});
 
-			// --- [SPI-F3 F3-7] 選択集合 S【対応: veigs.m L137-155 の ind と
-			// L196-254 の拡張】: target 順(sa: 昇順 / la: 降順 / sm: |ev| 昇順 /
-			// lm: |ev| 降順 / target_*: |ev − σ| 昇順。σ は opt.shift の mid ---
-			// AP の select_real_eigenpairs と同じく use_shift に関わらず参照)で
-			// 先頭 k 個(m < k なら全部)を取り、それらを含むクラスタの最小番号
-			// c_lo から最大番号 c_hi までを S とする(S は連続。間のクラスタも
-			// 検証・返却する)。
+			// --- Selected set S [corresponds to ind of veigs.m and
+			// its extension]: in the target order (sa: ascending order / la: descending order / sm: ascending order of |ev| /
+			// lm: descending order of |ev| / target_*: ascending order of |ev - sigma|. sigma is the mid of opt.shift ---
+			// referenced regardless of use_shift, as in select_real_eigenpairs of AP),
+			// the leading k (all of them if m < k) are taken, and S is the clusters from the smallest index
+			// c_lo to the largest index c_hi among the clusters that contain them (S is contiguous. The clusters in between are also
+			// verified and returned).
 			const bool tg_sa = (opt.target == vcp::eig_target::smallest_algebraic);
 			const bool tg_la = (opt.target == vcp::eig_target::largest_algebraic);
 			std::size_t c_lo = 0, c_hi = C - 1;
 			{
 				using std::abs;
-				std::vector<std::size_t> cl_of(m, 0);          // ev 添字 → クラスタ番号
+				std::vector<std::size_t> cl_of(m, 0);          // ev index -> cluster index
 				for (std::size_t c = 0; c < C; c++)
 					for (std::size_t t = clo[c]; t <= chi[c]; t++) cl_of[t] = c;
-				std::vector<std::size_t> rank(m);              // ソート済み ev の添字を target 順に
+				std::vector<std::size_t> rank(m);              // indices of the sorted ev, in the target order
 				for (std::size_t t = 0; t < m; t++) rank[t] = t;
 				const _T sigma_t = mid(opt.shift);
 				switch (opt.target) {
 				case vcp::eig_target::smallest_algebraic:
-					break;                                     // 昇順のまま
+					break;                                     // stays in ascending order
 				case vcp::eig_target::largest_algebraic:
 					std::reverse(rank.begin(), rank.end());
 					break;
@@ -3214,9 +3160,9 @@ protected:
 					if (c > c_hi) c_hi = c;
 				}
 			}
-			// [SPI-F3 F3-8] 人工アンカーの幅 h: 0.01·|b| が 0 なら
-			// 0.01·max(|ev[0]|, |ev[m−1]|)、それも 0 なら max(meps, (λ_rough_max −
-			// λ_rough_min)·2^-32)(厳密 0 の固有値で窓が潰れないため)
+			// Width h of the artificial anchor: if 0.01*|b| is 0, then
+			// 0.01*max(|ev[0]|, |ev[m-1]|); if that is also 0, then max(meps, (lambda_rough_max -
+			// lambda_rough_min)*2^-32) (so that the window does not collapse for an exact zero eigenvalue)
 			auto anchor_width = [&](const _T& b) -> _T {
 				using std::abs;
 				_T h = abs(b) * _T(0.01);
@@ -3231,87 +3177,82 @@ protected:
 				return h;
 			};
 
-			// --- Yamamoto 分離子評価(区画内ローカルラムダ)---
-			// 【対応: veigs.m L318-375(右側)/L397-448(左側)は同一の
-			//  評価器の二用途 --- 本実装は 1 本に統合し、境界ごとに
-			//  「下クラスタ寄り(左式 L397)」「上クラスタ寄り(右式 L318)」の
-			//  2 シフトを評価する(veigs.m の歩行が行うのと同じ 2 回)】
-			// 手順: tmpM = [A] − λ[B]【L319/L398】→ mid の certified BK LDL
-			// 【L321/L400 の ldl。policy_ldl_with_info = LDL-4】→ D ブロックの
-			// certified 慣性【L323/L401 の GetInertia ⇔
-			// policy_inertia_from_block_diagonal --- 1×1/2×2 計数の対応】→
-			// diff = P L D Lᵀ Pᵀ − tmpM の区間評価【右側 L334 と同じ向き。左側
-			// L411 は diff_m = tmpM − PLDLᵀPᵀ と符号が反転するが、本実装は diff を
-			// 1 本に保ち、半分割の試験行列側で符号を切り替える(SPI-F2 F2-1)】→
-			// err_est = ‖diff‖∞ 上端 / λ_B_min【L335/L412。初期値の無検査
-			// 受理は対称 diff で ‖diff‖₂ ≤ ‖diff‖∞ と λmin(B) ≥ λ_B_min に
-			// よる err·B 支配(Yamamoto 2001 の慣性移送)】→ 半分割精密化
-			// 【L340-353/L414-427: is_spd(err/2·B ∓ diff) が通る間 err を
-			// 半減 --- 設計 §7.1 の「σ の二分」の一形態。符号は side 依存】。
-			// [SPI-F2 F2-1] upper_side: false = 右側(λR、dn = λR − err が
-			// λ_{N+1} の下界)/ true = 左側(λL、up = λL + err が λ_N の上界)。
-			// 数学: K_pt = PLDLᵀPᵀ の負固有値数を N とすると、右側の主張は
-			// F + err·B ⪰ K_pt ⇔ err·B − (K_pt − F) ⪰ 0、左側の主張は
-			// F − err·B ⪯ K_pt ⇔ err·B + (K_pt − F) ⪰ 0(対称行列の固有値の
-			// 単調性)。diff = K_pt − F なので試験行列は右側 err·B − diff、
-			// 左側 err·B + diff。半分割前の初期値 err = ‖diff‖∞/λ_B_min は
-			// err·B ⪰ ‖diff‖∞·I ⪰ ±diff で両向きに成立し、変更は半分割が
-			// 走った左側にだけ効く。参照元 veigs.m は L334(右)/ L411(左)で
-			// diff_m の符号を反転させ両側とも err·B − diff_m を検査しており、
-			// C++ 移植で左側の反転が落ちていた(監査 2026-10-14 CONFIRMED)。
-			// 戻り: 0 = 計数成立 / 1 = 分解・慣性の失敗 / 2 = ギャップ不足。
+			// --- Yamamoto separator evaluation (lambda local to this block) ---
+			// [corresponds to veigs.m: its right side and left side are two uses of the same
+			//  evaluator --- this implementation merges them into one and evaluates, at each boundary,
+			//  the two shifts "toward the lower cluster (left formula)" and "toward the upper cluster (right formula)"
+			//  (the same two evaluations as the walk of veigs.m performs)]
+			// Procedure: tmpM = [A] - lambda[B] -> certified BK LDL of the mid
+			// [ldl of veigs.m. policy_ldl_with_info] -> certified inertia of the D
+			// blocks [GetInertia of veigs.m <=>
+			// policy_inertia_from_block_diagonal --- correspondence of the 1x1/2x2 counts] ->
+			// interval evaluation of diff = P L D L^T P^T - tmpM [the same direction as the right side of veigs.m. On the left side
+			// of veigs.m the sign is flipped, diff_m = tmpM - PLDL^T P^T, but this implementation keeps a single
+			// diff and switches the sign on the side of the test matrix of the halving] ->
+			// err_est = upper endpoint of ||diff||_inf / lambda_B_min [the unchecked acceptance of the initial
+			// value is by the err*B domination that follows, for a symmetric diff, from ||diff||_2 <= ||diff||_inf and
+			// lambda_min(B) >= lambda_B_min (inertia transfer of Yamamoto 2001)] -> halving refinement
+			// [err is halved while is_spd(err/2*B -/+ diff) passes.
+			// The sign depends on side].
+			// upper_side: false = right side (lambda_R; dn = lambda_R - err is a lower bound of
+			// lambda_{N+1}) / true = left side (lambda_L; up = lambda_L + err is an upper bound of lambda_N).
+			// Mathematics: let N be the number of negative eigenvalues of K_pt = PLDL^T P^T. Then the claim of the right side is
+			// F + err*B >= K_pt (positive semidefinite order) <=> err*B - (K_pt - F) >= 0, and the claim of the left side is
+			// F - err*B <= K_pt <=> err*B + (K_pt - F) >= 0 (monotonicity of the eigenvalues of
+			// symmetric matrices). Since diff = K_pt - F, the test matrix is err*B - diff on the right side and
+			// err*B + diff on the left side. The initial value before the halving, err = ||diff||_inf/lambda_B_min,
+			// holds in both directions by err*B >= ||diff||_inf*I >= +/-diff, and the change takes effect only on the left
+			// side on which the halving ran. The reference veigs.m flips the sign of diff_m between the right and the left
+			// and tests err*B - diff_m on both sides.
+			// Return: 0 = count established / 1 = failure of the factorization or the inertia / 2 = insufficient gap.
 			auto sep_eval = [&](const _T& lam, const _T& gap,
 			                    index_type& neg_out, index_type& zero_out,
 			                    _T& err_out, bool upper_side) -> int {
-				const base_type tm = pencil_AB(lam);   // (v) の区間残差が参照するため λ ごとの構築は残す
+				const base_type tm = pencil_AB(lam);   // built for each lambda because the later-stage interval residual refers to it
 				PM_ Lf, Df;
 				std::vector<index_type> lperm;
-				// [SPI-SH1] (ii) per-λ mid 抽出+(iii) policy_ldl_with_info
-				// (既定 auto→baseline_dynamic×bk)を shift handle の
-				// factor_at に置換【対応: veigs.m L321/L400 の ldl --- 旧経路
-				// の LDL-4 と同じ役割】。mid の線形性 mid([A]−λ[B]) =
-				// Amid − λ·Bmid(設計 SPI-SH1 §0)により、λ ごとに実行される
-				// のは値組み立て(O(nnz) axpy)+ supernodal numeric のみ。
-				// 後段 (v) の区間残差は「得られた分解そのもの」を tm に対して
-				// 評価する自己完結構造のため、分解経路の変更は主張の正当性を
-				// 変えない(設計 SPI-SH1 §2)。inertia_at ではなく factor_at
-				// を使う(保証の連鎖 (v) が L/D/perm の実体を要求するため)。
+				// The point LDL factorization is done by factor_at of the shift handle
+				// [corresponds to ldl of veigs.m]. By the linearity of mid,
+				// mid([A]-lambda[B]) = Amid - lambda*Bmid, what is executed for each lambda
+				// is only the value assembly (O(nnz) axpy) + supernodal numeric.
+				// The later-stage interval residual is a self-contained structure that evaluates "the obtained
+				// factorization itself" against tm, so the choice of the factorization path does not change
+				// the validity of the claim. factor_at is used, not
+				// inertia_at (because the verification chain (interval residual) requires the actual L/D/perm).
 				ldl_result<_T, index_type> lr =
 					sh.factor_at(lam, Lf, Df, lperm, sh_ws);
 				if (!(lr.status == vcp::sparse_ldl_status::success
 				      || lr.status == vcp::sparse_ldl_status::zero_pivot)) {
-					// [SPI-SH1] 明示再試行【裁定 V-1】: D-6 の文書化済み
-					// 脱出路(silent fallback ではない --- handle は自動切替
-					// せず、再試行はこの呼び出し箇所に明示的に書く)。既定
-					// supernodal×none が success/zero_pivot 以外を返したとき、
-					// 同じ λ を baseline_dynamic×bk(従来経路と同じ組)で
-					// 1 回だけ再分解し、その status で改めて判定する。
-					// これで従来経路の成功包絡を完全に保存する。それも失敗
-					// なら従来どおり return 1。診断カウンタは追加しない
-					// 【裁定 V-2】。
+					// Explicit retry (not a silent fallback --- the handle does not switch
+					// automatically, and the retry is written explicitly at this call site). When the default
+					// supernodal * none returns something other than success/zero_pivot,
+					// the same lambda is refactored only once with baseline_dynamic * bk,
+					// and the decision is made again on that status.
+					// If that also fails,
+					// return 1.
 					lr = sh.factor_at_with(lam,
 						vcp::sparse_ldl_method::baseline_dynamic,
 						vcp::sparse_ldl_pivoting::bk, Lf, Df, lperm, sh_ws);
 					if (!(lr.status == vcp::sparse_ldl_status::success
 					      || lr.status == vcp::sparse_ldl_status::zero_pivot)) {
-						return 1;                          // 【対応: L369/L442 の error 側】
+						return 1;                          // [corresponds to the error side of veigs.m]
 					}
 				}
 				const inertia_result<index_type> ir =
-					Df.policy_inertia_from_block_diagonal(_T(0));   // GetInertia 対応【L323/L401】
+					Df.policy_inertia_from_block_diagonal(_T(0));   // corresponds to GetInertia
 				if (!(ir.status == vcp::inertia_status::success)) return 1;
-				// [SPI-F2 F2-3] 慣性は区間で再計算した値を使う(共有カーネルの
-				// (neg, zero) は success 判定にのみ用い、計数には参照しない)。
-				// 非ブロック対角 / 計数不整合は従来どおり失敗側。
+				// The inertia uses the values recomputed with intervals (the (neg, zero) of the
+				// shared kernel is used only for the success test and is not referenced for the count).
+				// Not block diagonal / inconsistent counts are on the failure side.
 				{
 					index_type ipos = index_type(0), ineg = index_type(0), izero = index_type(0);
 					if (!spi_inertia_interval_(Df, ipos, ineg, izero)) return 1;
 					neg_out = ineg;
 					zero_out = izero;
 				}
-				// diff_m = P·(L·D·Lᵀ)·Pᵀ − tmpM【対応: L334/L411。LDL 規約は
-				// PᵀAP = LDLᵀ・perm new->old [確認済み spmats.hpp L1431-1437
-				// 相当] なので積の (i,j) 成分は (perm[i], perm[j]) へ写す】
+				// diff_m = P*(L*D*L^T)*P^T - tmpM [corresponds to veigs.m. The LDL convention is
+				// P^T AP = LDL^T with perm new->old [checked, corresponds to
+				// spmats.hpp], so the (i,j) entry of the product is mapped to (perm[i], perm[j])]
 				base_type LI, DI;
 				vcp::point_to_interval(Lf, LI);
 				vcp::point_to_interval(Df, DI);
@@ -3335,64 +3276,64 @@ protected:
 				}
 				Pm.finalize();
 				const base_type diff = this->policy_sub(Pm, tm);
-				// err_est = ‖diff‖∞ 上端 / λ_B_min【L335/L412】(SPFN norminf、
-				// 除算は区間で上端採用)
+				// err_est = upper endpoint of ||diff||_inf / lambda_B_min (norminf;
+				// the division is done in intervals and the upper endpoint is taken)
 				base_type NB;
 				diff.norminf(NB);
 				const _T dnrm = NB.get(0, 0).upper();
-				// 案 A 型ゲート(R-9、SR-2): dnrm はノルムの上端なので真正な
-				// 値なら非負必然。NaN のみ !(NaN ≥ 0) で失敗側(return 1)へ
-				// 落ち、+∞ はそのまま通して後段(err > thr → return 2 の
-				// 失敗側)の保守性に委ねる --- 比較演算 1 本のみで double
-				// cast / isfinite を書かない(T 汎用区画)。
+				// Gate: dnrm is the upper endpoint of a norm, so a genuine
+				// value is necessarily nonnegative. Only NaN falls to the failure side (return 1) by !(NaN >= 0);
+				// +inf is passed through as it is and left to the conservativeness of the later stage (the failure
+				// side of err > thr -> return 2) --- only one comparison is used, and no double
+				// cast / isfinite is written (T-generic block).
 				if (!(dnrm >= _T(0))) return 1;
-				// 【必要な昇格(SR-1 対象外 --- 区別コメント)】点÷点の除算は
-				// 最近接丸めで上界の方向保証が残らないため、両辺を区間化して
-				// 区間除算の .upper() を採る。これは冗長昇格ではなく
-				// err_est ≥ ‖diff‖∞/λ_B_min を保証する唯一の書き方。
+				// [necessary promotion] A point/point division
+				// in rounding to nearest leaves no directional guarantee of an upper bound, so both operands are converted to intervals and
+				// the .upper() of the interval division is taken. This is not a redundant promotion but
+				// the only way of writing that guarantees err_est >= ||diff||_inf/lambda_B_min.
 				_T err = (interval_type(dnrm) / interval_type(lambda_B_min)).upper();
-				// 半分割精密化【L340-353/L414-427】: ギャップ不足の間、
-				// is_spd(err/2·[B] − diff)(右側)/ is_spd(err/2·[B] + diff)
-				// (左側)が certified で通るなら err を半減(SPI-F2 F2-1)。
-				// (試験行列は区間積由来で端点対称が崩れるため hull 対称化
-				// 【L346/L420】してから U1 に渡す)
+				// Halving refinement: while the gap is insufficient,
+				// err is halved if is_spd(err/2*[B] - diff) (right side) / is_spd(err/2*[B] + diff)
+				// (left side) passes as certified.
+				// (the test matrix comes from interval products and loses endpoint symmetry, so it is hull-symmetrized
+				// before being passed to U1)
 				const _T thr = one_m_ratio * gap;
 				if (err > thr) {
 					int hk = 0;
-					while (hk < 64) {                      // 上限は区画内防御定数
+					while (hk < 64) {                      // the upper limit is a defensive constant local to this block
 						hk++;
 						const _T err_t = err / _T(2);
-						// [SPI-K2] K1-a リバートに伴う復元。基底 policy_scalar_mul は
-						// const _T&(区間)のみ受けるため昇格が必要。非昇格の混合スカラーが将来
-						// 必要なら、点型側を無制約でテンプレート化した spimats_base 自由関数
-						// (R2 カーネル mul_v_im の _TP 方式と同型・R8 候補)として spimats 系内で
-						// 実装する --- 門番・kv 特性参照は置かない(オーナー方針 2026-07-25)
+						// The base policy_scalar_mul accepts
+						// only const _T& (interval), so the promotion is needed. If an unpromoted mixed scalar is needed
+						// in the future, implement it inside the spimats family as a spimats_base free function
+						// templated without constraints on the point-type side (of the same form as the _TP scheme of the R2 kernel mul_v_im)
+						// --- no gatekeeper and no reference to kv traits are placed
 						const base_type errB = this->policy_scalar_mul(B, interval_type(err_t));
 						const base_type tmpMx = upper_side
-							? sym_hull(this->policy_add(errB, diff))      // 左側: err·B + diff【L411 の反転 + L420】
-							: sym_hull(this->policy_sub(errB, diff));     // 右側: err·B − diff【L334 + L346】
-						if (!check_spd(tmpMx)) break;      // 【L348-350 / L421-423】
-						err = err_t;                       // 【L351】
-						if (!(err > thr)) break;           // 十分縮んだら終了
+							? sym_hull(this->policy_add(errB, diff))      // left side: err*B + diff [reversal of veigs.m]
+							: sym_hull(this->policy_sub(errB, diff));     // right side: err*B - diff
+						if (!check_spd(tmpMx)) break;
+						err = err_t;
+						if (!(err > thr)) break;           // stop once it has shrunk enough
 					}
 				}
 				err_out = err;
-				if (err > thr) return 2;                   // 実現不能【L357-359/L430-432】
+				if (err > thr) return 2;                   // not achievable
 				return 0;
 			};
 
-			// --- 各境界の評価 ---
-			// 境界 j = 0..C: N[j] = 「境界より下の固有値の個数」の certified
-			// 勘定、dn[j] = λ_{N[j]+1} の下界、up[j] = λ_{N[j]} の上界。
-			// クラスタ c の包含 = [dn[c], up[c+1]]、番号 = [N[c]+1, N[c+1]]。
+			// --- Evaluation of each boundary ---
+			// Boundary j = 0..C: N[j] = certified count of "the number of eigenvalues below the
+			// boundary", dn[j] = lower bound of lambda_{N[j]+1}, up[j] = upper bound of lambda_{N[j]}.
+			// Enclosure of cluster c = [dn[c], up[c+1]], indices = [N[c]+1, N[c+1]].
 			std::vector<index_type> Nj(C + 1, index_type(0));
 			std::vector<_T> dnj(C + 1, _T(0)), upj(C + 1, _T(0));
 			std::vector<bool> have_dn(C + 1, false), have_up(C + 1, false);
-			last_verify_info.stage = 2;                    // ノルム評価(分離)段
+			last_verify_info.stage = 2;                    // norm evaluation (separation) stage
 			using std::abs;
-			// --- Rough 経路(certified is_spd 直接判定)を区画内ラムダに
-			// (分離子ループの端境界と F3-5 の Rayleigh 退路が共用)---
-			// 全固有値 > λ_RL【対応: L518-541 veigs_RoughLower(A,B)】
+			// --- The Rough paths (direct certified is_spd test) as lambdas local to this block
+			// (shared by the end boundaries of the separator loop and the Rayleigh fallback path) ---
+			// all eigenvalues > lambda_RL [corresponds to veigs_RoughLower(A,B)]
 			auto rough_lower = [&](_T& lam_out) -> bool {
 				_T delta = (ev[clo[0]] - lambda_rough_min) / _T(4294967296.0);
 				if (!(delta > meps)) delta = meps;
@@ -3407,7 +3348,7 @@ protected:
 					if (!(lam >= lambda_rough_min - meps) || kk > 64) return false;
 				}
 			};
-			// 全固有値 < λ_RU【対応: L547-570 veigs_RoughUpper(A,B)】
+			// all eigenvalues < lambda_RU [corresponds to veigs_RoughUpper(A,B)]
 			auto rough_upper = [&](_T& lam_out) -> bool {
 				_T delta = (lambda_rough_max - ev[chi[C - 1]]) / _T(4294967296.0);
 				if (!(delta > meps)) delta = meps;
@@ -3422,28 +3363,28 @@ protected:
 					if (!(lam <= lambda_rough_max + meps) || kk > 64) return false;
 				}
 			};
-			// [SPI-F3 F3-5] sa / la では分離段(境界評価・順位検査・整合検査)の
-			// 無主張を捕捉して Rayleigh 退路を試みる。退路の結果はこの 2 変数。
+			// For sa / la, the no claim of the separation stage (boundary evaluation, rank check, consistency check)
+			// is caught and the Rayleigh fallback path is tried. The result of the fallback path is these two variables.
 			bool ray_fb = false;
 			interval_type ray_encl(_T(0));
 			try {
-			// [SPI-F3 F3-7] 評価する境界は S に隣接する j ∈ [c_lo, c_hi + 1] のみ。
-			// bottom / top(人工アンカー・Rough 経路)は S が端のクラスタを含む
-			// ときだけ到達し、S の外側にクラスタがある境界は隣接近似値を
-			// 実アンカーとして従来式で評価する。
+			// The boundaries evaluated are only the j in [c_lo, c_hi + 1] adjacent to S.
+			// bottom / top (artificial anchor, Rough path) are reached only when S contains an end
+			// cluster; a boundary that has a cluster on the outside of S is evaluated with the adjacent approximate value
+			// as a real anchor.
 			for (std::size_t j = c_lo; j <= c_hi + 1; j++) {
 				const bool bottom = (j == 0);
 				const bool top = (j == C);
-				// 境界の下側アンカー a(下クラスタの上端)と上側アンカー b
-				// (上クラスタの下端)。端は人工アンカー【L312/L392: ±1%、幅 h は F3-8】。
+				// Lower anchor a of the boundary (upper end of the lower cluster) and upper anchor b
+				// (lower end of the upper cluster). The ends use an artificial anchor [+/-1%, the width h is anchor_width].
 				_T a, b2;
 				if (bottom) {
 					b2 = ev[clo[0]];
-					a = b2 - anchor_width(b2);             // eig_pre【L392】
+					a = b2 - anchor_width(b2);             // eig_pre
 				}
 				else if (top) {
 					a = ev[chi[C - 1]];
-					b2 = a + anchor_width(a);              // eig_next【L312】
+					b2 = a + anchor_width(a);              // eig_next
 				}
 				else {
 					a = ev[chi[j - 1]];
@@ -3454,28 +3395,28 @@ protected:
 					vcp::throw_error<vcp::verification_error>(
 						"spimats::policy_generalized_eigs_with_info: degenerate separator gap (no claim)");
 				}
-				// --- 上側寄りシフト(右式【L318】: λR = ratio·a + (1−ratio)·b)
-				//     → dn[j] = inf(λR − err) = λ_{N+1} の下界【L373-374】。
-				//     最下端境界では省略せず評価し、neg==0 なら RoughLower
-				//     経路【L403-408】に切替える。
-				// --- 下側寄りシフト(左式【L397】: λL = ratio·b + (1−ratio)·a)
-				//     → up[j] = sup(λL + err) = λ_N の上界【L446-447】。
-				//     最上端境界では neg+zero==n のとき RoughUpper 経路
-				//     【L325-331】に切替える。
-				// 2 シフトの計数一致は境界の整合条件(下の consistency 検査)。
+				// --- Shift toward the upper side (right formula: lambda_R = ratio*a + (1-ratio)*b)
+				//     -> dn[j] = inf(lambda_R - err) = lower bound of lambda_{N+1}.
+				//     At the lowest boundary it is evaluated without being omitted, and if neg==0 it switches
+				//     to the RoughLower path.
+				// --- Shift toward the lower side (left formula: lambda_L = ratio*b + (1-ratio)*a)
+				//     -> up[j] = sup(lambda_L + err) = upper bound of lambda_N.
+				//     At the highest boundary it switches to the RoughUpper path
+				//     when neg+zero==n.
+				// Agreement of the counts of the two shifts is the consistency condition of the boundary (the consistency check below).
 				index_type negR = 0, zeroR = 0, negL = 0, zeroL = 0;
 				_T errR = _T(0), errL = _T(0);
 				bool haveR = false, haveL = false;
 				bool roughL = false, roughU = false;
 				{
-					const _T lamR = ratio * a + one_m_ratio * b2;   // 【L318】
-					const int rc = sep_eval(lamR, gap, negR, zeroR, errR, false);   // 右側【L318-375】
+					const _T lamR = ratio * a + one_m_ratio * b2;
+					const int rc = sep_eval(lamR, gap, negR, zeroR, errR, false);   // right side
 					if (rc == 0) {
 						if (bottom && negR == 0) {
-							roughL = true;                 // 最小側【L403-405 相当】
+							roughL = true;                 // smallest side [the equivalent in veigs.m]
 						}
 						else if (top && negR + zeroR == n) {
-							roughU = true;                 // 最大側【L325-329】
+							roughU = true;                 // largest side
 						}
 						else if (zeroR != 0) {
 							vcp::throw_error<vcp::verification_error>(
@@ -3483,42 +3424,42 @@ protected:
 						}
 						else {
 							haveR = true;
-							Nj[j] = negR;                  // global_s = neg_num【L373】
-							// 【必要な昇格(片側のみ --- SR-1)】点−点に方向保証を
-							// 持たせる区間化。もう片方は kv 混合減算に任せる(R1 手直し)
-							// [SPI-C1] これは SR-1 の【必要な昇格】: lamR/errR は
-							// いずれも点型であり、点−点を最近接丸めで行うと方向保証が
-							// 失われる。区間化して .lower() を取ることで検証済み下界に
-							// なる(冗長昇格ではない --- 旧記録の「冗長」分類は誤り)。
-							dnj[j] = (interval_type(lamR) - errR).lower();   // 【L374】
+							Nj[j] = negR;                  // global_s = neg_num
+							// [necessary promotion (one side only)] Conversion to an interval that gives
+							// point - point a directional guarantee. The other operand is left to the kv mixed subtraction.
+							// lamR/errR are
+							// both of point type, and doing point - point in rounding to nearest loses the directional
+							// guarantee. Converting to an interval and taking .lower() gives a verified lower
+							// bound (not a redundant promotion).
+							dnj[j] = (interval_type(lamR) - errR).lower();
 							have_dn[j] = true;
 						}
 					}
 					else if (rc == 2 && bottom) {
-						roughL = true;                     // ギャップ不足 → 粗い下界【L361-367 の縮退】
+						roughL = true;                     // insufficient gap -> rough lower bound [degenerate form of veigs.m]
 					}
 					else if (rc == 2 && top) {
-						roughU = true;                     // 【L434-440 の縮退】
+						roughU = true;                     // [degenerate form of veigs.m]
 					}
 					else {
 						vcp::throw_error<vcp::verification_error>(
-							"spimats::policy_generalized_eigs_with_info: separator certification failed (no claim)");   // 【L369/L442】
+							"spimats::policy_generalized_eigs_with_info: separator certification failed (no claim)");
 					}
 				}
 				if (!roughL && !roughU) {
-					const _T lamL = ratio * b2 + one_m_ratio * a;   // 【L397】
-					const int rc = sep_eval(lamL, gap, negL, zeroL, errL, true);    // 左側【L397-448】
+					const _T lamL = ratio * b2 + one_m_ratio * a;
+					const int rc = sep_eval(lamL, gap, negL, zeroL, errL, true);    // left side
 					if (rc == 0 && zeroL == 0) {
 						haveL = true;
-						// 【必要な昇格(片側のみ --- SR-1)】同上: 点+点の上端保証
-						// [SPI-C1] これは SR-1 の【必要な昇格】: lamL/errL は
-						// いずれも点型であり、点+点を最近接丸めで行うと方向保証が
-						// 失われる。区間化して .upper() を取ることで検証済み上界に
-						// なる(冗長昇格ではない --- 旧記録の「冗長」分類は誤り)。
-						upj[j] = (interval_type(lamL) + errL).upper();   // global_rho = sup(λ+err)【L447】
+						// [necessary promotion (one side only)] As above: upper-endpoint guarantee of point + point
+						// lamL/errL are
+						// both of point type, and doing point + point in rounding to nearest loses the directional
+						// guarantee. Converting to an interval and taking .upper() gives a verified upper
+						// bound (not a redundant promotion).
+						upj[j] = (interval_type(lamL) + errL).upper();   // global_rho = sup(lambda+err)
 						have_up[j] = true;
-						// 2 シフトの計数一致(境界の両側評価は同じ個数を
-						// 見ているはず --- 崩れたら近似が粗い = 無主張)
+						// Agreement of the counts of the two shifts (the evaluations on both sides of a boundary should
+						// see the same number --- if it breaks, the approximation is coarse = no claim)
 						if (haveR && !(negL == negR)) {
 							vcp::throw_error<vcp::verification_error>(
 								"spimats::policy_generalized_eigs_with_info: inconsistent inertia counts at separator (no claim)");
@@ -3530,37 +3471,37 @@ protected:
 							"spimats::policy_generalized_eigs_with_info: separator certification failed (lower-side shift, no claim)");
 					}
 				}
-				// --- Rough 経路(certified is_spd 直接判定)---
+				// --- Rough path (direct certified is_spd test) ---
 				if (roughL) {
 					_T lam;
 					if (!rough_lower(lam)) {
 						vcp::throw_error<vcp::verification_error>(
-							"spimats::policy_generalized_eigs_with_info: rough lower bound search failed (no claim)");   // 【L539】
+							"spimats::policy_generalized_eigs_with_info: rough lower bound search failed (no claim)");
 					}
-					Nj[j] = 0;                             // certified: 下に固有値なし
+					Nj[j] = 0;                             // certified: no eigenvalue below
 					dnj[j] = lam;
 					have_dn[j] = true;
-					upj[j] = lam;                          // 下端境界の up は未使用
+					upj[j] = lam;                          // up of the bottom boundary is unused
 				}
 				if (roughU) {
 					_T lam;
 					if (!rough_upper(lam)) {
 						vcp::throw_error<vcp::verification_error>(
-							"spimats::policy_generalized_eigs_with_info: rough upper bound search failed (no claim)");   // 【L568】
+							"spimats::policy_generalized_eigs_with_info: rough upper bound search failed (no claim)");
 					}
-					Nj[j] = n;                             // certified: 上に固有値なし
+					Nj[j] = n;                             // certified: no eigenvalue above
 					upj[j] = lam;
 					have_up[j] = true;
-					dnj[j] = lam;                          // 上端境界の dn は未使用
+					dnj[j] = lam;                          // dn of the top boundary is unused
 				}
 			}
 
-			// --- [SPI-F3 F3-4] 要求順位の検査【対応: veigs.m L182-194 の端固定と
-			// L459 の global_r / global_s 検査】: smallest_algebraic は最下端境界の
-			// 慣性 N_{c_lo} = 0(RoughLower 経路または negR = 0 の certified)、
-			// largest_algebraic は N_{c_hi+1} = n を要求する。満たさなければ
-			// 「返すクラスタが端である」ことが証明されていない → 退路へ。
-			last_verify_info.stage = 3;                    // 判定段
+			// --- Check of the requested rank [corresponds to the end fixing and
+			// the global_r / global_s check of veigs.m]: smallest_algebraic requires the inertia of the lowest boundary
+			// N_{c_lo} = 0 (certified by the RoughLower path or by negR = 0), and
+			// largest_algebraic requires N_{c_hi+1} = n. If this is not satisfied,
+			// "the returned cluster is an end" has not been proved -> to the fallback path.
+			last_verify_info.stage = 3;                    // decision stage
 			if (tg_sa && !(Nj[c_lo] == index_type(0))) {
 				vcp::throw_error<vcp::verification_error>(
 					"spimats::policy_generalized_eigs_with_info: requested smallest eigenvalue but the lowest boundary is not certified as the bottom of the spectrum (no claim)");
@@ -3570,15 +3511,15 @@ protected:
 					"spimats::policy_generalized_eigs_with_info: requested largest eigenvalue but the highest boundary is not certified as the top of the spectrum (no claim)");
 			}
 
-			// --- 整合検査【対応: veigs.m L458-491 の LDL Result check】---
-			// S の各クラスタの certified 番号幅がクラスタの近似固有値個数と一致
-			// することを要求(不一致 = 近似が粗い / 見落とし → 無主張)。
-			// [SPI-E1 E-4b / E-4c / E-4e] 番号の幅と近似の個数が合わない最初の
-			// クラスタ c*(sa は下端 c_lo から上へ、la は上端 c_hi から下へ、
-			// それ以外は c_lo から上へ数える)の扱い。番号 Nj・包含の端 dnj / upj は
-			// クラスタごとに独立に certified なので、合ったクラスタだけを返しても
-			// 各クラスタの主張(番号 [N_c+1, N_{c+1}] の固有値が [dn_c, up_{c+1}] に
-			// ある)は変わらない。
+			// --- Consistency check [corresponds to the LDL Result check of veigs.m] ---
+			// It is required that the certified index width of each cluster of S equals the number of approximate
+			// eigenvalues of the cluster (mismatch = the approximation is coarse / something was missed -> no claim).
+			// Handling of the first cluster c* whose index width and number of approximations
+			// do not match (counted upward from the lower end c_lo for sa, downward from the upper end c_hi for la,
+			// and upward from c_lo otherwise). The indices Nj and the enclosure ends dnj / upj are
+			// certified independently for each cluster, so returning only the clusters that matched does not change
+			// the claim of each cluster (the eigenvalues with indices [N_c+1, N_{c+1}] lie in
+			// [dn_c, up_{c+1}]).
 			{
 				bool e4_found = false;
 				std::size_t e4_c = 0;
@@ -3591,10 +3532,10 @@ protected:
 					}
 				}
 				if (e4_found) {
-					// [SPI-E1 E-4b] 慣性の幅が近似の個数より d 個多い → 要求を d 個
-					// 増やして(n を超えない)近似の段から 1 回だけやり直す。全部が
-					// 収束するか、E-4a の取り出しで k 個以上が得られたときだけ採る
-					// (得られなければ今の近似のまま E-4c へ)。
+					// The inertia width is larger than the number of approximations by d -> increase the request by d
+					// (not exceeding n) and redo only once from the approximation stage. It is adopted only when all
+					// converge or when the extraction of the converged pairs yields k or more
+					// (if not, go to the handling below with the current approximations).
 					if (e4_pass == 0 && Nj[e4_c + 1] > Nj[e4_c]) {
 						const std::size_t wd = static_cast<std::size_t>(Nj[e4_c + 1] - Nj[e4_c]);
 						const std::size_t szs = chi[e4_c] - clo[e4_c] + 1;
@@ -3614,15 +3555,15 @@ protected:
 								if (spi_opt.keep_ap_eigenvectors) {
 									last_verify_info.ap_eigenvectors = ap.eigenvectors;
 								}
-								continue;                      // 2 回目(e4_pass = 1)へ
+								continue;                      // to the second pass (e4_pass = 1)
 							}
 						}
 					}
-					// [SPI-E1 E-4c] 保証できたクラスタまでを返す(sa / la だけ。
-					// veigs.m にない振る舞い)。sa は S を c_lo〜c*−1、la は c*+1〜c_hi に
-					// 縮める。返す単位はクラスタ。縮めた S が空(c* が端のクラスタ)の
-					// ときと、[SPI-E1 E-4e] sa / la 以外は、従来どおり無主張を投げる
-					// (sa / la は下の catch で Rayleigh 退路)。
+					// Return up to the clusters that could be verified (sa / la only.
+					// Behavior not present in veigs.m). sa shrinks S to c_lo to c*-1, la to c*+1 to c_hi.
+					// The unit returned is the cluster. When the shrunk S is empty (c* is the end cluster)
+					// and for other than sa / la, a no claim is thrown
+					// (sa / la take the Rayleigh fallback path in the catch below).
 					if (tg_sa && e4_c > c_lo) {
 						c_hi = e4_c - 1;
 					}
@@ -3631,7 +3572,7 @@ protected:
 					}
 					else {
 						vcp::throw_error<vcp::verification_error>(
-							"spimats::policy_generalized_eigs_with_info: certified index range does not match cluster size (no claim)");   // 【L485-491】
+							"spimats::policy_generalized_eigs_with_info: certified index range does not match cluster size (no claim)");
 					}
 				}
 			}
@@ -3639,7 +3580,7 @@ protected:
 				const std::size_t szc = chi[c] - clo[c] + 1;
 				if (!(static_cast<std::size_t>(Nj[c + 1] - Nj[c]) == szc)) {
 					vcp::throw_error<vcp::verification_error>(
-						"spimats::policy_generalized_eigs_with_info: certified index range does not match cluster size (no claim)");   // 【L485-491】
+						"spimats::policy_generalized_eigs_with_info: certified index range does not match cluster size (no claim)");
 				}
 				if (!have_dn[c] || !have_up[c + 1]) {
 					vcp::throw_error<vcp::verification_error>(
@@ -3650,18 +3591,18 @@ protected:
 						"spimats::policy_generalized_eigs_with_info: empty separation interval (no claim)");
 				}
 			}
-			}   // try(分離段)
+			}   // try (separation stage)
 			catch (const vcp::verification_error&) {
-				// [SPI-F3 F3-5] Rayleigh 退路【対応: veigs.m L459-485】: sa / la
-				// に限り、端の固有値 1 個を次で返す。
-				//   sa: [λ_RL, sup(vᵀ[A']v / vᵀ[B']v)]、v = 最小近似固有値の AP
-				//       固有ベクトル(点)、λ_RL = RoughLower の certified 下界
-				//   la: [inf(vᵀ[A']v / vᵀ[B']v), λ_RU](鏡像)
-				// 根拠: B' ≻ 0(入口で certified)のもとで任意の v ≠ 0 の Rayleigh 商
-				//   は λ_1 以上 λ_n 以下 [Rayleigh 原理、出典未逐語確認]。商は
-				//   vᵀ[A']v・vᵀ[B']v を区間で評価し、分母の下端 > 0 でなければ無主張。
-				//   λ_RL / λ_RU は is_spd による certified 境界。
-				// 退路も失敗なら元の例外文言で再 throw。
+				// Rayleigh fallback path [corresponds to veigs.m]: only for sa / la,
+				// one eigenvalue at the end is returned as follows.
+				//   sa: [lambda_RL, sup(v^T [A']v / v^T [B']v)], v = AP eigenvector (point) of the
+				//       smallest approximate eigenvalue, lambda_RL = certified lower bound of RoughLower
+				//   la: [inf(v^T [A']v / v^T [B']v), lambda_RU] (mirror image)
+				// Basis: under B' > 0 (positive definite order; certified at entry), the Rayleigh quotient of any v != 0
+				//   is at least lambda_1 and at most lambda_n [Rayleigh principle, source not checked verbatim]. The quotient is evaluated
+				//   with v^T [A']v and v^T [B']v in intervals, and unless the lower endpoint of the denominator > 0 it is no claim.
+				//   lambda_RL / lambda_RU are certified bounds by is_spd.
+				// If the fallback path also fails, rethrow with the original exception message.
 				if (!(tg_sa || tg_la)) throw;
 				if (ap.eigenvectors.empty()) {
 					vcp::throw_error<vcp::verification_error>(
@@ -3679,7 +3620,7 @@ protected:
 					num += v[i2] * Av[i2];
 					den += v[i2] * Bv[i2];
 				}
-				if (!(den.lower() > _T(0))) throw;         // 分母の正値性が確定しない → 元の無主張
+				if (!(den.lower() > _T(0))) throw;         // positivity of the denominator is not established -> the original no claim
 				const interval_type rq = num / den;
 				_T lam_r;
 				if (tg_sa) {
@@ -3695,69 +3636,64 @@ protected:
 				ray_fb = true;
 			}
 			if (ray_fb) {
-				// 返却は 1 個(k > 1 でも 1 個 --- strict 版は基底の個数検査で
-				// state_error になる: 契約どおり)
+				// One is returned (one even if k > 1 --- the strict version becomes a
+				// state_error by the count check of the base: as the contract says)
 				result.eigenvalues.clear();
-				result.eigenvalues.push_back(ray_encl * restore_scale);   // 元尺度へ(区間乗算)
+				result.eigenvalues.push_back(ray_encl * restore_scale);   // to the original scale (interval multiplication)
 				result.returned_count = 1;
 				result.returned_real_count = 1;
 				result.converged_count = 1;
 				last_verify_info.veigs_index_lo.assign(1, tg_sa ? std::size_t(1) : static_cast<std::size_t>(n));
 				last_verify_info.veigs_index_hi = last_verify_info.veigs_index_lo;
-				result.index_lo = last_verify_info.veigs_index_lo;   // [VCP-C1 C1-10] 確定番号(1 個)
+				result.index_lo = last_verify_info.veigs_index_lo;   // determined index (one)
 				result.index_hi = last_verify_info.veigs_index_hi;
 				last_verify_info.veigs_rayleigh_fallback = true;
-				last_verify_info.veigs_rank_certified = 1;   // [SPI-F4 F4-1] 端の固有値 1 個 = 順位証明済み
-				result.rank_certified = last_verify_info.veigs_rank_certified;   // [VCP-C1 C1-10]
-				last_verify_info.stage = 4;                // 成功(退路)
+				last_verify_info.veigs_rank_certified = 1;   // one eigenvalue at the end = rank certified
+				result.rank_certified = last_verify_info.veigs_rank_certified;
+				last_verify_info.stage = 4;                // success (fallback path)
 				return result;
 			}
 
 			// ===============================================================
-			// [SPI-D1 v1.5 実装] U5-b: Lehmann–Behnke 精密化 = eigsymge 委譲
-			// 規範出典: 『定理 4.1.3(オーナー提供 2026-07-24)』: X̃, Y, Λ̃ に
-			//   対し G := I − YBX̃。‖G‖∞ < 1 ならば YBX̃ は正則で、
-			//   r := |Y(AX̃−BX̃Λ̃)|e + ‖Y(AX̃−BX̃Λ̃)‖∞/(1−‖G‖∞)·|G|e、
-			//   U_i := {z : |z−λ̃_i| ≤ r_i} の合併が全固有値を含み、単連結
-			//   領域が m 個の U_i からなるとき重複度込みで m 個の固有値が
-			//   その中に存在(連結成分の重複度計数 --- クラスタ処理の根拠)。
-			//   U3 の系 3.2.1(G = RA−I・行和ノルム・乗数合成)と同型構造で
-			//   あることに注意。実装は既存 imats::eigsymge [確認済み
-			//   vcp/imats.hpp L419-522、Miyajima 2012 Th.3 引用] への委譲
-			//   (DD-12。定理 4.1.3 と実装の同一性照合はオーナー --- 設計 §9)。
-			// 行マップ: veigs.m L588-634(Lehmann_Behnke__)。veig.m の
-			//   はしご探索・err 倍加・index ループは【移植しない】(v1.5 で
-			//   破棄 --- eigsymge 委譲では定理 4.1.3 の一発評価に置換。
-			//   veig.m は対照参照のみ)。
-			// _DP(区間密ポリシー --- DD-11)の用い方: matrix<> ラッパーは
-			//   本ヘッダの include 連鎖に無く、ラッパーの friend eigsymge は
-			//   ポリシー複製+メンバ委譲の薄い転送 [確認済み vcp/matrix.hpp
-			//   L872-880] のため、同一計算になるポリシー直接呼び出しで
-			//   委譲する(_DP=pidblas の派生オーバーライドは virtual
-			//   mul_im_m/mul_m_im 経由で有効 [確認済み pidblas.hpp L90-142])。
-			// 【バックエンド指針(設計 §7.2-9、オーナー裁定 2026-07-25)】
-			//   固有値用途の _DP は次を用いること:
-			//     double: vcp::pidblas(点側 pdblas = LAPACK dsyev/dsygv)
+			// U5-b: Lehmann-Behnke refinement = delegation to eigsymge
+			// Normative source: "Theorem 4.1.3": for X~, Y, Lambda~,
+			//   let G := I - YBX~. If ||G||_inf < 1, then YBX~ is nonsingular, and with
+			//   r := |Y(AX~-BX~Lambda~)|e + ||Y(AX~-BX~Lambda~)||_inf/(1-||G||_inf)*|G|e,
+			//   the union of U_i := {z : |z-lambda~_i| <= r_i} contains all eigenvalues, and when a simply connected
+			//   region consists of m of the U_i, m eigenvalues counted with multiplicity
+			//   exist in it (multiplicity count of the connected components --- the basis of the cluster handling).
+			//   Note that this has a structure of the same form as Corollary 3.2.1 of U3 (G = RA-I, row-sum norm,
+			//   multiplier composition). The implementation is a delegation to the existing imats::eigsymge [checked
+			//   vcp/imats.hpp, citing Miyajima 2012 Th.3].
+			// Corresponding part: veigs.m (Lehmann_Behnke__). The ladder search,
+			//   the doubling of err, and the index loop of veig.m are [not ported] (
+			//   with the eigsymge delegation they are replaced by a one-shot evaluation of Theorem 4.1.3.
+			//   veig.m is a reference for comparison only).
+			// How _DP (interval dense policy) is used: the matrix<> wrapper is
+			//   not in the include chain of this header, and the friend eigsymge of the wrapper is
+			//   a thin forwarding of policy copy + member delegation [checked vcp/matrix.hpp],
+			//   so the delegation is done by a direct policy call that gives the same
+			//   computation (the derived override of _DP=pidblas is effective through the virtual
+			//   mul_im_m/mul_m_im [checked pidblas.hpp]).
+			// [Backend guideline]
+			//   For eigenvalue use, the following should be used as _DP:
+			//     double: vcp::pidblas (point side pdblas = LAPACK dsyev/dsygv)
 			//     kv::dd: vcp::imats<kv::dd, vcp::pddblas>
-			//     汎用 T(mpfr 含む): vcp::imats<_T, vcp::mats2<_T>>
-			//       (mats2 の eigsym/eigsymge は tblas/tlapack の tsyev/tsygv
-			//        + LAPACK info 検査つき --- 失敗は正直 throw)
-			//   既定 _DP = vcp::imats<_T> の点側(作業ツリーでは mats2、HEAD では
-			//   mats)について、旧記述「mats 自前の eigsym は(近)重複固有値
-			//   入力で未終了」は現行では再現しない(SPI-V3 dp_hang_repro.cpp:
-			//   最小再現 3 件とも正常終了、veigs の既定 _DP でもクラスタ精密化が
-			//   停止 --- 2026-10-14。[SPI-F3] 訂正)。上記 3 系の指針は性能・
-			//   LAPACK info 検査の観点で引き続き推奨。
+			//     generic T (including mpfr): vcp::imats<_T, vcp::mats2<_T>>
+			//       (eigsym/eigsymge of mats2 are tsyev/tsygv of tblas/tlapack
+			//        + with the LAPACK info check --- a failure is a throw)
+			//   The guideline of the above three families is recommended from the viewpoints of performance and
+			//   the LAPACK info check.
 			// ===============================================================
-			std::vector<_T> flo(C), fhi(C);                // 精密化+交差後の端(S の範囲のみ有効)
+			std::vector<_T> flo(C), fhi(C);                // ends after refinement + intersection (valid only in the range of S)
 			{
 				using std::abs;
-				// --- V 列の対応(ソート順 → ap 原順の添字置換 ord)は U5-a 側で
-				// 構成済み([SPI-F3] 選択集合 S と Rayleigh 退路が共用)。
-				// --- V の取得(設計 §7.2-1)【対応: veigs.m L157/L504 の V】---
-				// 追加の固有値解なし: スコープ内の ap.eigenvectors を直接使う
-				// (keep_ap_eigenvectors はスナップショット保持の別ノブで無関係)。
-				// 空・寸法不整合は正直 throw(無主張)。
+				// --- The V column correspondence (index permutation ord from the sorted order to the original order of ap) is
+				// already built on the U5-a side (shared by the selected set S and the Rayleigh fallback path).
+				// --- Fetching V [corresponds to V of veigs.m] ---
+				// No additional eigenvalue solve: ap.eigenvectors in scope is used directly
+				// (keep_ap_eigenvectors is a separate knob for keeping a snapshot and is unrelated).
+				// Empty or dimension mismatch is a throw (no claim).
 				if (ap.eigenvectors.size() < m) {
 					vcp::throw_error<vcp::verification_error>(
 						"spimats::policy_generalized_eigs_with_info: AP eigenvectors unavailable for refinement (no claim)");
@@ -3768,8 +3704,8 @@ protected:
 							"spimats::policy_generalized_eigs_with_info: AP eigenvector dimension mismatch (no claim)");
 					}
 				}
-				// --- Bmid の LU(全体で 1 回、以後は列ごとの solve ---
-				// 設計 §7.2-2)【対応: veigs.m L595 の mid(B)\ ...】---
+				// --- LU of Bmid (once overall; afterwards a solve for each column)
+				// [corresponds to mid(B)\ ... of veigs.m] ---
 				_AP Bm3;
 				vcp::mid_for_approximation(B, Bm3);
 				const vcp::lu_factor_handle<_T, index_type> bh =
@@ -3778,47 +3714,47 @@ protected:
 					vcp::throw_error<vcp::verification_error>(
 						"spimats::policy_generalized_eigs_with_info: LU factorization of mid(B) failed for refinement (no claim)");
 				}
-				// --- クラスタ 1 回分の精密化(区画内ローカルラムダ)---
-				// 戻り false = S_B 非 PD / eigsymge 不成立 / 近似の死
-				// (リカバリ候補があれば次候補で再試行)。
+				// --- One round of refinement of a cluster (lambda local to this block) ---
+				// Return false = S_B not PD / eigsymge did not succeed / breakdown of the approximation
+				// (if there is a recovery candidate, retry with the next candidate).
 				auto refine_once = [&](std::size_t c, std::size_t kc,
 				                       const _T& rho_c, const _T& sigma_c,
 				                       interval_type& lo_out, interval_type& hi_out) -> bool {
-					// シフト(do_shift = 1 相当)【対応: veigs.m L580-588】
-					const _T shift = ev[clo[c]];               // λ_shift = eig_list(r)【L584】
-					// 【必要な昇格(片側のみ --- SR-1)】点−点の端点方向保証
-					const _T rho_s = (interval_type(rho_c) - shift).upper();     // 【L586】
-					const _T sigma_s = (interval_type(sigma_c) - shift).lower(); // 【L587】
-					// [A'] = [A] − shift·[B](区間)【L585。pencil_AB 再利用】
+					// Shift (the equivalent of do_shift = 1) [corresponds to veigs.m]
+					const _T shift = ev[clo[c]];               // lambda_shift = eig_list(r)
+					// [necessary promotion (one side only)] directional guarantee of the endpoints of point - point
+					const _T rho_s = (interval_type(rho_c) - shift).upper();
+					const _T sigma_s = (interval_type(sigma_c) - shift).lower();
+					// [A'] = [A] - shift*[B] (interval) [reuse of pencil_AB]
 					const base_type IAsh = pencil_AB(shift);
 					_AP Ash;
-					vcp::mid_for_approximation(IAsh, Ash);     // 近似中心(nV 用)
-					// --- 列データの構成【対応: L591-600】---
+					vcp::mid_for_approximation(IAsh, Ash);     // approximate midpoint (for nV)
+					// --- Construction of the column data ---
 					std::vector<std::vector<_T> > Vc(kc), nV(kc);
 					std::vector<std::vector<interval_type> > bv(kc), av(kc), anv(kc), errv(kc);
 					for (std::size_t t = 0; t < kc; t++) {
 						Vc[t] = ap.eigenvectors[ord[clo[c] + t]];
-						// nV = Bmid⁻¹(Amid'·Ṽ)【L595】--- 点近似(保証に
-						// 使わない: 残差 err_vec の区間評価が全てを担う)
+						// nV = Bmid^{-1}(Amid'*V~) --- point approximation (not used for the
+						// verification: the interval evaluation of the residual err_vec carries everything)
 						const linear_solve_result<_T> sres = bh.solve_with_info(
 							Ash.policy_mul_vec(Ash, Vc[t]));
 						if (!sres.converged) return false;
 						nV[t] = sres.x;
-						// 区間評価(R2 混合カーネル --- 疎×点列)
-						vcp::spimats_kernel::mul_im_v(B, Vc[t], bv[t]);      // [B]Ṽ
-						vcp::spimats_kernel::mul_im_v(IAsh, Vc[t], av[t]);   // [A']Ṽ
+						// Interval evaluation (R2 mixed kernel --- sparse * point column)
+						vcp::spimats_kernel::mul_im_v(B, Vc[t], bv[t]);      // [B]V~
+						vcp::spimats_kernel::mul_im_v(IAsh, Vc[t], av[t]);   // [A']V~
 						vcp::spimats_kernel::mul_im_v(IAsh, nV[t], anv[t]);  // [A']nV
 						vcp::spimats_kernel::mul_im_v(B, nV[t], errv[t]);    // [B]nV
 						for (std::size_t i2 = 0; i2 < static_cast<std::size_t>(n); i2++) {
-							errv[t][i2] -= av[t][i2];          // err_vec = [B]nV − [A']Ṽ【L596】
+							errv[t][i2] -= av[t][i2];          // err_vec = [B]nV - [A']V~
 						}
 					}
-					// --- k×k 係数行列【対応: L591-600】---
-					// Err = (err_vecᵀ err_vec)/c(c = λ_B_min --- 保守的
-					// 残差エネルギー【L597。意図: B ⪰ c·I による粗い支配】)
-					// A0 = Ṽᵀ[B]Ṽ【L591】/ A1 = Ṽᵀ[A']Ṽ【L592】/
-					// A2 = Ṽᵀ[A']nV − nVᵀ([B]nV − [A']Ṽ) + Err【L600】
-					// 点列×区間列の内積は区画内直接ループ(SR-1: kv 混合演算)
+					// --- k x k coefficient matrices ---
+					// Err = (err_vec^T err_vec)/c (c = lambda_B_min --- conservative
+					// residual energy [intent: rough domination by B >= c*I (positive semidefinite order)])
+					// A0 = V~^T [B]V~/ A1 = V~^T [A']V~/
+					// A2 = V~^T [A']nV - nV^T([B]nV - [A']V~) + Err
+					// The inner products of point column * interval column are direct loops inside this block (kv mixed arithmetic)
 					std::vector<std::vector<interval_type> > A0(kc), A1(kc), A2(kc);
 					for (std::size_t p = 0; p < kc; p++) {
 						A0[p].assign(kc, interval_type(_T(0)));
@@ -3837,16 +3773,16 @@ protected:
 							}
 							A0[p][q] = s0;
 							A1[p][q] = s1;
-							// 【必要な昇格(SR-1 対象外)】点 λ_B_min での除算に
-							// 方向保証を持たせる区間化
+							// [necessary promotion] Conversion to an interval that gives the division
+							// by the point lambda_B_min a directional guarantee
 							A2[p][q] = s2a - s2b + se / interval_type(lambda_B_min);
 						}
 					}
-					// --- 下界側(σ)と上界側(ρ)の 2 面【対応: L602-629】---
+					// --- The two sides: the lower-bound side (sigma) and the upper-bound side (rho) ---
 					interval_type low_end(_T(0)), up_end(_T(0));
 					for (int side = 0; side < 2; side++) {
-						// side 0【L603-605】: S_A = −A2 + σ'A1, S_B = −A1 + σ'A0
-						// side 1【L617-620】: S_A = A2 − ρ'A1, S_B = A1 − ρ'A0
+						// side 0: S_A = -A2 + sigma'A1, S_B = -A1 + sigma'A0
+						// side 1: S_A = A2 - rho'A1, S_B = A1 - rho'A0
 						std::vector<std::vector<interval_type> > SAe(kc), SBe(kc);
 						for (std::size_t p = 0; p < kc; p++) {
 							SAe[p].assign(kc, interval_type(_T(0)));
@@ -3862,9 +3798,9 @@ protected:
 								}
 							}
 						}
-						// hull 対称化(端点 min/max --- U5-a の sym_hull と同法。
-						// 区間内積の演算順差による端点非対称の防御)
-						// 【対応: L607/L614/L621-622/L629 の hull(·,·')】
+						// hull symmetrization (endpoint min/max --- the same method as sym_hull of U5-a.
+						// A defense against the endpoint asymmetry caused by differences in the order of operations of the interval inner products)
+						// [corresponds to hull(*,*')]
 						for (std::size_t p = 0; p < kc; p++) {
 							for (std::size_t q = p + 1; q < kc; q++) {
 								for (int w = 0; w < 2; w++) {
@@ -3879,11 +3815,11 @@ protected:
 								}
 							}
 						}
-						// [SPI-F3 F3-3 (i)] eigsymge に渡す小行列 S_A / S_B の全成分の両端点が
-						// 有限でなければ無主張(return false → 呼び出し側で「Lehmann refinement
-						// failed after recovery (no claim)」)。非有限量(大スケール入力の中間
-						// オーバーフロー --- novel N2)を保証の根拠にしない。判定は比較演算のみ
-						// (!(x − x == 0) が NaN / ±∞ を失敗側へ。T 汎用、double cast なし)。
+						// Unless both endpoints of all entries of the small matrices S_A / S_B passed to eigsymge
+						// are finite, it is no claim (return false -> at the caller, "Lehmann refinement
+						// failed after recovery (no claim)"). Non-finite quantities (intermediate overflow for
+						// large-scale input) are not used as a basis of the verification. The test uses comparisons only
+						// (!(x - x == 0) sends NaN / +/-inf to the failure side. T-generic, no double cast).
 						for (std::size_t p = 0; p < kc; p++) {
 							for (std::size_t q = 0; q < kc; q++) {
 								const _T& al = SAe[p][q].lower(); const _T& au = SAe[p][q].upper();
@@ -3892,10 +3828,10 @@ protected:
 								if (!(bl - bl == _T(0)) || !(bu - bu == _T(0))) return false;
 							}
 						}
-						// S_B の正定値性前検査(設計 §7.2-4)【対応: L607/L622 の
-						// isspd(hull(SB,SB'))】: k=1 は certified 正の下端、
-						// k≥2 は eigsymge を (S_B, I) に適用し全包含の下端 > 0
-						// (道具の再利用)。
+						// Pre-check of the positive definiteness of S_B [corresponds to
+						// isspd(hull(SB,SB'))]: for k=1, a certified positive lower endpoint;
+						// for k>=2, eigsymge is applied to (S_B, I) and the lower endpoints of all enclosures > 0
+						// (reuse of the tool).
 						if (kc == 1) {
 							if (!(SBe[0][0].lower() > _T(0))) return false;
 						}
@@ -3911,29 +3847,29 @@ protected:
 							}
 							bool pd = true;
 							try {
-								SBc.eigsymge(Ik);          // (S_B, I) の全固有値包含
+								SBc.eigsymge(Ik);          // enclosures of all eigenvalues of (S_B, I)
 								for (std::size_t p = 0; p < kc; p++) {
 									if (!(SBc.v[p + kc * p].lower() > _T(0))) pd = false;
 								}
 							}
 							catch (const vcp::verification_error&) { pd = false; }
-							catch (const std::exception&) { pd = false; }   // [SPI-F3 F3-3 (ii)] 非 vcp 例外(例: 区間除算の 0 割)も無主張へ
+							catch (const std::exception&) { pd = false; }   // non-vcp exceptions (e.g. division by zero in an interval division) also go to no claim
 							if (!pd) return false;
 						}
-						// 端値の取得
+						// Fetch the end value
 						interval_type endv(_T(0));
 						if (kc == 1) {
-							// k = 1 の縮退(区間スカラー比 --- オーナー確認)
-							// 【対応: L611-612/L625-626】
+							// degenerate case of k = 1
+							// (ratio of interval scalars)
 							endv = SAe[0][0] / SBe[0][0];
 						}
 						else {
-							// eigsymge((S_A, S_B))へ委譲【対応: L614/L629 の
-							// veig の置き換え】。返る包含は overlap 併合済み
-							// [確認済み imats.hpp L505-527] --- 連結成分の
-							// 重複度計数(定理 4.1.3 後段)がクラスタの個数
-							// 保証を与える。下界側は最小の下端、上界側は
-							// 最大の上端を採る(設計 §7.2-6)。
+							// Delegation to eigsymge((S_A, S_B)) [corresponds to the
+							// replacement of veig]. The returned enclosures have their overlaps already merged
+							// [checked imats.hpp] --- the multiplicity count of the connected
+							// components (the latter part of Theorem 4.1.3) gives the guarantee of the number
+							// in the cluster. The lower-bound side takes the smallest lower endpoint, and the upper-bound side
+							// takes the largest upper endpoint.
 							_DP SAc, SBc2;
 							SAc.zeros(static_cast<int>(kc), static_cast<int>(kc));
 							SBc2.zeros(static_cast<int>(kc), static_cast<int>(kc));
@@ -3947,7 +3883,7 @@ protected:
 								SAc.eigsymge(SBc2);
 							}
 							catch (const vcp::verification_error&) { return false; }
-							catch (const std::exception&) { return false; }   // [SPI-F3 F3-3 (ii)]
+							catch (const std::exception&) { return false; }
 							endv = SAc.v[0];
 							for (std::size_t p = 1; p < kc; p++) {
 								const interval_type& dv2 = SAc.v[p + kc * p];
@@ -3959,49 +3895,49 @@ protected:
 								}
 							}
 						}
-						// [SPI-F3 F3-3 (iii)] 採用した端値の端点が有限でなければ無主張
+						// Unless the endpoints of the adopted end value are finite, it is no claim
 						if (!(endv.lower() - endv.lower() == _T(0)) || !(endv.upper() - endv.upper() == _T(0))) return false;
 						if (side == 0) low_end = endv; else up_end = endv;
 					}
-					// 合成【対応: L631-634】: shift を戻す(点+区間の混合加算
-					// --- SR-1。端点は呼び出し側で採る)
+					// Composition: undo the shift (mixed addition of point + interval.
+					// The endpoints are taken at the caller)
 					lo_out = low_end + shift;
 					hi_out = up_end + shift;
 					return true;
 				};
-				// --- クラスタごとの精密化+リカバリ(設計 §7.2-8)。[SPI-F3 F3-7]
-				// S のクラスタ c ∈ [c_lo, c_hi] にだけ適用 ---
+				// --- Refinement + recovery for each cluster.
+				// Applied only to the clusters c in [c_lo, c_hi] of S ---
 				for (std::size_t c = c_lo; c <= c_hi; c++) {
 					const std::size_t kc = chi[c] - clo[c] + 1;
-					// 候補 1(veigs.m 忠実): U5-a の分離値に、端クラスタでは
-					// L494-499 の押し出しを適用(端の外側に固有値が無いことは
-					// U5-a の Rough 判定で certified --- 押し出しは健全)。
-					// 候補 2(リカバリ): 押し出し前の生の分離値(端クラスタ
-					// のみ異なる --- 内側境界は押し出せず候補は 1 つ)。
+					// Candidate 1 (faithful to veigs.m): to the separation values of U5-a, the push-out of
+					// veigs.m is applied for the end clusters (that there is no eigenvalue outside the end is
+					// certified by the Rough test of U5-a --- the push-out is sound).
+					// Candidate 2 (recovery): the raw separation values before the push-out (they differ only for the
+					// end clusters --- an inner boundary cannot be pushed out and there is one candidate).
 					const _T rho_raw = upj[c];
 					const _T sigma_raw = dnj[c + 1];
 					_T rho_push = rho_raw;
 					_T sigma_push = sigma_raw;
-					if (c == 0 && Nj[0] == index_type(0)) {        // 【対応: L497-498】
+					if (c == 0 && Nj[0] == index_type(0)) {
 						const _T cand = ev[clo[0]] - abs(ev[clo[0]]);
 						if (cand < rho_push) rho_push = cand;
 					}
-					if (c == C - 1 && Nj[C] == n) {                // 【対応: L494-495】
+					if (c == C - 1 && Nj[C] == n) {
 						const _T cand = ev[chi[C - 1]] + abs(ev[chi[C - 1]]);
 						if (cand > sigma_push) sigma_push = cand;
 					}
 					interval_type lo_i(_T(0)), hi_i(_T(0));
 					bool done = refine_once(c, kc, rho_push, sigma_push, lo_i, hi_i);
 					if (!done && !(rho_push == rho_raw && sigma_push == sigma_raw)) {
-						// リカバリ: σ/ρ の取り直し(第 2 候補)
+						// Recovery: retake sigma/rho (second candidate)
 						done = refine_once(c, kc, rho_raw, sigma_raw, lo_i, hi_i);
 					}
 					if (!done) {
 						vcp::throw_error<vcp::verification_error>(
 							"spimats::policy_generalized_eigs_with_info: Lehmann refinement failed after recovery (no claim)");
 					}
-					// U5-a の分離区間との交差(設計 §7.2-7): 分離の個数保証を
-					// 保持したまま幅だけ締める。交差が空 = 実装矛盾 → 無主張。
+					// Intersection with the separation interval of U5-a: only the width is tightened while the guarantee of
+					// the number from the separation is kept. Empty intersection = implementation contradiction -> no claim.
 					const _T lo_r = lo_i.lower();
 					const _T hi_r = hi_i.upper();
 					flo[c] = (dnj[c] > lo_r) ? dnj[c] : lo_r;
@@ -4014,45 +3950,44 @@ protected:
 			}
 
 			// ===============================================================
-			// [SPI-F4 F4-3 / F4-4 / F4-5] 要求順位の検査(sm / lm / target_*)。
-			// 整合検査と Lehmann 精密化の後、出力復元(restore_scale)の前。S の
-			// 確定番号を [N_lo+1, N_hi](N_lo = Nj[c_lo]、N_hi = Nj[c_hi+1])、返却
-			// 区間の和を [L, U](正規化後の尺度 = flo / fhi)、σ' を正規化後のシフト
-			// (sm は 0)とする。未返却の固有値は番号 ≤ N_lo と > N_hi の 2 群。
-			// 一方向述語(F4-3。いずれも既存 sep_eval をそのまま呼ぶ --- 新しい
-			// 証明器は作らない):
-			//   U(x): 右側 sep_eval を λ = x + δ で評価。rc = 0・zero = 0・
-			//         err ≤ inf(λ − x) なら「λ_{N+1} > λ − err ≥ x」が certified
-			//         (SPI-F2 F2-1 の向き。N = neg)。
-			//   L(x): 左側 sep_eval を λ = x − δ で評価。rc = 0・zero = 0・
-			//         err ≤ inf(x − λ) なら「λ_N < λ + err ≤ x」が certified。
-			//   δ = max(ratio·|x|, ratio·w, meps)(w = 窓幅 d / m)、gap 引数は
-			//   δ/(1−ratio)(thr = δ。err > thr は return 2 = 失敗)。zero = 0 は
-			//   分離子ループと同じ要求(零慣性ブロックでは N の帰属が決まらない)。
-			//   err ≤ δ の代わりに inf(λ − x) と比べるのは、λ = x ± δ の点計算の
-			//   丸めを吸収するため【必要な昇格(SR-1 型)】。
-			// 条件(F4-4):
-			//   sm / target_*: d = sup max(|L − σ'|, |U − σ'|)(返却固有値の距離の上界)。
-			//     (N_lo == 0 または L(σ' − d) ≥ N_lo) かつ (N_hi == n または U(σ' + d) ≤ N_hi)。
-			//     σ' ∓ d は方向丸め(inf / sup)で取る。
-			//   lm: m = min |返却区間の端点|(返却固有値の |λ| の下界。どれかの区間が
-			//     0 を含めば証明できず −1)。
-			//     (N_lo == 0 または (U(−m) ≤ 0 かつ L(m) ≥ N_lo)) かつ
-			//     (N_hi == n または (U(−m) ≤ N_hi かつ L(m) ≥ n))
-			//     (U(−m) / L(m) は 1 回だけ評価して両節で共用 --- sep_eval 最大 2 回)。
-			// 数学: Sylvester の慣性則で N は全メンバー共通の番号勘定、sep_eval の
-			//   err は F2-1 の向きで certified。未返却の固有値が窓の外(sm / target)
-			//   または内(lm)に厳密に入れば、返却固有値の距離の上界 d(または下界 m)
-			//   と比較して順位が従う [独立導出、出典未逐語確認]。
-			// 失敗(sep_eval の return 1 / 2、条件不成立、検査中の例外)は record では
-			//   −1 を書いて続行、require では無主張。sa / la は F3-4 で証明済み(1)。
-			// 返却区間・個数は off / record で変えない(F4-6)。追加した sep_eval の
-			//   回数を veigs_rank_check_factorizations に記録(F4-5、T-6)。
+			// Check of the requested rank (sm / lm / target_*).
+			// After the consistency check and the Lehmann refinement, before the output restoration (restore_scale). Let the
+			// determined indices of S be [N_lo+1, N_hi] (N_lo = Nj[c_lo], N_hi = Nj[c_hi+1]), the union of the returned
+			// intervals be [L, U] (the scale after normalization = flo / fhi), and sigma' be the shift after normalization
+			// (0 for sm). The eigenvalues not returned are the two groups of indices <= N_lo and > N_hi.
+			// One-directional predicates (both call sep_eval as it is):
+			//   U(x): the right-side sep_eval is evaluated at lambda = x + delta. If rc = 0, zero = 0, and
+			//         err <= inf(lambda - x), then "lambda_{N+1} > lambda - err >= x" is certified
+			//         (N = neg).
+			//   L(x): the left-side sep_eval is evaluated at lambda = x - delta. If rc = 0, zero = 0, and
+			//         err <= inf(x - lambda), then "lambda_N < lambda + err <= x" is certified.
+			//   delta = max(ratio*|x|, ratio*w, meps) (w = window width d / m), and the gap argument is
+			//   delta/(1-ratio) (thr = delta. err > thr is return 2 = failure). zero = 0 is
+			//   the same requirement as in the separator loop (with a zero-inertia block the attribution of N is not determined).
+			//   The comparison with inf(lambda - x) instead of err <= delta is to absorb the rounding of the point
+			//   computation of lambda = x +/- delta [necessary promotion].
+			// Conditions:
+			//   sm / target_*: d = sup max(|L - sigma'|, |U - sigma'|) (upper bound of the distance of the returned eigenvalues).
+			//     (N_lo == 0 or L(sigma' - d) >= N_lo) and (N_hi == n or U(sigma' + d) <= N_hi).
+			//     sigma' -/+ d is taken with directed rounding (inf / sup).
+			//   lm: m = min |endpoints of the returned intervals| (lower bound of |lambda| of the returned eigenvalues. If any
+			//     interval contains 0, it cannot be proved: -1).
+			//     (N_lo == 0 or (U(-m) <= 0 and L(m) >= N_lo)) and
+			//     (N_hi == n or (U(-m) <= N_hi and L(m) >= n))
+			//     (U(-m) / L(m) are evaluated only once and shared by both clauses --- at most 2 sep_eval calls).
+			// Mathematics: by Sylvester's law of inertia, N is an index count common to all members, and the err of
+			//   sep_eval is certified in the direction of the side of sep_eval. If the eigenvalues not returned lie strictly outside (sm / target)
+			//   or inside (lm) the window, the rank follows by comparison with the upper bound d (or the lower bound m)
+			//   of the distance of the returned eigenvalues [independent derivation, source not checked verbatim].
+			// A failure (return 1 / 2 of sep_eval, a condition not satisfied, an exception during the check) writes -1 and
+			//   continues under record, and is no claim under require. For sa / la, being the end is already proved by the inertia (1).
+			// The returned intervals and their number are not changed under off / record. The number of added sep_eval
+			//   calls is recorded in veigs_rank_check_factorizations.
 			// ===============================================================
 			last_verify_info.veigs_rank_certified = 0;
 			last_verify_info.veigs_rank_check_factorizations = 0;
 			if (tg_sa || tg_la) {
-				last_verify_info.veigs_rank_certified = 1;   // F3-4: 端であることを慣性で証明済み
+				last_verify_info.veigs_rank_certified = 1;   // being the end is already proved by the inertia
 			}
 			else if (spi_opt.target_rank_check != spimats_options::target_rank_check_mode::off) {
 				auto rank_check_ = [&]() -> int {
@@ -4060,7 +3995,7 @@ protected:
 					const index_type N_hi = Nj[c_hi + 1];
 					const bool tg_lm = (opt.target == vcp::eig_target::largest_magnitude);
 					const _T sigma_p = (opt.target == vcp::eig_target::smallest_magnitude) ? _T(0) : mid(opt.shift);
-					// 返却区間の和 [L, U] と窓幅 w(sm / target: d、lm: m)
+					// Union [L, U] of the returned intervals and the window width w (sm / target: d, lm: m)
 					_T Lb = flo[c_lo], Ub = fhi[c_lo];
 					for (std::size_t c = c_lo + 1; c <= c_hi; c++) {
 						if (flo[c] < Lb) Lb = flo[c];
@@ -4069,7 +4004,7 @@ protected:
 					_T w = _T(0);
 					if (tg_lm) {
 						for (std::size_t c = c_lo; c <= c_hi; c++) {
-							if (!(flo[c] > _T(0)) && !(fhi[c] < _T(0))) return -1;   // 0 ∈ [flo, fhi]
+							if (!(flo[c] > _T(0)) && !(fhi[c] < _T(0))) return -1;   // 0 in [flo, fhi]
 							const _T e0 = abs(flo[c]), e1 = abs(fhi[c]);
 							const _T mc = (e0 < e1) ? e0 : e1;
 							if (c == c_lo || mc < w) w = mc;
@@ -4087,7 +4022,7 @@ protected:
 						if (!(dl > meps)) dl = meps;
 						return dl;
 					};
-					// U(x): λ_{N+1} > x を certify する N(成功で true)
+					// U(x): the N that certifies lambda_{N+1} > x (true on success)
 					auto pred_U = [&](const _T& x, index_type& N_out) -> bool {
 						const _T dl = delta_of(x);
 						const _T lam = x + dl;
@@ -4100,7 +4035,7 @@ protected:
 						N_out = neg;
 						return true;
 					};
-					// L(x): λ_N < x を certify する N
+					// L(x): the N that certifies lambda_N < x
 					auto pred_L = [&](const _T& x, index_type& N_out) -> bool {
 						const _T dl = delta_of(x);
 						const _T lam = x - dl;
@@ -4150,7 +4085,7 @@ protected:
 				int certified = -1;
 				try { certified = rank_check_(); }
 				catch (const vcp::verification_error&) { certified = -1; }
-				catch (const std::exception&) { certified = -1; }   // 検査中の例外も「証明できず」(返却は変えない)
+				catch (const std::exception&) { certified = -1; }   // an exception during the check is also "could not be proved" (what is returned is not changed)
 				last_verify_info.veigs_rank_certified = certified;
 				if (certified != 1
 				    && spi_opt.target_rank_check == spimats_options::target_rank_check_mode::require) {
@@ -4159,42 +4094,42 @@ protected:
 				}
 			}
 
-			// --- 出力(U5-a 分離区間 ∩ U5-b 精密化区間 --- 設計 §7.2-7)---
-			// クラスタ c の全メンバー(番号 N_c+1..N_{c+1})に交差後区間
-			// [flo_c, fhi_c] を返す。並びは昇順(ソート済み ev と同順)。
-			// [SPI-F3 F3-7] 返すのは S のクラスタ(昇順)。各クラスタの確定番号
-			// [N_c+1, N_{c+1}](1 始まり)を veigs_index_lo / hi に露出する(F3-4)。
+			// --- Output (U5-a separation interval intersect U5-b refinement interval) ---
+			// The interval after the intersection, [flo_c, fhi_c], is returned for all members of cluster c
+			// (indices N_c+1..N_{c+1}). The order is ascending (the same order as the sorted ev).
+			// What is returned is the clusters of S (ascending order). The determined indices
+			// [N_c+1, N_{c+1}] (1-based) of each cluster are exposed in veigs_index_lo / hi.
 			result.eigenvalues.clear();
 			result.eigenvalues.reserve(m);
 			last_verify_info.veigs_index_lo.clear();
 			last_verify_info.veigs_index_hi.clear();
 			std::size_t n_out = 0;
 			for (std::size_t c = c_lo; c <= c_hi; c++) {
-				// [SPI-F3 F3-6] 元尺度へ: λ = μ·2^(a−b)(区間乗算 --- 包含)
+				// to the original scale: lambda = mu*2^(a-b) (interval multiplication --- enclosure)
 				const interval_type encl = interval_type(flo[c], fhi[c]) * restore_scale;
 				for (std::size_t t = clo[c]; t <= chi[c]; t++) {
 					result.eigenvalues.push_back(encl);
-					result.index_lo.push_back(static_cast<std::size_t>(Nj[c]) + 1);   // [VCP-C1 C1-10] 各メンバーに確定番号
+					result.index_lo.push_back(static_cast<std::size_t>(Nj[c]) + 1);   // the determined indices for each member
 					result.index_hi.push_back(static_cast<std::size_t>(Nj[c + 1]));
 					n_out++;
 				}
 				last_verify_info.veigs_index_lo.push_back(static_cast<std::size_t>(Nj[c]) + 1);
 				last_verify_info.veigs_index_hi.push_back(static_cast<std::size_t>(Nj[c + 1]));
 			}
-			result.returned_count = n_out;                 // 「返した包含の個数」= |S| で正直に
+			result.returned_count = n_out;                 // "the number of enclosures returned" = |S|
 			result.returned_real_count = n_out;
 			result.converged_count = n_out;
-			result.rank_certified = last_verify_info.veigs_rank_certified;   // [VCP-C1 C1-10] F4 の判定をそのまま
-			last_verify_info.stage = 4;                    // 成功
+			result.rank_certified = last_verify_info.veigs_rank_certified;   // the decision of the check of the requested rank, as it is
+			last_verify_info.stage = 4;                    // success
 			return result;
-			}   // for e4_pass([SPI-E1 E-4b])
+			}   // for e4_pass
 		}
 		// >>> END [SPI-U5] <<<
 		return result;   // not reached
 	}
 };
 
-// alias template(設計 §2.1): DP のみ差し替えたい利用者向け。
+// alias template: for users who want to replace only DP.
 //   vcp::spimats_dp<double, vcp::pdblas> == spimats<double, spmats<double>, pdblas>
 template <typename _T, class _DP>
 using spimats_dp = spimats<_T, vcp::spmats<_T>, _DP>;

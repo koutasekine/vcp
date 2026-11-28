@@ -121,8 +121,8 @@ environment の丸めモードは、`rmatmul` の終了後も維持されるよ�
     します (将来の実装変更に対する防御も兼ねた明示的な保証です)。
 - AVX2 実装
   - 計算前に現在の丸めモードを保存します。`KV_FASTROUND` 有効時は
-    `kv::hwround` が直接変更する制御レジスタ (x86 では MXCSR，AArch64/ARM では
-    FPCR/FPSCR) を読み，それ以外では `std::fegetround()` を使います。
+    `kv::hwround` が直接変更する制御レジスタ (x86 では MXCSR、AArch64/ARM では
+    FPCR/FPSCR) を読み、それ以外では `std::fegetround()` を使います。
   - OpenMP の各 worker thread では、計算用に `std::fesetround()` で
     `FE_UPWARD`、`FE_DOWNWARD`、または `FE_TONEAREST` を設定します。
   - 計算終了後、保存していた丸めモードへ `std::fesetround()` で戻します。
@@ -138,7 +138,7 @@ environment の丸めモードは、`rmatmul` の終了後も維持されるよ�
 丸めモードは、呼び出し前の状態に戻ります。OpenMP worker thread についても、
 各 parallel region に入った時点の丸めモードへ戻します。
 
-OpenMP を使わない build (`-fopenmp` なし，または `-DVCP_NOMP`・`-DVCP_RDBLAS_NOMP`) では、
+OpenMP を使わない build (`-fopenmp` なし、または `-DVCP_NOMP`・`-DVCP_RDBLAS_NOMP`) では、
 worker thread を作らず、呼び出し元のスレッド 1 本が同じ手順 (丸めモードの保存、
 設定、計算、復元) で計算します。
 

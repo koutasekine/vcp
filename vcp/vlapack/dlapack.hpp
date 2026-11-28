@@ -32,34 +32,34 @@
 #ifndef VLAPACK_DLAPACK_HPP
 #define VLAPACK_DLAPACK_HPP
 
-// dlapack: rdlapack を呼び出して構築する「通常の」double LAPACK (Fortran 互換 wrapper)
+// dlapack: an "ordinary" double LAPACK built by calling rdlapack (Fortran-compatible wrapper)
 //
-// - 関数名は Fortran LAPACK に合わせて末尾 underscore (dgesv_ など)，
-//   引数は全て pointer 渡し (Fortran 互換 ABI，INTEGER は 32bit int / LP64)．
-// - 各関数は呼び出し時点の丸めモードを取得し，
-//     FE_DOWNWARD -> -1, FE_UPWARD -> 1, それ以外 -> 0 (最近点)
-//   を rdlapack の末尾引数 rounding_mode として渡す (dblas と同じ規約)．
-//   つまり「現在の丸めモードを尊重して計算する LAPACK」になる．
-// - 内部の BLAS は rdlapack が rdblas を C++ 直接呼び出しで使う (固定)．
-//   dgemm_ などの BLAS シンボルを参照も提供もしないため，リンクされた既存
-//   BLAS (MKL 等) とは干渉しないが，その速度の恩恵も受けない
-//   (詳細は docs/kernels/dlapack.md)．
+// - Function names follow Fortran LAPACK with a trailing underscore (dgesv_ and so on),
+//   and all arguments are passed by pointer (Fortran-compatible ABI; INTEGER is 32bit int / LP64).
+// - Each function obtains the rounding mode at the time of the call and passes
+//     FE_DOWNWARD -> -1, FE_UPWARD -> 1, otherwise -> 0 (to nearest)
+//   as the last argument rounding_mode of rdlapack (the same convention as dblas).
+//   That is, it is a "LAPACK that computes respecting the current rounding mode".
+// - For the internal BLAS, rdlapack uses rdblas through direct C++ calls (fixed).
+//   Since BLAS symbols such as dgemm_ are neither referenced nor provided, it does not interfere with an
+//   existing linked BLAS (MKL etc.), but it does not benefit from its speed either
+//   (see docs/kernels/dlapack.md for details).
 //
-// LAPACK との互換性の差異 (詳細は docs/kernels/dlapack.md):
-// - ipiv は LAPACK と同じ 1-based に変換して入出力する
-//   (dsytrf 系は rdlapack 自体が LAPACK 互換のためそのまま)．
-// - WORK は使用しない (作業領域は内部確保)．LWORK = -1 の workspace query
-//   には推奨 size を WORK(1) に返す．それ以外の LWORK の値は検査せず無視する．
-// - 引数 error (LAPACK の INFO < 0) は rdlapack が投げる例外を catch して
-//   INFO = -1 に変換する (どの引数かは特定しない)．
-// - dtrevc_ は HOWMNY = 'A'/'B' のみ (SELECT 指定 'S' は INFO = -2)．
-// - 提供しない routine (複素数/単精度，*con/*rfs 等) は本 header にはない．
-//   liblapack と同時リンクした場合，それらはそちらに解決される (混在に注意)．
+// Differences in compatibility with LAPACK (see docs/kernels/dlapack.md for details):
+// - ipiv is converted to 1-based, as in LAPACK, on input and output
+//   (the dsytrf family is passed as is, because rdlapack itself is LAPACK-compatible there).
+// - WORK is not used (workspace is allocated internally). For a workspace query with LWORK = -1,
+//   the recommended size is returned in WORK(1). Other values of LWORK are ignored without being checked.
+// - For argument errors (LAPACK INFO < 0), the exception thrown by rdlapack is caught and
+//   converted to INFO = -1 (which argument it was is not identified).
+// - dtrevc_ supports only HOWMNY = 'A'/'B' (the SELECT option 'S' gives INFO = -2).
+// - Routines that are not provided (complex/single precision, *con/*rfs, etc.) are not in this header.
+//   When linked together with liblapack, they are resolved to that library (beware of mixing).
 //
-// header-only で extern "C" inline 定義のため，Fortran object と link する
-// library を作る場合は，1 つの翻訳単位で VLAPACK_DLAPACK_EMIT_SYMBOLS を
-// 定義して本 header を include し，全関数の symbol を強制的に発行させる．
-// このとき liblapack や MKL と同名 symbol の衝突に注意すること．
+// Since this is header-only with extern "C" inline definitions, to build a library that is linked
+// with Fortran objects, define VLAPACK_DLAPACK_EMIT_SYMBOLS in one translation unit,
+// include this header, and force the symbols of all functions to be emitted.
+// In that case, beware of collisions with symbols of the same name in liblapack or MKL.
 
 #include <cfenv>
 #include <stdexcept>
@@ -70,8 +70,8 @@
 
 namespace vlapack_dlapack_detail {
 
-// 現在の丸めモードを rdlapack の rounding_mode へ変換する
-// (FE_DOWNWARD -> -1, FE_UPWARD -> 1, それ以外 -> 0)．実体は vblas/rdblas_common.hpp
+// Convert the current rounding mode to the rounding_mode of rdlapack
+// (FE_DOWNWARD -> -1, FE_UPWARD -> 1, otherwise -> 0). The implementation is in vblas/rdblas_common.hpp
 using vblas_rdblas_detail::current_rounding_mode;
 
 // ipiv: rdlapack (0-based) -> LAPACK (1-based)
@@ -81,7 +81,7 @@ inline void ipiv_to_fortran(const int n, int* ipiv) {
 	}
 }
 
-// ipiv: LAPACK (1-based) -> rdlapack (0-based) の一時 copy
+// ipiv: temporary copy LAPACK (1-based) -> rdlapack (0-based)
 inline std::vector<int> ipiv_to_c(const int n, const int* ipiv) {
 	std::vector<int> ip0(static_cast<std::size_t>(n > 0 ? n : 0));
 	for (int i = 0; i < n; i++) {
@@ -92,13 +92,13 @@ inline std::vector<int> ipiv_to_c(const int n, const int* ipiv) {
 
 } // namespace vlapack_dlapack_detail
 
-// 例外 (引数 error) を LAPACK の INFO = -1 に変換する共通 macro
+// Common macro that converts an exception (argument error) to LAPACK INFO = -1
 #define VLAPACK_DLAPACK_TRY(stmt) \
 	try { stmt } catch (const vcp::invalid_argument&) { *info = -1; return; }
 
 extern "C" {
 
-// ================= machine parameter / 補助 (FP 演算の有無は rdlapack に従う) =================
+// ================= machine parameter / auxiliary (whether FP operations are involved follows rdlapack) =================
 
 inline double dlamch_(const char* cmach) {
 	try {
@@ -152,7 +152,7 @@ inline void dlasrt_(const char* id, const int* n, double* d, int* info) {
 	VLAPACK_DLAPACK_TRY(vcp::dlasrt(*id, *n, d);)
 }
 
-// k1/k2/ipiv は LAPACK と同じ 1-based (incx = 1 / -1 のみ対応)
+// k1/k2/ipiv are 1-based as in LAPACK (only incx = 1 / -1 is supported)
 inline void dlaswp_(const int* n, double* a, const int* lda, const int* k1, const int* k2,
 	const int* ipiv, const int* incx) {
 	const std::vector<int> ip0 = vlapack_dlapack_detail::ipiv_to_c(*k2, ipiv);
@@ -212,7 +212,7 @@ inline double dlanst_(const char* norm, const int* n, const double* d, const dou
 	}
 }
 
-// ================= LU / 三角行列系 (ipiv は 1-based に変換) =================
+// ================= LU / triangular matrix family (ipiv is converted to 1-based) =================
 
 inline void dgetf2_(const int* m, const int* n, double* a, const int* lda, int* ipiv, int* info) {
 	VLAPACK_DLAPACK_TRY(
@@ -291,7 +291,7 @@ inline void dlauum_(const char* uplo, const int* n, double* a, const int* lda, i
 	)
 }
 
-// ================= Cholesky 系 =================
+// ================= Cholesky family =================
 
 inline void dpotf2_(const char* uplo, const int* n, double* a, const int* lda, int* info) {
 	VLAPACK_DLAPACK_TRY(
@@ -325,7 +325,7 @@ inline void dpotri_(const char* uplo, const int* n, double* a, const int* lda, i
 	)
 }
 
-// ================= 対称不定値 (Bunch-Kaufman) 系 (ipiv は rdlapack 自体が LAPACK 互換) =================
+// ================= symmetric indefinite (Bunch-Kaufman) family (for ipiv, rdlapack itself is LAPACK-compatible) =================
 
 inline void dsytf2_(const char* uplo, const int* n, double* a, const int* lda, int* ipiv, int* info) {
 	VLAPACK_DLAPACK_TRY(
@@ -368,7 +368,7 @@ inline void dsysv_(const char* uplo, const int* n, const int* nrhs, double* a, c
 	)
 }
 
-// ================= 帯行列系 (ipiv は 1-based に変換) =================
+// ================= band matrix family (ipiv is converted to 1-based) =================
 
 inline void dgbtf2_(const int* m, const int* n, const int* kl, const int* ku,
 	double* ab, const int* ldab, int* ipiv, int* info) {
@@ -432,7 +432,7 @@ inline void dpbsv_(const char* uplo, const int* n, const int* kd, const int* nrh
 	)
 }
 
-// ================= QR / LQ / QL / 最小二乗系 =================
+// ================= QR / LQ / QL / least-squares family =================
 
 inline void dgeqr2_(const int* m, const int* n, double* a, const int* lda, double* tau,
 	double* work, int* info) {
@@ -578,7 +578,7 @@ inline void dgels_(const char* trans, const int* m, const int* n, const int* nrh
 	)
 }
 
-// ================= 対称固有値系 =================
+// ================= symmetric eigenvalue family =================
 
 inline void dsytd2_(const char* uplo, const int* n, double* a, const int* lda,
 	double* d, double* e, double* tau, int* info) {
@@ -655,8 +655,8 @@ inline void dsyev_(const char* jobz, const char* uplo, const int* n, double* a, 
 	)
 }
 
-// 三重対角の分割統治．LWORK = -1 または LIWORK = -1 のとき，reference LAPACK と同じ
-// 長さを work[0], iwork[0] に返す (計算はしない)
+// Tridiagonal divide and conquer. When LWORK = -1 or LIWORK = -1, the same lengths as in
+// reference LAPACK are returned in work[0], iwork[0] (no computation is done)
 inline void dstedc_(const char* compz, const int* n, double* d, double* e, double* z, const int* ldz,
 	double* work, const int* lwork, int* iwork, const int* liwork, int* info) {
 	*info = 0;
@@ -699,8 +699,8 @@ inline void dstedc_(const char* compz, const int* n, double* d, double* e, doubl
 	)
 }
 
-// 対称固有値問題 (固有 vector は分割統治)．LWORK = -1 または LIWORK = -1 のとき，
-// reference LAPACK と同じ長さを work[0], iwork[0] に返す (計算はしない)
+// Symmetric eigenvalue problem (eigenvectors by divide and conquer). When LWORK = -1 or LIWORK = -1,
+// the same lengths as in reference LAPACK are returned in work[0], iwork[0] (no computation is done)
 inline void dsyevd_(const char* jobz, const char* uplo, const int* n, double* a, const int* lda,
 	double* w, double* work, const int* lwork, int* iwork, const int* liwork, int* info) {
 	*info = 0;
@@ -760,8 +760,8 @@ inline void dsygv_(const int* itype, const char* jobz, const char* uplo, const i
 	)
 }
 
-// 一般化対称固有値問題 (固有 vector は分割統治)．LWORK = -1 または LIWORK = -1 のとき，
-// reference LAPACK と同じ長さを work[0], iwork[0] に返す (計算はしない)
+// Generalized symmetric eigenvalue problem (eigenvectors by divide and conquer). When LWORK = -1 or LIWORK = -1,
+// the same lengths as in reference LAPACK are returned in work[0], iwork[0] (no computation is done)
 inline void dsygvd_(const int* itype, const char* jobz, const char* uplo, const int* n,
 	double* a, const int* lda, double* b, const int* ldb, double* w,
 	double* work, const int* lwork, int* iwork, const int* liwork, int* info) {
@@ -794,7 +794,7 @@ inline void dsygvd_(const int* itype, const char* jobz, const char* uplo, const 
 	)
 }
 
-// ================= SVD 系 =================
+// ================= SVD family =================
 
 inline void dgebd2_(const int* m, const int* n, double* a, const int* lda,
 	double* d, double* e, double* tauq, double* taup, double* work, int* info) {
@@ -874,7 +874,7 @@ inline void dgesvd_(const char* jobu, const char* jobvt, const int* m, const int
 	)
 }
 
-// ================= 非対称固有値系 (ilo/ihi は LAPACK と同じ 1-based) =================
+// ================= nonsymmetric eigenvalue family (ilo/ihi are 1-based as in LAPACK) =================
 
 inline void dgebal_(const char* job, const int* n, double* a, const int* lda,
 	int* ilo, int* ihi, double* scale, int* info) {
@@ -940,7 +940,7 @@ inline void dhseqr_(const char* job, const char* compz, const int* n, const int*
 	)
 }
 
-// howmny = 'A' / 'B' のみ対応 ('S' は info = -2)．select は参照されない
+// Only howmny = 'A' / 'B' is supported ('S' gives info = -2). select is not referenced
 inline void dtrevc_(const char* side, const char* howmny, const int* select, const int* n,
 	const double* t, const int* ldt, double* vl, const int* ldvl, double* vr, const int* ldvr,
 	const int* mm, int* m, double* work, int* info) {
@@ -975,15 +975,15 @@ inline void dgeev_(const char* jobvl, const char* jobvr, const int* n, double* a
 
 #undef VLAPACK_DLAPACK_TRY
 
-// Fortran object と link する library を作る場合に，1 つの翻訳単位で
-// VLAPACK_DLAPACK_EMIT_SYMBOLS を定義して全 symbol を強制発行させる
+// When building a library to be linked with Fortran objects, define
+// VLAPACK_DLAPACK_EMIT_SYMBOLS in one translation unit to force all symbols to be emitted
 #ifdef VLAPACK_DLAPACK_EMIT_SYMBOLS
 namespace vlapack_dlapack_detail {
 
 typedef void (*emit_fn)();
 
-// __attribute__((used)) がないと未使用 static 配列として最適化で削除され，
-// inline 関数の symbol が発行されない
+// Without __attribute__((used)), it is removed by optimization as an unused static array, and
+// the symbols of the inline functions are not emitted
 __attribute__((used)) static const emit_fn emit_table[] = {
 	reinterpret_cast<emit_fn>(dlamch_),
 	reinterpret_cast<emit_fn>(dlapy2_),

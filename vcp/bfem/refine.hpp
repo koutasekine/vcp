@@ -1,9 +1,6 @@
 // vcp/bfem/refine.hpp
 // Layer 1: restriction to sub-simplices (F9, blossom) and rigorous range
 // enclosure (F10: range / range_refined) with bound_traits.
-//
-// Conforms to: L1 external design v0.3 (section 8) and
-//              L1 internal design v0.3 (sections 7, 8).
 
 #ifndef VCP_BFEM_REFINE_HPP
 #define VCP_BFEM_REFINE_HPP
@@ -27,7 +24,7 @@ struct range_pair {
 };
 
 // ---------------------------------------------------------------------------
-// bound_traits (C-2): the primary template is valid for builtin arithmetic
+// bound_traits: the primary template is valid for builtin arithmetic
 // types only; any other T requires an explicit specialization (point types
 // can simply inherit point_bound_traits<T>; interval types need an enclosing
 // specialization, see bound_traits_kv.hpp). Forgetting the specialization is
@@ -88,7 +85,7 @@ range_pair<T> range(const bpoly<D, T>& u) {
 // blossom (iterated de Casteljau); additions/multiplications only, so
 // interval T automatically yields enclosures.
 //
-// Implementation: prefix-sharing depth-first traversal (internal design 7).
+// Implementation: prefix-sharing depth-first traversal.
 // dfs(j, k): buf[j] holds the blossom intermediate of degree k after
 // consuming beta_0 copies of w_0, ..., beta_{j-1} copies of w_{j-1} and t
 // copies of w_j so far; siblings share the reductions of common prefixes.

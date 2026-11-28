@@ -1,16 +1,13 @@
 // vcp/bfem/rt/broken_space.hpp
 // RT Layer 3: broken_dofmap (detail), broken_field and
-// broken_space<D,T,P,SP> (K2 -- Q3).
-//
-// Conforms to: RT-L3 external design v0.2 (sections 3.1, 4) and
-//              RT-L3 internal design v0.2 (section 3).
+// broken_space<D,T,P,SP> (K2).
 //
 // Element-wise discontinuous P_l: the dof map is the block arithmetic
 // gdof(e, r) = e N(D,l) + r ONLY (no edge identification, no signs; the
-// broken_dofmap holds no array). Broken fields are barycentric-defined
-// (W-RT9). The mass matrix is block diagonal (|T| M^{(l,l)} per element);
-// entries outside the blocks are never emitted (RE-5 / RTX-15 checks the
-// ABSENCE of triplets, not zero values).
+// broken_dofmap holds no array). Broken fields are barycentric-defined.
+// The mass matrix is block diagonal (|T| M^{(l,l)} per element);
+// entries outside the blocks are never emitted (the triplets are ABSENT,
+// not stored as zero values).
 
 #ifndef VCP_BFEM_RT_BROKEN_SPACE_HPP
 #define VCP_BFEM_RT_BROKEN_SPACE_HPP
@@ -42,8 +39,9 @@ template <int D, typename T, typename P, class SP> class broken_space;
 
 namespace detail {
 
-// pure arithmetic, no storage (internal design section 3); provides the
-// same surface as the other dofmaps so the generalized Y2 kernels accept it
+// pure arithmetic, no storage; provides the
+// same surface as the other dofmaps so the generalized kernels of dofmap.hpp
+// accept it
 class broken_dofmap {
 public:
     typedef pn_family_tag family_tag;             // identity (signs are +1)
@@ -67,8 +65,8 @@ private:
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// broken_field<D,T,P> (B-2): degree l + global coefficients (element blocks,
-// each block in the canonical L0 order, barycentric definition).
+// broken_field<D,T,P>: degree l + global coefficients (element blocks,
+// each block in the canonical index_map order, barycentric definition).
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P = vcp::mats2<T> >
 class broken_field {
@@ -89,9 +87,8 @@ private:
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P = vcp::mats2<T>, class SP = vcp::spmats<T> >
 class broken_space {
-    // phase 5c (D5C-5): broken_space is dimension uniform; D == 3 is enabled
-    // by relaxing this guard only (no other change -- see
-    // sandbox/docs/issues/bfem_d3c_broken_space_allowlist_issue.md)
+    // broken_space is dimension uniform; this guard is the only place that
+    // restricts D
     static_assert(D == 2 || D == 3, "bfem::broken_space: only D == 2 or D == 3");
 public:
     typedef vcp::spmatrix<T, SP> spmatrix_t;
@@ -100,7 +97,7 @@ public:
     broken_space(const mesh<D, T>& msh, int l)
         : l_(l), nv_(msh.num_vertices()), nt_(msh.num_elements()),
           nloc_(0), dm_(), geom_(), op_(), buf_(), loc_(), ub_(), vb_() {
-        bfem_scalar_traits<T>::require();   // C-1 contract (L4, additive)
+        bfem_scalar_traits<T>::require();   // scalar contract check
         if (l < 0)
             vcp::throw_error<vcp::invalid_argument>("bfem::broken_space: l must be >= 0");
         nloc_ = coeff_registry<D>::indices(l).size();
@@ -152,7 +149,7 @@ public:
         const int nt = nt_;
         int nrun = 1;
         std::vector<detail::coo_buffer<T> > tbuf;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -194,14 +191,14 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         buf_.append_all(tbuf, nrun);
 #else
-        for (int e = 0; e < nt_; ++e) {              // element order (X9)
+        for (int e = 0; e < nt_; ++e) {              // element order
             op_.set_geometry(geom_[static_cast<std::size_t>(e)]);
             op_.local_mass(l_, l_, loc_);
             // block-contiguous identity scatter (no cross-block entry is
-            // ever pushed -- RE-5's block diagonality by construction)
+            // ever pushed -- block diagonality by construction)
             detail::scatter_matrix<T>(dm_, e, loc_, nloc_, buf_,
                                       detail::broken_dofmap::family_tag());
         }
@@ -210,25 +207,29 @@ catch (...) {
         return detail::spm_adapter<T, SP>::build(ndof(), ndof(), buf_);
     }
 
-    // ---- PF-1 L2-2: load (f, q_i) for a coordinate polynomial field ----
+    // ---- load (f, q_i) for a coordinate polynomial field ----
     //
-    // L2-2 の用途(重要)(PF-1 設計書 §4 より全文転記):
-    // broken_space::load は荷重ベクトル (f, q_i) の計算を提供するだけであり、
-    // NS の非圧縮制約の右辺は 0 のままなので NS 本体では呼ばれない。SV の
-    // 厳密 div-free 性は制約側((div u_h, q_h) = 0 ∀q_h、div V_h ⊆ Q_h)の
-    // 性質であって右辺の API とは独立に保たれる。L2-2 の実際の用途は:
+    // Uses of load (important):
+    // broken_space::load only provides the computation of the load vector
+    // (f, q_i); the right-hand side of the incompressibility constraint of NS
+    // stays 0, so the NS solver itself does not call it. The exact div-free
+    // property of SV is a property of the constraint side ((div u_h, q_h) = 0
+    // for all q_h, div V_h subset of Q_h) and holds independently of the
+    // right-hand-side API. The actual uses of load are:
     //
-    //   (i)   hypercircle の制約右辺 (ϵ div p_h − g, q_h) = 0 における
-    //         (g, q_h) の計算
-    //   (ii)  div u = g 型(圧縮性・湧き出しあり)の問題を意図的に解く場合
-    //   (iii) 双対問題・誤差評価での汎関数計算
+    //   (i)   computing (g, q_h) in the constraint right-hand side
+    //         (eps div p_h - g, q_h) = 0 of the hypercircle
+    //   (ii)  intentionally solving a problem of the form div u = g
+    //         (compressible, with sources)
+    //   (iii) computing functionals in dual problems and error estimates
     //
-    // 誤って NS の圧力ブロック右辺に置けば div u_h = g を課したことになる。
-    // その帰結は API のバグではなく問題設定の変更だが、誤用防止のため
-    // ここに明記する。
+    // Putting it by mistake into the right-hand side of the pressure block of
+    // NS amounts to imposing div u_h = g. That consequence is not an API bug
+    // but a change of the problem setting; it is stated here explicitly to
+    // prevent misuse.
     //
     // The polynomial degree of this space is fixed at construction, so no
-    // degree argument is taken (design section 2, rule 4); the integrand is
+    // degree argument is taken; the integrand is
     // restricted at n = max(f.total_degree(), order()). Element loop /
     // local_load kernel / identity scatter mirror
     // fe_space::load(poly_field, m). broken_space stores no mesh member, so
@@ -257,7 +258,7 @@ catch (...) {
         mesh<D, T> msh =
             mesh<D, T>::from_lists(std::move(verts), std::move(elems));
         bpoly<D, T> w;
-        for (int e = 0; e < nt_; ++e) {              // element order (X9)
+        for (int e = 0; e < nt_; ++e) {              // element order
             op_.set_geometry(geom_[static_cast<std::size_t>(e)]);
             w = f.restrict_to(msh, e, n);
             op_.local_load(w, l_, loc_);
@@ -268,11 +269,11 @@ catch (...) {
     }
 
     // ---- L2 scalar: (u, v)_{L2(Omega)} of two broken fields ----
-    // const per external design section 4; the gather buffers are mutable
+    // const; the gather buffers are mutable
     // (the instance stays externally immutable; not thread safe, as usual)
-    // ---- GRF-1: point evaluation on one element ----
-    // Barycentric-defined block (W-RT9): the element block IS the bpoly
-    // coefficient vector in canonical L0 order, so evaluation is de
+    // ---- point evaluation on one element ----
+    // Barycentric-defined block: the element block IS the bpoly
+    // coefficient vector in the canonical index_map order, so evaluation is de
     // Casteljau on the gathered block. const with mutable gather buffer,
     // exactly the inner() pattern (externally immutable, not thread safe).
     T eval(const field_type& u, int e, const bary_point<D, T>& lam) const {

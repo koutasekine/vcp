@@ -2,19 +2,14 @@
 // RT Layer 0 detail: exact rational dense matrices (rmat) and exact Gauss
 // elimination -- solve_exact / rank_exact / solve_consistent.
 //
-// Conforms to: RT-L0 external design v0.3 (section 2 of the internal design)
-//              RT-L0 internal design v0.3 (section 2, B-3).
+// This detail module only consumes the detail::rational type. No floating
+// point appears here. rmat is generation-time only (off the hot path; the
+// zero-allocation contract does not apply).
 //
-// L0 files are frozen; this is a NEW detail module under vcp/bfem/rt/ that
-// only consumes the frozen detail::rational type. No floating point appears
-// here. rmat is generation-time only (off the hot path; the zero-allocation
-// contract does not apply, internal design section 2).
-//
-// Pivot rule (settled): among the nonzero pivot candidates pick the row whose
+// Pivot rule: among the nonzero pivot candidates pick the row whose
 // pivot entry has the smallest total bigint limb count (numerator +
 // denominator). Exactness holds for ANY nonzero pivot; the choice only
-// dampens intermediate bigint growth (internal design section 2). Bareiss is
-// the recorded fallback if growth is ever measured to be a problem (10.2).
+// dampens intermediate bigint growth.
 
 #ifndef VCP_BFEM_RT_RATIONAL_LA_HPP
 #define VCP_BFEM_RT_RATIONAL_LA_HPP
@@ -90,7 +85,7 @@ inline rmat transpose(const rmat& A) {
 }
 
 // ---------------------------------------------------------------------------
-// elimination statistics (RTX-2 / internal design 6: bigint growth watch).
+// elimination statistics (bigint growth watch).
 // Passed as an optional out-parameter; a null pointer disables recording.
 // ---------------------------------------------------------------------------
 struct la_stats {
@@ -178,7 +173,7 @@ inline int forward_eliminate(rmat& A, rmat* B, la_stats* st) {
 // solve_exact: A x = B for square regular A (multiple right hand sides; the
 // inverse is solve_exact(A, identity)). Singular input raises logic_error --
 // the RT Vandermonde is regular by theory, so singularity is an
-// implementation bug (internal design section 2).
+// implementation bug.
 // ---------------------------------------------------------------------------
 inline rmat solve_exact(rmat A, rmat B, la_stats* st = 0) {
     if (A.rows != A.cols)
@@ -207,17 +202,17 @@ inline rmat solve_exact(rmat A, rmat B, la_stats* st = 0) {
 }
 
 // ---------------------------------------------------------------------------
-// rank_exact (v0.3, B-3): exact rank = pivot count of the elimination.
+// rank_exact: exact rank = pivot count of the elimination.
 // ---------------------------------------------------------------------------
 inline int rank_exact(rmat A, la_stats* st = 0) {
     return la_impl::forward_eliminate(A, 0, st);
 }
 
 // ---------------------------------------------------------------------------
-// solve_consistent (v0.3, B-3): A x = B for a tall consistent system
+// solve_consistent: A x = B for a tall consistent system
 // (A: r x c, r >= c, full column rank). After elimination every residual row
 // must be EXACTLY zero on the B side; otherwise logic_error (this implements
-// the generation-time check of internal design 5.2: the RT edge flux MUST
+// the generation-time check: the RT edge flux MUST
 // reduce to degree k, a nonzero residual is an implementation bug).
 // Rank-deficient A also raises logic_error.
 // ---------------------------------------------------------------------------

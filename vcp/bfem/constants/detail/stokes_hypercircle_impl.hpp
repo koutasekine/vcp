@@ -1,11 +1,11 @@
 // vcp/bfem/constants/detail/stokes_hypercircle_impl.hpp
 //
-// CONST-H: the hypercircle quantity kappa_h^S of the Stokes projection
+// The hypercircle quantity kappa_h^S of the Stokes projection
 // (Liu, Nakao, Oishi, Commun. Nonlinear Sci. Numer. Simul. 108 (2022)
 // 106223, section 3-1) as a verified generalized eigenvalue -- the Stokes
 // twin of detail::hypercircle_kappa_core of poisson_constants.hpp.
 //
-// Primary source, verbatim (CONST-H P0 correspondence table):
+// Primary source, verbatim:
 //     kappa_h = max_{f_h in X_h} min_{p_h in RT_h, v_h in V_h}
 //               ||p_h - grad v_h|| / ||f_h||,
 //     "where the minimization respect to p_h is subject to the condition
@@ -20,8 +20,8 @@
 // "independent mesh selection ... NConf ~ NMix"); T_SV = alfeld_refine(T_h).
 //
 // ---------------------------------------------------------------------------
-// DERIVATION RECORD [self-derived, based on Lemma 6 / 自己導出・Lemma 6 に基づく]
-// (owner ruling of gate 1, item (ii); the paper's [13] was not at hand).
+// DERIVATION RECORD [self-derived, based on Lemma 6]
+// (the paper's [13] was not at hand).
 //
 // Three premises, each checked against the paper's text:
 //   (P1) V_h subset V:  v_h in V_h is exactly divergence-free and vanishes
@@ -64,12 +64,7 @@
 //
 // What is verified where.  (P1) is enforced by the saddle system (the
 // pressure test space is the whole X_{h,0} after the SV rows and one pinned
-// dof; the CONST-H tests check ||div v_h||^2 of the Galerkin columns and the
-// exact rank identity on the rational scalar).  The cross term identity (1)
-// is NOT used by the tests' direct check G-T3a, which recomputes
-// ||p_h - grad v_h||^2 from the fields with (p_h, grad v_h) = -(div p_h, v_h)
-// only (integration by parts, RT H(div) conformity), so an error in (1)-(3)
-// would surface there.
+// dof).
 // ---------------------------------------------------------------------------
 //
 // MATRIX FORM (this file; component c = 0 .. D-1 is component-major as in
@@ -106,16 +101,15 @@
 // with M3 L (the Lagrange identity of the KKT system; interval overlap of
 // every entry), Q is intersected with its transpose (compsym), and
 // eigsymge encloses every generalized eigenvalue.  Nothing of kappa is a
-// literature constant: the paper's printed value is a TEST-SIDE literature
-// value only (gate G-T3b, direction kappa(ours) <= paper).
+// literature constant: the paper's printed value is not used here.
 //
-// Scope: the dimension generic core below is exercised and gated for D = 3
-// only (owner ruling: 3D direct; the SV verified construction class used is
+// Scope: the dimension generic core below is exercised for D = 3
+// only (the SV verified construction class used is
 // "Alfeld 3D, k >= 3").  The public entry points of stokes_constants.hpp
 // reject D != 3 at compile time.
 //
-// Lexical regime: no decimal literal, no `double` / `float` token (gate
-// G-T6, the regime of poisson_constants.hpp).
+// Lexical regime: no decimal literal, no `double` / `float` token
+// (the regime of poisson_constants.hpp).
 
 #ifndef VCP_BFEM_CONSTANTS_DETAIL_STOKES_HYPERCIRCLE_IMPL_HPP
 #define VCP_BFEM_CONSTANTS_DETAIL_STOKES_HYPERCIRCLE_IMPL_HPP
@@ -201,8 +195,7 @@ namespace detail {
 // ---------------------------------------------------------------------------
 // stokes_hypercircle_materials<T, DP>: the dense reduced matrices of the two
 // saddle systems and of Q, kept only when a caller asks for them (the
-// CONST-H direct check G-T3a rebuilds the constrained minimization for
-// concrete f_h from these).  Everything is component-major.
+// constrained minimization for concrete f_h can be rebuilt from these).  Everything is component-major.
 // ---------------------------------------------------------------------------
 template <typename T, class DP>
 struct stokes_hypercircle_materials {

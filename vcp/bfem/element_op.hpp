@@ -1,19 +1,15 @@
 // vcp/bfem/element_op.hpp
 // Layer 2: element operations element_op<D,T,P> (G2-G8).
 //
-// Conforms to: L2 external design v0.3 (sections 4, 5) and
-//              L2 internal design v0.3 (sections 3, 5, 6, 7).
-//
-// matrix.hpp reconciliation (external design 11.2, resolved 2026-07-02, see
-// sandbox/docs/reviews/bfem_api_reconciliation_review.md): vcp::matrix<T,P>
+// matrix.hpp note: vcp::matrix<T,P>
 // with the mats policy satisfies "size-preserving re-setting does not
 // reallocate" -- zeros(r, c) calls std::vector::resize (no-op for an equal
-// size) and zero-fills BY ASSIGNMENT. The main plan (direct matrix output) is
-// therefore adopted; the local_dense fallback is not needed. The kernels use
+// size) and zero-fills BY ASSIGNMENT. The kernels therefore write
+// directly into the output matrix. They use
 // only zeros(r, c) and operator()(i, j) so a future adapter swap stays a
-// one-file change (internal design 10.2).
+// one-file change.
 //
-// Thread model (external 4.1): one element_op instance is NOT thread safe;
+// Thread model: one element_op instance is NOT thread safe;
 // clone the instance per thread (the shared L0/L2 caches are safe).
 
 #ifndef VCP_BFEM_ELEMENT_OP_HPP
@@ -44,7 +40,7 @@ public:
           geometry_set_(false) {}
 
     // element switch; the single division of the element happened inside
-    // element_geometry::from_vertices (V6). Here: copy + multiplications.
+    // element_geometry::from_vertices. Here: copy + multiplications.
     void set_geometry(const element_geometry<D, T>& g) {
         geom_ = g;
         const T c = g.inv_absdet() * dfact_inv();
@@ -62,7 +58,7 @@ public:
         geometry_set_ = true;
     }
 
-    // ---- G2: local stiffness (geometry separated, V3). n >= 1 (C-3) ----
+    // ---- G2: local stiffness (geometry separated). n >= 1 ----
     void local_stiffness(int n, vcp::matrix<T, P>& out) {
         require_geometry();
         if (n < 1)
@@ -121,7 +117,7 @@ public:
         local_load(wbuf_, n, out);
     }
 
-    // ---- G5: local weighted mass (moment-vector method, V4) ----
+    // ---- G5: local weighted mass (moment-vector method) ----
     // J_{ab} = |T| c(a,b) m[target(a,b)],  m = M^{2n,c} coeffs(w)
     void local_weighted_mass(const bpoly<D, T>& w, int n, vcp::matrix<T, P>& out) {
         require_geometry();
@@ -146,7 +142,7 @@ public:
         local_weighted_mass(wbuf_, n, out);
     }
 
-    // ---- G6: local convection C_{ab} = (b.grad phi_b, phi_a)_T. n >= 1 (C-3) ----
+    // ---- G6: local convection C_{ab} = (b.grad phi_b, phi_a)_T. n >= 1 ----
     void local_convection(const std::array<bpoly<D, T>, D>& b, int n,
                           vcp::matrix<T, P>& out) {
         require_geometry();
@@ -224,7 +220,7 @@ public:
     }
 
 private:
-    element_geometry<D, T> geom_;                            // copy (V1)
+    element_geometry<D, T> geom_;                            // copy
     std::array<T, static_cast<std::size_t>((D + 1) * (D + 2) / 2)> gprime_;
     std::array<std::vector<T>, static_cast<std::size_t>(D + 1)> mom_;
     std::array<bpoly<D, T>, 8> scratch_;

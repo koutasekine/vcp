@@ -4,13 +4,13 @@
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 //
 // spmats_ainv_impl.hpp
-// Out-of-line policy method definitions for the AINV approximate inverse
-// (AINV-1; design sandbox/docs/design/ainv_design_v1.2.md).  Incomplete
+// Out-of-line policy method definitions for the AINV approximate inverse.
+// Incomplete
 // biconjugation after [BT98] (M. Benzi, M. Tuma, SIAM J. Sci. Comput.
-// 19(3), 1998, pp. 968-994), SDS left-looking formulation ([BT98] §7):
-//   policy_ainv_with_info            construction (factors only, D-13)
-//   policy_ainv_apply                z = Z (D^{-1} (W^T r)) (D-15)
-//   policy_ainv_residual_norm_estimate  non-guaranteed ||I - R A||_inf (D-11)
+// 19(3), 1998, pp. 968-994), SDS left-looking formulation ([BT98] Section 7):
+//   policy_ainv_with_info            construction (factors only)
+//   policy_ainv_apply                z = Z (D^{-1} (W^T r))
+//   policy_ainv_residual_norm_estimate  non-guaranteed ||I - R A||_inf
 // R = Z D^{-1} W^T is NEVER materialized, and neither is W^T (the W^T
 // products are scatter scans over W's stored lines).  This file is included
 // inside spmats.hpp AFTER the closing brace of spmats<_T,_Index>, alongside
@@ -32,9 +32,9 @@ namespace vcp {
 namespace spmats_ainv_detail {
 
 	// -----------------------------------------------------------------------
-	// ainv_biconjugate_side_: one incomplete biconjugation sweep ([BT98] §7,
+	// ainv_biconjugate_side_: one incomplete biconjugation sweep ([BT98] Section 7,
 	// SDS left-looking) over the CSR of M (M = A for the Z side, M = A^T for
-	// the W side; both sides run this same function -- directive A2 step 5).
+	// the W side; both sides run this same function).
 	// Produces the unit upper triangular factor F (CSC arrays, columns in
 	// ascending row order, exact zeros not stored) and the lifted per-column
 	// pivots (p_i for the Z side, q_i for the W side).
@@ -65,7 +65,7 @@ namespace spmats_ainv_detail {
 		first_modified = _Index(-1);
 
 		// dense work column + occupied index list (one n-length work vector,
-		// only the occupied positions are reset per column -- design §3.2)
+		// only the occupied positions are reset per column)
 		std::vector<_T> work(un, _T(0));
 		std::vector<char> inwork(un, char(0));
 		std::vector<_Index> occ;    // insertion order; occ[0] is the diagonal
@@ -74,12 +74,12 @@ namespace spmats_ainv_detail {
 		for (_Index i = _Index(0); i < n; ++i) {
 			const std::size_t si = static_cast<std::size_t>(i);
 			occ.clear();
-			work[si] = _T(1);       // explicit unit diagonal (untouchable, §3.3)
+			work[si] = _T(1);       // explicit unit diagonal (untouchable)
 			inwork[si] = char(1);
 			occ.push_back(i);
 
 			// left-looking updates against the final columns j < i (naive
-			// leading-column sweep, design OPEN-10; SDS re-computes the
+			// leading-column sweep; SDS re-computes the
 			// inner products instead of keeping DDS update lists)
 			for (_Index j = _Index(0); j < i; ++j) {
 				const std::size_t sj = static_cast<std::size_t>(j);
@@ -97,11 +97,11 @@ namespace spmats_ainv_detail {
 				if (p == _T(0)) continue;
 				const _T alpha = p / pivots[sj];   // pivot lifted: division defined
 				// z_i <- z_i - alpha * f_j, drop applied per update
-				// ([BT98] §7 / design §3.3, D-16): only NEW fill-in is
+				// ([BT98] Section 7): only NEW fill-in is
 				// tested against tau; existing occupied positions (unit
 				// diagonal included) accumulate unconditionally and are
 				// never dropped, even when the result becomes small
-				// (OPEN-23 reading of the [BT98] wording -- interpretation
+				// (a reading of the [BT98] wording -- interpretation
 				// of the paper's text, not stated as an algorithm there).
 				for (_Index q = f_col_ptr[sj]; q < f_col_ptr[sj + 1u]; ++q) {
 					const std::size_t sq = static_cast<std::size_t>(q);
@@ -120,11 +120,11 @@ namespace spmats_ainv_detail {
 			}
 
 			// column confirmation 1/3: max_nnz_per_column top-magnitude
-			// selection, applied once here (design §3.3).  The unit diagonal
+			// selection, applied once here.  The unit diagonal
 			// is not counted and always survives.  Equal-magnitude ties keep
 			// the earlier-arrived candidate (stable sort on insertion
 			// order).  The dual-threshold selection algorithm and this tie
-			// rule are NOT in [BT98] (ILUT-style, [BT98] §8 lists dual
+			// rule are NOT in [BT98] (ILUT-style, [BT98] Section 8 lists dual
 			// thresholds as future work) -- this implementation's decision.
 			if (opt.max_nnz_per_column > 0 &&
 			    occ.size() - 1u > opt.max_nnz_per_column) {
@@ -147,8 +147,8 @@ namespace spmats_ainv_detail {
 			}
 
 			// column confirmation 2/3: pivot on the SELECTED column, then
-			// the sign-preserving lift (design §4.3).  The lift target
-			// magnitude follows [BT98] §7 (eps -> 1e-3, "no theoretical
+			// the sign-preserving lift.  The lift target
+			// magnitude follows [BT98] Section 7 (eps -> 1e-3, "no theoretical
 			// justification" there either), but sign preservation and the
 			// exact-zero -> +lift rule are NOT in [BT98] -- this
 			// implementation's decision.  The sign is read through
@@ -178,8 +178,8 @@ namespace spmats_ainv_detail {
 			// A surviving position whose value is exactly zero
 			// (cancellation) has no stored representation -- the spmats
 			// invariant forbids explicit zeros, and an unstored position is
-			// the same implicit zero (D-16's "never drop an existing
-			// component" is the tau test, which this does not touch).
+			// the same implicit zero (the "never drop an existing
+			// component" rule is the tau test, which this does not touch).
 			std::sort(occ.begin(), occ.end());
 			for (std::size_t t = 0; t < occ.size(); ++t) {
 				const std::size_t k = static_cast<std::size_t>(occ[t]);
@@ -196,11 +196,11 @@ namespace spmats_ainv_detail {
 
 	// -----------------------------------------------------------------------
 	// ainv_validate_factors_: shared input validation of the factor triple
-	// (single implementation used by apply AND the estimate -- directive
-	// A3-2 step 1).  Z / W / D all n x n; D strictly diagonal with a stored
+	// (single implementation used by apply AND the estimate).
+	// Z / W / D all n x n; D strictly diagonal with a stored
 	// (hence nonzero, by the spmats invariant) entry in every diagonal
 	// position: an off-diagonal entry, or a structurally zero diagonal, is
-	// invalid_input (design §2.3).  A finalized CSR and CSC store a diagonal
+	// invalid_input.  A finalized CSR and CSC store a diagonal
 	// matrix identically, so outer line o must hold exactly the entry (o,o).
 	// On success d receives the diagonal values.  Callers must have
 	// finalized the arguments.
@@ -237,12 +237,12 @@ namespace spmats_ainv_detail {
 
 	// -----------------------------------------------------------------------
 	// ainv_scatter_outer_lines_: the ONE W^T-product / row-product scatter
-	// kernel shared by apply and the estimate (directive A3-2 step 4: the
+	// kernel shared by apply and the estimate (the
 	// implementation is not written twice).  For each ACTIVE outer line o of
 	// the given finalized storage, accumulate
 	//     acc[inner[q]] += values[q] * coeff[o].
 	//   apply, stage 1:  arrays = CSR of W, active = all rows k, coeff = r
-	//                    -> acc = W^T r  (design §2.4 scatter; W^T never
+	//                    -> acc = W^T r  (scatter; W^T never
 	//                    materialized)
 	//   estimate:        arrays = CSC of W (whose lines ARE the rows of
 	//                    W^T), active = supp(v), coeff = v -> acc = W v;
@@ -295,7 +295,7 @@ namespace spmats_ainv_detail {
 // ---------------------------------------------------------------------------
 // policy_ainv_with_info: NVI outer (non-virtual).  Finalize guarantee (same
 // auto-finalize as the existing NVI outers) + squareness entry check --
-// NON-throwing: a non-square input is invalid_input (design §1.3), unlike
+// NON-throwing: a non-square input is invalid_input, unlike
 // the throwing ldl / lu outers.  Must never be overridden -- override
 // policy_ainv_with_info_impl instead.
 // ---------------------------------------------------------------------------
@@ -320,12 +320,12 @@ ainv_result<_T, _Index> spmats<_T, _Index>::policy_ainv_with_info(
 }
 
 // ---------------------------------------------------------------------------
-// policy_ainv_with_info_impl: virtual algorithm body (default: [BT98] §7
+// policy_ainv_with_info_impl: virtual algorithm body (default: [BT98] Section 7
 // SDS incomplete biconjugation, one shared sweep per side).  Numerical
-// events (tiny pivots) are lifted silently (D-4) and never a failure
+// events (tiny pivots) are lifted silently and never a failure
 // status; a singular input completes with success and is exposed by the
-// downstream gate (D-3).  Misuse (vcp::error) keeps its throwing contract;
-// the final std::exception net maps to internal_error (P3 pattern).
+// downstream gate.  Misuse (vcp::error) keeps its throwing contract;
+// the final std::exception net maps to internal_error.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 ainv_result<_T, _Index> spmats<_T, _Index>::policy_ainv_with_info_impl(
@@ -342,7 +342,7 @@ ainv_result<_T, _Index> spmats<_T, _Index>::policy_ainv_with_info_impl(
 
 		// a_i^T = CSR row i of A; c_i^T = row i of A^T (= column i of A).
 		// transpose() returns a finalized CSR copy (spmats.hpp), built once
-		// per construction (design §3.2).
+		// per construction.
 		const spmats<_T, _Index> Ac = A.as_csr();
 		const spmats<_T, _Index> At = A.transpose();
 
@@ -356,11 +356,11 @@ ainv_result<_T, _Index> spmats<_T, _Index>::policy_ainv_with_info_impl(
 		spmats_ainv_detail::ainv_biconjugate_side_<_T, _Index>(
 		    At, opt, wp, wi, wv, pivw, modw, firstw);
 
-		// born-finalized outputs (ldl / lu W-1/W-2 precedent)
+		// born-finalized outputs
 		Z.assign_csc(n, n, zp, zi, zv);
 		W.assign_csc(n, n, wp, wi, wv);
 
-		// D(i,i) = Z-side lifted pivot p_i (design §4.5: the W-side q_i is
+		// D(i,i) = Z-side lifted pivot p_i (the W-side q_i is
 		// used only inside the W sweep and is NOT written to D -- storage
 		// rule not in [BT98], this implementation's decision).  An
 		// exact-zero pivot (possible only with a user-set zero lift value)
@@ -380,9 +380,9 @@ ainv_result<_T, _Index> spmats<_T, _Index>::policy_ainv_with_info_impl(
 		}
 
 		out.status = ainv_status::success;
-		out.n_pivot_modifications = modz + modw;   // Z-side p + W-side q (§4.5)
+		out.n_pivot_modifications = modz + modw;   // Z-side p + W-side q
 		// first (lowest) column index at which any lift occurred, over both
-		// sides (-1 = none); advisory only (D-4)
+		// sides (-1 = none); advisory only
 		if (firstz >= _Index(0) && firstw >= _Index(0)) {
 			out.first_modified_pivot = (firstz < firstw) ? firstz : firstw;
 		} else {
@@ -435,7 +435,7 @@ ainv_status spmats<_T, _Index>::policy_ainv_apply(
 //   t = W^T r    scatter over the CSR rows of W (W^T never materialized)
 //   t <- D^{-1} t componentwise (shared helper)
 //   z = Z t      ordinary CSR matvec
-// One apply is O(nnz(Z) + nnz(W)) plus the O(n) scaling ([BT98] §1 design
+// One apply is O(nnz(Z) + nnz(W)) plus the O(n) scaling ([BT98] Section 1 design
 // goal: an application costs about one matvec with A).  z is a valid output
 // only on success (empty otherwise).
 // ---------------------------------------------------------------------------
@@ -491,18 +491,18 @@ ainv_status spmats<_T, _Index>::policy_ainv_apply_impl(
 
 // ---------------------------------------------------------------------------
 // policy_ainv_residual_norm_estimate: NON-GUARANTEED estimate of
-// ||I - Z D^{-1} W^T A||_inf, computed in plain T point arithmetic (D-11).
+// ||I - Z D^{-1} W^T A||_inf, computed in plain T point arithmetic.
 // No statement about the true norm is implied; accepting or rejecting the
 // factors on the basis of this value is entirely the downstream consumer's
-// responsibility (D-1).  Row by row and factor-based -- R is never
-// materialized (design §2.3): for each row i,
+// responsibility.  Row by row and factor-based -- R is never
+// materialized: for each row i,
 //   u = Z^T e_i (CSR row i of Z), v = D^{-1} u (shared scaling),
 //   r_i = W v (shared scatter over W's CSC lines = rows of W^T),
 //   s_i^T = r_i^T A (shared scatter over A's CSR rows in supp(r_i)),
 //   est_i = sum_j |s_ij - delta_ij|;  est = max_i est_i.
-// All rows are computed, no early exit (design OPEN-18).  Working memory
+// All rows are computed, no early exit.  Working memory
 // O(n) (dense work vectors + occupied lists, reset per row).  Single
-// non-virtual method (design §2.3); consumer-type checks inline,
+// non-virtual method; consumer-type checks inline,
 // non-throwing.  (a)-type: A is *this.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>

@@ -4,12 +4,11 @@
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 //
 // spmats_ainv.hpp
-// Policy-layer types for the AINV approximate inverse (AINV-1): factored
+// Policy-layer types for the AINV approximate inverse: factored
 // biconjugation R ~ A^{-1} = Z D^{-1} W^T after [BT98] (M. Benzi, M. Tuma,
 // "A Sparse Approximate Inverse Preconditioner for Nonsymmetric Linear
 // Systems", SIAM J. Sci. Comput. 19(3), 1998).  Types: ainv_status
-// (+to_string) / ainv_options<T> / ainv_result<T,Index> (design
-// ainv_design_v1.2.md §2.1).
+// (+to_string) / ainv_options<T> / ainv_result<T,Index>.
 // This file is included by spmats.hpp BEFORE the spmats class body (the
 // types appear in policy method signatures).  The out-of-line policy method
 // definitions live in spmats_base/spmats_ainv_impl.hpp (included after the
@@ -25,9 +24,9 @@
 namespace vcp {
 
 // ainv_status: non-throwing status of the AINV construction / apply /
-// residual-norm-estimate entry points (design §1.2: numerical events --
+// residual-norm-estimate entry points (numerical events --
 // tiny pivots, fill growth -- are NEVER a failure status; pivot lifting is
-// applied silently and reported through the result diagnostics, D-4).
+// applied silently and reported through the result diagnostics).
 enum class ainv_status {
     success,        // outputs are valid (pivot modifications included)
     invalid_input,  // non-square input / dimension mismatch / non-diagonal D
@@ -43,8 +42,8 @@ inline const char* ainv_status_to_string(ainv_status s) {
     return "unknown";
 }
 
-// ainv_options<T>: dual-threshold dropping ([BT98] §8, ILUT-style) +
-// pivot-lift control (design §3.3 / §4.3).  All tolerances are REAL-typed
+// ainv_options<T>: dual-threshold dropping ([BT98] Section 8, ILUT-style) +
+// pivot-lift control.  All tolerances are REAL-typed
 // (they gate magnitudes) and T-dependent constants come from
 // decimal_power_negative (no double literals).
 template <class T>
@@ -58,18 +57,18 @@ struct ainv_options {
 
     ainv_options()
         : drop_tolerance(
-              vcp::tsparse_scalar::decimal_power_negative<real_type>(2)),   // provisional (design v1.2 OPEN-2)
-          max_nnz_per_column(0),                                            // provisional (design v1.2 OPEN-2)
+              vcp::tsparse_scalar::decimal_power_negative<real_type>(2)),   // provisional
+          max_nnz_per_column(0),                                            // provisional
           pivot_small_threshold(
-              vcp::tsparse_scalar::decimal_power_negative<real_type>(14)),  // provisional (design v1.2 OPEN-3)
+              vcp::tsparse_scalar::decimal_power_negative<real_type>(14)),  // provisional
           pivot_lift_value(
-              vcp::tsparse_scalar::decimal_power_negative<real_type>(3)) {} // provisional (design v1.2 OPEN-3)
+              vcp::tsparse_scalar::decimal_power_negative<real_type>(3)) {} // provisional
 };
 
 // ainv_result<T,Index>: status + integer diagnostics only (Z / W / D are
-// out parameters of policy_ainv_with_info).  All diagnostics are advisory
-// (D-4); fill is counted on the FACTORS, the same accounting as [BT98] §8
-// (R itself is never materialized, D-13).
+// out parameters of policy_ainv_with_info).  All diagnostics are advisory;
+// fill is counted on the FACTORS, the same accounting as [BT98] Section 8
+// (R itself is never materialized).
 template <class T, class Index>
 struct ainv_result {
     ainv_status status;

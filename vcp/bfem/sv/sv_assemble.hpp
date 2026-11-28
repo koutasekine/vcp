@@ -1,38 +1,34 @@
 // vcp/bfem/sv/sv_assemble.hpp
-// Phase 5d (Scott-Vogelius parts): the NS matrix / vector / scalar family
-// (V5, external design section 7) and the ONE new kernel of the phase,
-// local_grad_mixed_mass (v0.2, A-1 / SV-6).
+// Scott-Vogelius parts: the NS matrix / vector / scalar family
+// and its ONE own kernel, local_grad_mixed_mass.
 //
-// Conforms to: SV external design v0.2 (section 7) and
-//              SV internal design v0.2 (section 6, 6.1).
-//
-// K-style free functions (Q4/Q8 discipline of rt_assemble.hpp): the
+// Free functions in the style of rt_assemble.hpp: the
 // assemblers borrow dofmaps from the wrapped scalar fe_space and geometry
 // from vfe_space (broken_space on the pressure side) and run their OWN
 // element op and buffers. Per-call setup allocation is allowed; the element
 // loop is allocation free from the second element on. Element-order
 // accumulation, deterministic combination and the SP rules are inherited
-// from the frozen assemblers. The returned sparse matrix uses the ROW side
+// from the existing assemblers. The returned sparse matrix uses the ROW side
 // space's SP policy.
 //
-// Division discipline (normative): NO division operator appears in this file
-// (G-SV-1). Geometry factors (measure, grad_lambda) are the precomputed
+// Division discipline (normative): NO division operator appears in this file.
+// Geometry factors (measure, grad_lambda) are the precomputed
 // members of element_geometry; every kernel below is "table reads +
 // multiplications + additions", so interval T yields rigorous enclosures by
-// the standard three-step argument (L0 table enclosure + ring ops).
+// the standard three-step argument (table enclosure + ring ops).
 //
-// Wiring (SV-6: everything except the one new kernel is a re-wiring of
-// frozen kernels):
+// Wiring (everything except local_grad_mixed_mass is a re-wiring of
+// existing kernels):
 //   vector_stiffness        local_stiffness(m) computed ONCE per element,
-//                           placed D times (offset views of the Y2 identity
-//                           scatter -- RSV-4 counts this)
+//                           placed D times (offset views of the identity
+//                           scatter)
 //   div_velocity            local_grad_mixed_mass(d, m, l) per component,
 //                           broken rows x fe columns (K9-style plain push)
 //   advection C(w)          gather w -> local_convection(w, m), block diag
 //   advection_derivative    grad_component(w_c, d) -> local_weighted_mass,
 //   D(w)                    (c, d) dense blocks in one element loop
 //   advection_vector        b_dot_grad(a, b_c) -> local_load, per component
-//   advection_scalar        b_dot_grad(a, b_c) + component L1 inner
+//   advection_scalar        b_dot_grad(a, b_c) + component local_inner
 //   div_field / div_norm_sq grad_component sum (exact), broken coefficients
 
 #ifndef VCP_BFEM_SV_SV_ASSEMBLE_HPP
@@ -61,12 +57,12 @@ namespace bfem {
 namespace detail {
 
 // ---------------------------------------------------------------------------
-// local_grad_mixed_mass (internal design 6.1 -- the only new kernel):
+// local_grad_mixed_mass:
 //   out(i, j) = (d/dx_d phi_j^{(m)}, q_i^{(l)})_T
 //             = |T| sum_{i'} gl(i', d) * m * M^{(l, m-1)}[i, shift(j, i')]
 // with shift = derivative_map<D>(m) (vanishing terms contribute nothing) and
 // gl(i', d) = component d of grad lambda_{i'} (precomputed, multiplications
-// only). Counting profile (S-SV-2, exact): T multiplications =
+// only). Counting profile (exact): T multiplications =
 //   2 (D+1)                          (the weights w = measure * gl * m)
 // + N_l * #{(j, i') : alpha_j has alpha_{i'} > 0}
 // which is bounded by (D+1) N_l N_m + O(N_m); divisions = 0.
@@ -109,7 +105,7 @@ inline void sv_require_same_mesh(int nt_a, int nv_a, int nt_b, int nv_b,
 }
 
 // gather component d of a vfe_function on element e as a degree-n bpoly
-// (identity Y2 gather through an offset view of the scalar dofmap)
+// (identity gather through an offset view of the scalar dofmap)
 template <int D, typename T, typename P>
 void sv_gather_component(const dofmap<D>& dm, int N, int e,
                          const vfe_function<D, T, P>& u, int d,
@@ -124,7 +120,7 @@ void sv_gather_component(const dofmap<D>& dm, int N, int e,
 
 // ---------------------------------------------------------------------------
 // vector stiffness (grad u : grad v): blkdiag(S), computed once per element
-// and placed D times (RSV-4)
+// and placed D times
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SP>
 typename vfe_space<D, T, P, SP>::spmatrix_t
@@ -143,7 +139,7 @@ assemble_vector_stiffness(vfe_space<D, T, P, SP>& vs, int m) {
     const int nt = vs.num_elements();
     int nrun = 1;
     std::vector<detail::coo_buffer<T> > tbuf;
-    { // OMP-E1: capture exceptions thrown inside the OpenMP region
+    { // capture exceptions thrown inside the OpenMP region
     std::atomic<bool> omp_caught(false);
     std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -189,10 +185,10 @@ catch (...) {
 }
     }
     if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-    } // OMP-E1
+    } // end of the exception-capturing block
     buf.append_all(tbuf, nrun);
 #else
-    for (int e = 0; e < vs.num_elements(); ++e) {            // element order (X9)
+    for (int e = 0; e < vs.num_elements(); ++e) {            // element order
         op.set_geometry(vs.geometry(e));
         op.local_stiffness(m, loc);                          // computed ONCE
         for (int d = 0; d < D; ++d) {                        // placed D times
@@ -232,7 +228,7 @@ assemble_div_velocity(broken_space<D, T, P, SPB>& bs,
     const int nt = vs.num_elements();
     int nrun = 1;
     std::vector<detail::coo_buffer<T> > tbuf;
-    { // OMP-E1: capture exceptions thrown inside the OpenMP region
+    { // capture exceptions thrown inside the OpenMP region
     std::atomic<bool> omp_caught(false);
     std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -275,7 +271,7 @@ catch (...) {
 }
     }
     if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-    } // OMP-E1
+    } // end of the exception-capturing block
     buf.append_all(tbuf, nrun);
 #else
     for (int e = 0; e < vs.num_elements(); ++e) {
@@ -291,7 +287,7 @@ catch (...) {
 }
 
 // ---------------------------------------------------------------------------
-// advection C(w): (w . grad u, v), block diagonal of the frozen convection
+// advection C(w): (w . grad u, v), block diagonal of the scalar convection
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SP>
 typename vfe_space<D, T, P, SP>::spmatrix_t
@@ -315,7 +311,7 @@ assemble_advection(vfe_space<D, T, P, SP>& vs,
     const int nt = vs.num_elements();
     int nrun = 1;
     std::vector<detail::coo_buffer<T> > tbuf;
-    { // OMP-E1: capture exceptions thrown inside the OpenMP region
+    { // capture exceptions thrown inside the OpenMP region
     std::atomic<bool> omp_caught(false);
     std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -365,7 +361,7 @@ catch (...) {
 }
     }
     if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-    } // OMP-E1
+    } // end of the exception-capturing block
     buf.append_all(tbuf, nrun);
 #else
     for (int e = 0; e < vs.num_elements(); ++e) {
@@ -411,7 +407,7 @@ assemble_advection_derivative(vfe_space<D, T, P, SP>& vs,
     const int nt = vs.num_elements();
     int nrun = 1;
     std::vector<detail::coo_buffer<T> > tbuf;
-    { // OMP-E1: capture exceptions thrown inside the OpenMP region
+    { // capture exceptions thrown inside the OpenMP region
     std::atomic<bool> omp_caught(false);
     std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -462,7 +458,7 @@ catch (...) {
 }
     }
     if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-    } // OMP-E1
+    } // end of the exception-capturing block
     buf.append_all(tbuf, nrun);
 #else
     for (int e = 0; e < vs.num_elements(); ++e) {
@@ -504,7 +500,7 @@ vcp::matrix<T, P> advection_vector(vfe_space<D, T, P, SP>& vs,
     bpoly<D, T> bc, wb;
     vcp::matrix<T, P> F;
     F.zeros(D * N, 1);
-    for (int e = 0; e < vs.num_elements(); ++e) {            // element order (X9)
+    for (int e = 0; e < vs.num_elements(); ++e) {            // element order
         op.set_geometry(vs.geometry(e));
         for (int d = 0; d < D; ++d)
             detail::sv_gather_component(dma, Na, e, a, d,
@@ -523,7 +519,7 @@ vcp::matrix<T, P> advection_vector(vfe_space<D, T, P, SP>& vs,
 
 // ---------------------------------------------------------------------------
 // advection scalar ((a . grad) b, g): g a vfe_function, or g = grad u_h of a
-// scalar fe_function (the T-SV-7 gradient-field path)
+// scalar fe_function (the gradient-field path)
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SP>
 T advection_scalar(vfe_space<D, T, P, SP>& vs,
@@ -544,7 +540,7 @@ T advection_scalar(vfe_space<D, T, P, SP>& vs,
     std::array<bpoly<D, T>, D> aloc;
     bpoly<D, T> bc, wb, gc;
     T acc(0);
-    for (int e = 0; e < vs.num_elements(); ++e) {            // element order (X9)
+    for (int e = 0; e < vs.num_elements(); ++e) {            // element order
         op.set_geometry(vs.geometry(e));
         for (int d = 0; d < D; ++d)
             detail::sv_gather_component(dma, Na, e, a, d,
@@ -646,7 +642,7 @@ T div_norm_sq(vfe_space<D, T, P, SP>& vs, const vfe_function<D, T, P>& u) {
     element_op<D, T, P> op;
     bpoly<D, T> uc, gd, acc;
     T s(0);
-    for (int e = 0; e < vs.num_elements(); ++e) {            // element order (X9)
+    for (int e = 0; e < vs.num_elements(); ++e) {            // element order
         op.set_geometry(vs.geometry(e));
         detail::sv_gather_component(dmu, Nu, e, u, 0, uc);
         op.grad_component(uc, 0, acc);

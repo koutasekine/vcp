@@ -1,33 +1,26 @@
 // vcp/bfem/c1/c1_geometry.hpp
-// Phase 6 (2D C1 Argyris family): the edge cache 1/|t_e|^2 and the
+// 2D C1 Argyris family: the edge cache 1/|t_e|^2 and the
 // per-element pullback map P_T (the basis-change of the C1 element).
 //
-// Conforms to: C1 external design v0.2 (section 3) and
-//              C1 internal design v0.2 (section 3).
-//
-// M_T direction note (deviation record, see
-// sandbox/docs/issues/bfem_c1_mt_direction_issue.md): the design section 3
-// defines M_T by "the reference DOFs of the pullback are linear combinations
-// of the physical DOFs". This file implements exactly that map and names it
-// P (c1_pullback): (P c)_a = ell_hat_a(u o F) for c_j = ell_j(u). Under this
+// M_T direction note: M_T is defined by "the reference DOFs of the pullback
+// are linear combinations of the physical DOFs". This file implements
+// exactly that map and names it P (c1_pullback):
+// (P c)_a = ell_hat_a(u o F) for c_j = ell_j(u). Under this
 // definition the field gather is hat_c = P c and the local matrices are
 // A = P^T (contracted reference table) P; the inverse P^{-1} (also provided,
-// closed form) drives interpolation and elevation. The design text writes
-// the local-matrix rule with the inverse convention; the two clauses of the
-// design contradict each other and the tests (C-T1..C-T4) pin the math
-// implemented here.
+// closed form) drives interpolation and elevation.
 //
-// Division contract (S-C1-2, the revised budget of external design 3):
+// Division contract:
 //  - c1_edge_inv_tsq performs the ONE T division per mesh edge (the single
-//    division operator of vcp/bfem/c1/ -- G-C1-1), after certifying
+//    division operator of vcp/bfem/c1/), after certifying
 //    0 < |t_e|^2; an uncertified (degenerate or interval zero-straddling)
-//    edge throws degenerate_element BEFORE the division (B-4 fail-fast);
+//    edge throws degenerate_element BEFORE the division (fail-fast);
 //  - c1_pullback::build/apply/apply_transpose/apply_inverse contain NO
 //    division: the inverse uses the closed forms adj(B) inv_det (gradient),
 //    Sym^2(B^{-1}) (Hessian), and 1/alpha_e = |t_e|^2 inv_det (1/|e_hat|^2)
 //    with the rational reference constant 1/|e_hat|^2 (enclose-once).
 //
-// The ND-row coupling uses the T-C3 Hermite table W: the tangential
+// The ND-row coupling uses the Hermite table W: the tangential
 // parameter derivative of the edge trace at the ND points is the W-weighted
 // combination of the Hermite data (endpoint values / first / second
 // parameter derivatives + interior trace values), whose geometric
@@ -66,7 +59,7 @@ std::vector<T> c1_edge_inv_tsq(const mesh<2, T>& msh, const mesh_topology2& tp) 
         T t0 = b[0] - a[0];
         T t1 = b[1] - a[1];
         T tsq = t0 * t0 + t1 * t1;
-        // certification BEFORE the division (B-4): degenerate edges and
+        // certification BEFORE the division: degenerate edges and
         // interval inputs straddling zero both fail here, counter untouched
         if (!(T(0) < tsq))
             vcp::throw_error<vcp::bfem::degenerate_element>(
@@ -79,7 +72,7 @@ std::vector<T> c1_edge_inv_tsq(const mesh<2, T>& msh, const mesh_topology2& tp) 
 
 // ---------------------------------------------------------------------------
 // c1_pullback<T>: P_T and its closed-form inverse as structured applications
-// (never a dense matrix). Fields are open for the AXN-C1 in-test replication.
+// (never a dense matrix). Fields are open for in-test replication.
 // ---------------------------------------------------------------------------
 template <typename T>
 class c1_pullback {
@@ -261,7 +254,7 @@ public:
     // partial inverse (the c1_elevate path): the physical ND entries of
     // local edge e from their reference values, using the ALREADY recovered
     // physical vertex / trace entries in x (vertex DOFs are copied there,
-    // never re-evaluated -- C1-10)
+    // never re-evaluated)
     void invert_nd_edge(int e, const T* yhat_nd, T* x) const {
         require_built();
         assert(e >= 0 && e < 3);
@@ -277,7 +270,7 @@ public:
         }
     }
 
-    // ---- open materials (AXN-C1 in-test replication) ----
+    // ---- open materials (in-test replication) ----
     T b_[2][2];
     T sym2_[3][3];
     T binv_[2][2];

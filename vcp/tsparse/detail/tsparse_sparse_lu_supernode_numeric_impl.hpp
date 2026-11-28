@@ -3,7 +3,7 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-10 supernode numeric metadata builder -- internal implementation.
+// Supernode numeric metadata builder -- internal implementation.
 //
 // Builds sparse_lu_supernode_numeric<T, Index> from actual CSC L/U factors
 // produced by the baseline sparse GP factorization.  This is a CSC-backed
@@ -39,7 +39,7 @@ namespace sparse_lu_detail {
 // ---------------------------------------------------------------------------
 // build_supernode_numeric_from_csc
 //
-// SLU-10 prototype: Build supernode numeric block descriptors from actual
+// Build supernode numeric block descriptors from actual
 // CSC L/U factors (baseline_lu_storage).
 //
 // For each supernode s with columns [col_begin, col_end):
@@ -82,7 +82,7 @@ build_supernode_numeric_from_csc(
 
     if (n < Index(0)) return result;
 
-    // SLU-10.1: validate CSC L/U storage before any row/value access.
+    // Validate CSC L/U storage before any row/value access.
     // Checks col_ptr size, col_ptr[0]==0, monotone, row_ind/values size, row range [0,n).
     if (!sparse_lu_is_valid_csc_storage(csc_lu.L, n, n)) return result;
     if (!sparse_lu_is_valid_csc_storage(csc_lu.U, n, n)) return result;
@@ -179,7 +179,7 @@ build_supernode_numeric_from_csc(
                             break;
                         }
                     }
-                    // SLU-11.1: required diagonal entry must be present in U CSC.
+                    // Required diagonal entry must be present in U CSC.
                     if (i == j && !found) {
                         result = sparse_lu_supernode_numeric<T, Index>();
                         return result; // valid == false
@@ -195,7 +195,7 @@ build_supernode_numeric_from_csc(
     result.u_row_ptr[nsup] = static_cast<Index>(result.u_row_ind.size());
     result.diag_block_ptr[nsup] = static_cast<Index>(result.diag_block_values.size());
 
-    // SLU-10.1: postcondition check — only mark valid if all invariants hold.
+    // Postcondition check -- only mark valid if all invariants hold.
     // Tentatively set valid = true so the public validator can inspect the payload.
     result.valid = true;
     if (!sparse_lu_is_valid_supernode_numeric(n, sym_info, result)) {

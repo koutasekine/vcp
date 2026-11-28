@@ -287,9 +287,9 @@ inline void tgemmtr<double>(
 	const double& beta, double* C, const int ldc
 ) {
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(USE_VCP_BLAS)
-	// TBF-1: both GEMMT names are declared weak in vcp/dblas_dlapack.hpp;
+	// Both GEMMT names are declared weak in vcp/dblas_dlapack.hpp;
 	// dispatch at run time on whichever the linked BLAS provides.  If the
-	// BLAS has neither, die honestly -- no silent fallback to a reference
+	// BLAS has neither, die -- no silent fallback to a reference
 	// implementation (it would fake the performance of the blocked path).
 	if (dgemmtr_) {   // standard name, LAPACK >= 3.12
 		dgemmtr_(&uplo, &transa, &transb, &n, &k, &alpha, A, &lda, B, &ldb, &beta, C, &ldc);

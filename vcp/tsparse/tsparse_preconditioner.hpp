@@ -34,7 +34,7 @@ struct identity_preconditioner {
 };
 
 // -----------------------------------------------------------------------
-// preconditioner_operator<T> – abstract base class interface
+// preconditioner_operator<T> - abstract base class interface
 // -----------------------------------------------------------------------
 template <typename T>
 class preconditioner_operator {

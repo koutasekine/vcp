@@ -1,21 +1,16 @@
 // vcp/bfem/d3/trace3.hpp
-// Phase 5a (3D common infrastructure): trace index maps (F3D-5) --
+// 3D common infrastructure: trace index maps --
 // face trace (3D coefficients -> canonically oriented 2D coefficients) and
 // edge trace (the 2D trace_index mechanism lifted to the tetrahedron).
 //
-// Conforms to: 3D common external design v0.1 (section 5) and
-//              3D common internal design v0.1 (section 5).
-//
-// Single implementation point (S-5A-2, normative): the face convention
+// Single implementation point (normative): the face convention
 // (beta construction + sigma application) is face_canonical_beta() in
 // topology3.hpp. face_trace_index below iterates the 3D ranks with
 // alpha_k == 0 and calls THAT function to place each coefficient at its 2D
 // canonical rank; it does not re-implement the convention. dof_build3
 // (dofmap3.hpp) calls the same function for the face-interior block.
 //
-// detail + test support (the RT-L0 trace_index treatment): consumed by the
-// continuity gate ET-1 here, by the 3D RT face-moment dofs in phase 5c and
-// by the boundary handling in 5d.
+// detail + test support: consumed by the 3D RT face-moment dofs.
 
 #ifndef VCP_BFEM_D3_TRACE3_HPP
 #define VCP_BFEM_D3_TRACE3_HPP
@@ -50,7 +45,7 @@ inline std::vector<int> face_trace_index(const mesh_topology3& tp,
     for (int r = 0; r < im3.size(); ++r) {
         multi_index<3> al = im3.unrank(r);
         if (al.a[static_cast<std::size_t>(k)] != 0) continue;   // off the face
-        // THE shared face convention (S-5A-2): no second implementation here
+        // THE shared face convention: no second implementation here
         std::array<int, 3> bc = face_canonical_beta(al, k, code);
         multi_index<2> b2;
         b2.a[0] = bc[0];

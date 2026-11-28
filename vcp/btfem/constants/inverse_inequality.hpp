@@ -1,24 +1,21 @@
 // vcp/btfem/constants/inverse_inequality.hpp
 //
-// BT-3: the inverse inequality quantity lambda_h of the fully-discrete
+// The inverse inequality quantity lambda_h of the fully-discrete
 // Petrov-Galerkin method of the linear heat equation (constants paper (18)):
 //
 //     lambda_h := max_{v_h in V_h \ {0}}  || v_h ||^2_{H^1_0} / || v_h ||^2_{L^2}
 //
-// Conforms to: BT-3 design v1.0 (sections 1, 2.2, 3.1) and
-//              BT-3 requirements v1.0 (S5, S6, S8, S9, FR-2, FR-6).
-//
 // WHAT IS COMPUTED.  V_h is the homogeneous Dirichlet reduction of the
-// bfem conforming P^n space fe_space<D, T>(Th, n) (hence the _h01 mark, bfem
-// VER-1 R23).  lambda_h is the largest eigenvalue of the reduced
+// bfem conforming P^n space fe_space<D, T>(Th, n) (hence the _h01 mark).
+// lambda_h is the largest eigenvalue of the reduced
 // generalized problem
 //
 //     K_x v = lambda U_x v        K_x: stiffness, U_x: mass (both reduced)
 //
 // and is NOT a constant: it is a computed spectral quantity of the mesh and
 // degree at hand.  The path is the one of the bfem kappa_h^2
-// (poisson_constants.hpp assemble_dense_materials / hypercircle_kappa_core,
-// bfem CM-1R / CONST-F), call for call:
+// (poisson_constants.hpp assemble_dense_materials / hypercircle_kappa_core),
+// call for call:
 //
 //   fe_space -> dirichlet_reduction -> sparse assembly + finalize ->
 //   sparse reduce + finalize -> densify (matrix<T, DP> = spmatrix) ->
@@ -28,24 +25,22 @@
 // No new densification, symmetrisation or eigenvalue route is introduced
 // here; the accumulation order is the bfem assembly order and the
 // computation is sequential (same input, single thread: bit reproducible;
-// DP differences are not contracted, bfem CM-1T).
+// DP differences are not contracted).
 //
 // RETURN VALUE.  As for hypercircle_kappa_h01_squared, the returned T is the
 // POINT interval T(lambda_up) with lambda_up the largest upper end of the
 // eigsymge enclosures.  Its lower end is therefore NOT a lower bound of
-// lambda_h (bfem CM-1S U2 note); only the upper end carries meaning.
+// lambda_h; only the upper end carries meaning.
 //
-// SCOPE (bfem four-way notation): "whole mesh, homogeneous Dirichlet".
+// SCOPE: "whole mesh, homogeneous Dirichlet".
 //
-// REFERENCE VALUES (tests): on the reference triangle / tetrahedron with
-// n = 1 and no reduction the largest generalized eigenvalue is 36 / 80
-// (BT-3 requirements section 1; proved in exact rational arithmetic by gate
-// G5 of btfem_const_lambda_tests.cpp).
+// REFERENCE VALUES: on the reference triangle / tetrahedron with
+// n = 1 and no reduction the largest generalized eigenvalue is 36 / 80.
 //
-// LEXICAL POLICY (bfem CONST-A, BT-3 NF-2): no decimal literal, no
+// LEXICAL POLICY: no decimal literal, no
 // `double` / `float` token; the base type is reached through T::base_type.
 //
-// EXCEPTIONS (bfem three-way ledger, design 2.2):
+// EXCEPTIONS:
 //   n < 1                                   vcp::invalid_argument
 //   reduced dimension 0 (max over empty)    vcp::invalid_argument
 //   compsym empty intersection,             vcp::verification_error
@@ -55,9 +50,6 @@
 //                                           (propagated from the space
 //                                           construction; derives from
 //                                           vcp::verification_error)
-//
-// Authority: sandbox/docs/design/BT-3_design_v1.0.md,
-//            sandbox/docs/design/BT-3_requirements_v1.0.md.
 
 #ifndef VCP_BTFEM_CONSTANTS_INVERSE_INEQUALITY_HPP
 #define VCP_BTFEM_CONSTANTS_INVERSE_INEQUALITY_HPP
@@ -84,7 +76,7 @@ namespace btfem {
 namespace constants {
 
 // ---------------------------------------------------------------------------
-// inverse_inequality_h01_bound (design 2.2 / 3.1): upper bound of lambda_h.
+// inverse_inequality_h01_bound: upper bound of lambda_h.
 //   Th : bfem mesh, D in {2, 3}
 //   n  : degree of the conforming P^n space (n >= 1)
 // ---------------------------------------------------------------------------
@@ -123,13 +115,13 @@ T inverse_inequality_h01_bound(const vcp::bfem::mesh<D, T>& Th, int n) {
     Sr.finalize();
     Mr.finalize();
 
-    // 5. densify (matrix<T, DP>::operator=(const spmatrix&), bfem CM-1R R2)
+    // 5. densify (matrix<T, DP>::operator=(const spmatrix&))
     vcp::matrix<T, DP> K;
     vcp::matrix<T, DP> U;
     K = Sr;
     U = Mr;
 
-    // 6. exact symmetrisation by intersection (bfem CM-1R R7); an empty
+    // 6. exact symmetrisation by intersection; an empty
     //    intersection raises vcp::verification_error inside compsym
     vcp::compsym(K);
     vcp::compsym(U);

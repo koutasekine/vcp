@@ -5,13 +5,13 @@
 //
 // vcp/tsparse/tsparse_honest_termination.hpp
 //
-// EIG-1 F-3/F-4/F-5: honest termination の唯一のコア実装(EIG-0 C-1/C-2)。
-// TRL・公開 lanczos・shift-invert 経路はこのコアを共用する(コピー禁止)。
-// tsparse_restart.hpp には ritz_pair/locked_pair 版の thin overload があり、
-// 本ヘッダのコアに委譲する。
+// The single core implementation of the termination check.
+// The TRL, public lanczos, and shift-invert paths share this core (do not copy it).
+// tsparse_restart.hpp has thin overloads for ritz_pair/locked_pair, which
+// delegate to the core in this header.
 //
-// 依存は tsparse_scalar / tsparse_eigs / tsparse_eigen_selection のみ
-// (tsparse_lanczos.hpp から include しても spmatrix.hpp への循環を作らない)。
+// Depends only on tsparse_scalar / tsparse_eigs / tsparse_eigen_selection
+// (including it from tsparse_lanczos.hpp creates no include cycle to spmatrix.hpp).
 
 #pragma once
 
@@ -31,23 +31,22 @@ namespace vcp {
 namespace tsparse {
 
 // ---------------------------------------------------------------------------
-// honest_termination_check_   (EIG-1 F-3-1 / F-4; EIG-0 C-2 の実装コア)
+// honest_termination_check_
 //
-// converged 宣言の直前に呼ぶ、唯一の honest stopping rule 実装。
+// The single implementation of the stopping rule, called just before declaring converged.
 //
-// 返却予定集合(locked_values の target 順 prefix k)の最悪値より target 側
-// (内側)に、未収束の active 候補が「certainly に」存在する場合 false を返す
-// (終了保留)。それ以外は true(見えている矛盾はない — 正直に終了してよい)。
+// Returns false (termination withheld) when a not-converged active candidate "certainly" exists
+// on the target side (inside) of the worst value of the set to be returned (the prefix k of
+// locked_values in target order). Otherwise true (no visible contradiction -- termination is allowed).
 //
-// 比較規約(GT1 P1 / EIG-1 B-16): T の素の比較演算は interval では certainly
-// 比較である。継続(false)側に倒すのは「内側と保証できる未収束候補がある」
-// 場合のみで、indeterminate は終了許可(true)側に落ちる。
-// (EIG-T1 P6a: 終了時の厳密残差検査 residual_acceptance_check_ は EIG-T1 で
-//  どこからも呼ばれなくなり削除した。converged は各ソルバー自身の判定である。)
+// Comparison convention: the plain comparison operators of T are certainly
+// comparisons for interval. The result falls to the continue (false) side only when "there is a
+// not-converged candidate that is verified to be inside"; indeterminate falls to the allow-termination (true) side.
+// (converged is the decision of each solver itself.)
 //
-// 注意: これは EIG-0 C-4 の通り完全性の保証ではない。「現在の部分空間に見えて
-// いる矛盾を無視しない」という規則である。呼び出し側は freshness(候補集合が
-// 現在の locked prefix を知る部分空間で計算されたこと)を別途保証すること。
+// Note: this is not a verification of completeness. It is the rule "do not ignore a contradiction
+// that is visible in the current subspace". The caller must separately ensure freshness (that the
+// candidate set was computed in a subspace that knows the current locked prefix).
 // ---------------------------------------------------------------------------
 template <class T>
 bool honest_termination_check_(
@@ -62,12 +61,12 @@ bool honest_termination_check_(
 	typedef std::complex<real_type> complex_type;
 
 	if (k == 0) return true;
-	// 返却数が k に満たないままの converged 宣言は正直でない(呼び出し側の
-	// 数え間違いに対する防波堤)。
+	// A converged declaration with fewer than k values to return is not allowed (a guard
+	// against miscounting on the caller side).
 	if (locked_values.size() < k) return false;
 
-	// 返却予定 prefix k の最悪値: locked を target 順に並べた k 番目。
-	// 順序は返却時と同じ選択関数(select_eigen_indices_from_real)を使う。
+	// Worst value of the prefix k to be returned: the k-th of locked in target order.
+	// The order uses the same selection function as at return time (select_eigen_indices_from_real).
 	const std::vector<std::size_t> order =
 		vcp::tsparse_eigen_selection::select_eigen_indices_from_real(
 			locked_values, locked_values.size(), target, shift);
@@ -85,11 +84,11 @@ bool honest_termination_check_(
 		(active_values.size() < active_converged.size())
 			? active_values.size() : active_converged.size();
 	for (std::size_t i = 0; i < n_active; i++) {
-		if (active_converged[i]) continue;   // 収束済み候補はロック側で扱う(F-1)
+		if (active_converged[i]) continue;   // converged candidates are handled on the lock side
 		const real_type key = vcp::tsparse_eigen_selection::target_distance(
 			complex_type(vcp::tsparse_scalar::real_part(active_values[i]), real_type(0)),
 			target, shift);
-		// certainly-inner のときのみ継続側(false)に倒す
+		// fall to the continue side (false) only when certainly-inner
 		const bool certainly_inner = prefer_large ? (key > worst_key)
 		                                          : (key < worst_key);
 		if (certainly_inner) return false;
@@ -98,17 +97,17 @@ bool honest_termination_check_(
 }
 
 // ---------------------------------------------------------------------------
-// honest_termination_check_complex_   (EIG-3 D3-3。B-22 例外 (ii) の「追加」)
+// honest_termination_check_complex_
 //
-// 複素候補対応の C-2 検査。実装は上の real 版と同一の certainly-inner 規則で、
-// 候補の target 計量のみ複素値 (re, im) で取る(algebraic 系 = 実部、
-// magnitude 系 = hypot。tsparse_eigen_selection::target_distance に委譲)。
-// 返却集合(locked_values)は実のみ(EIG-3 D3-2: 複素対は converged で返さない)。
+// Termination check that supports complex candidates. The implementation is the same certainly-inner
+// rule as the real version above; only the target metric of a candidate is taken on the complex value (re, im)
+// (algebraic targets = real part, magnitude targets = hypot. Delegated to tsparse_eigen_selection::target_distance).
+// The returned set (locked_values) is real only (complex pairs are not returned as converged).
 //
-// 挙動不変の保証: active_imag が全ゼロのとき本関数は real 版
-// honest_termination_check_ と同一判定を返す(ks_units 群 [4a] が機械証明)。
-// 既存 real 版は無変更であり、EIG-1 完了経路(TRL/lanczos/si_lanczos)は
-// 本オーバーロードを呼ばない。
+// When active_imag is all zero, this function returns the same decision as the real version
+// honest_termination_check_.
+// The TRL/lanczos/si_lanczos paths do not call
+// this overload.
 // ---------------------------------------------------------------------------
 template <class R>
 bool honest_termination_check_complex_(
@@ -152,18 +151,18 @@ bool honest_termination_check_complex_(
 }
 
 // ---------------------------------------------------------------------------
-// honest_termination_check_complex_pairs_   (EIG-4 T-3。純追加 — 既存 2 関数は不変)
+// honest_termination_check_complex_pairs_
 //
-// 返却集合(locked)に複素共役対を含む場合の C-2 検査。locked の各項目は
-// 実固有値(im = 0、1 スロット)または複素対(im > 0 の代表 1 エントリ、
-// 2 スロット)。worst key は「target 順に並べた locked をスロット数 k_slots
-// まで埋めたときの最後の項目」の target_distance(complex(re, im))。
-// active 側の certainly-inner 規則は honest_termination_check_complex_ と同一。
+// Termination check for the case where the returned set (locked) contains complex conjugate pairs. Each item
+// of locked is a real eigenvalue (im = 0, 1 slot) or a complex pair (one representative entry with im > 0,
+// 2 slots). The worst key is the target_distance(complex(re, im)) of "the last item when locked, in target
+// order, is filled up to the slot count k_slots".
+// The certainly-inner rule on the active side is the same as honest_termination_check_complex_.
 //
-// 順序付けは半順序許容の自前選択ループで行う(P6: モジュールスカラー R を
-// std::sort 等の SWO 前提アルゴリズムに渡さない)。比較は certainly であり、
-// indeterminate は「より優先とは言えない」側に落ちる(選択が保守化するだけで
-// 嘘側には倒れない — 最終防衛は C-1 の厳密残差)。
+// The ordering is done by an own selection loop that tolerates a partial order (the module scalar R is not
+// passed to algorithms that assume a strict weak ordering (SWO), such as std::sort). The comparisons are certainly, and
+// indeterminate falls to the "cannot be said to be preferred" side (the selection only becomes more conservative
+// and never falls to the side of a false claim -- the last defense is the exact residual).
 // ---------------------------------------------------------------------------
 template <class R>
 bool honest_termination_check_complex_pairs_(
@@ -185,7 +184,7 @@ bool honest_termination_check_complex_pairs_(
 		(target == eig_target::largest_magnitude ||
 		 target == eig_target::largest_algebraic);
 
-	// locked 項目の key とスロット数
+	// key and slot count of each locked item
 	const std::size_t m = locked_real.size();
 	std::vector<R> key(m, R(0));
 	std::vector<std::size_t> slots(m, 1);
@@ -196,9 +195,9 @@ bool honest_termination_check_complex_pairs_(
 		if (locked_imag[i] > R(0)) slots[i] = 2;
 		total_slots += slots[i];
 	}
-	if (total_slots < k_slots) return false;   // 返却不足のままの宣言は不正直
+	if (total_slots < k_slots) return false;   // a declaration with too few values to return is not allowed
 
-	// target 順の自前選択(P6 準拠の線形走査。同格は最小インデックス)
+	// own selection in target order (linear scan. Ties go to the smallest index)
 	std::vector<bool> used(m, false);
 	std::size_t filled = 0;
 	R worst_key = R(0);
@@ -212,7 +211,7 @@ bool honest_termination_check_complex_pairs_(
 			                                 : (key[i] < key[best]);
 			if (better) best = i;
 		}
-		if (best == m) break;   // 全消費(total_slots 検査済みなので到達しない)
+		if (best == m) break;   // all consumed (not reached, because total_slots was checked)
 		used[best] = true;
 		filled += slots[best];
 		worst_key = key[best];
@@ -235,12 +234,12 @@ bool honest_termination_check_complex_pairs_(
 }
 
 // ---------------------------------------------------------------------------
-// locked_prefix_indices_   (EIG-1 F-3-1 / F-4 の freshness ガード用ヘルパ)
+// locked_prefix_indices_   (helper for the freshness guard)
 //
-// 返却予定の target 順 prefix k を構成する locked インデックス(昇順)。
-// 「現在の部分空間が最後の prefix 変化より後に構築されたか」の判定に使う。
-// prefix 外のロックはこの集合を変えないため、外側候補の逐次ロックが
-// 検証を永遠に再要求する事態(暴走)を防ぐ。
+// The locked indices (ascending order) that form the target-order prefix k to be returned.
+// Used to decide "whether the current subspace was built after the last change of the prefix".
+// A lock outside the prefix does not change this set, which prevents successive locks of outer
+// candidates from requesting the verification again forever (runaway).
 // ---------------------------------------------------------------------------
 template <class T>
 std::vector<std::size_t> locked_prefix_indices_(
@@ -258,30 +257,27 @@ std::vector<std::size_t> locked_prefix_indices_(
 }
 
 // ---------------------------------------------------------------------------
-// EIG-4 T-4 (D4-4、R-1 改訂式): 改訂 C-1 受理スケールの唯一の定義(B-29:
-// scale 定義の分散・重複を禁止。ソルバー側での再定義は不可)。
+// The single definition of the acceptance scale of the residual (scattered or duplicated
+// scale definitions are forbidden. It must not be redefined on the solver side).
 //
-//   scale(|θ|, ‖A‖_est) = max(1 + |θ|, ‖A‖_est)
+//   scale(|theta|, ||A||_est) = max(1 + |theta|, ||A||_est)
 //
-// EIG-T1 P6a: この scale を使っていた終了時の受理関数
-// (residual_acceptance_check_scaled_ と dispatch 層の最終ゲート)は削除した。
-// 現在の利用者は Krylov-Schur の核に渡す λ 形式のロックのゲート
-// (spmats_eigs.hpp の KsLambdaGate)で、判定は res_abs ≤ tol·scale。
+// It is used by the lambda-form lock gate passed to the Krylov-Schur core
+// (KsLambdaGate in spmats_eigs.hpp); the criterion is res_abs <= tol*scale.
 //
-// ‖A‖_est の経路別定義(この 1 箇所に集約・文書化):
-//   - 行列を所持する dispatch 層(λ 形式のロックのゲート): ‖A‖∞ の厳密値
-//     (O(nnz)、決定的)
-//   - TRL(apply 抽象、行列非所持): 実行全体で観測した射影 3 重対角の
-//     ∞ ノルム走行最大 max_i(|β_{i-1}| + |α_i| + |β_i|)。|α_i|,|β_i| ≤ ‖A‖₂
-//     より高々 3‖A‖₂(対称では ≤ 3‖A‖∞)の決定的推定であり、‖A‖∞ の厳密値
-//     とは一致しない(経路間で scale 値は同一でない — G-1.1 R-1 付記)。
-//     追加 apply ゼロ・実行軌跡不変。
-//   - KS ドライバの実行中受理は従来 scale(1 + |θ|)のまま(契約より厳しい
-//     側は C-1 の含意を破らない。実行中受理の緩和は実行軌跡と mv を変え
-//     v1 に宣言外差分を作るため行わない — 遷移許容集合文書 §3)
-//   - dense 経路は従来の受理スケール(max(tol, tol·10n))を維持(既存定義の
-//     踏襲。EIG-0 C-1 の「各ソルバーの既存定義を文書化」条項)
+// Definition of ||A||_est per path (gathered and documented in this one place):
+//   - dispatch layer that holds the matrix (lambda-form lock gate): the exact value of ||A||_inf
+//     (O(nnz), deterministic)
+//   - TRL (apply abstraction, does not hold the matrix): the running maximum of the inf norm of the
+//     projected tridiagonal observed over the whole run, max_i(|beta_{i-1}| + |alpha_i| + |beta_i|). Since
+//     |alpha_i|,|beta_i| <= ||A||_2, this is a deterministic estimate of at most 3||A||_2 (<= 3||A||_inf when
+//     symmetric), and it does not equal the exact value of ||A||_inf (the scale values are not the same across paths).
+//     No additional apply, and the trajectory of the run is unchanged.
+//   - the in-run acceptance of the KS driver stays at scale (1 + |theta|) (the side stricter than the
+//     contract does not break the implication of the acceptance condition)
+//   - the acceptance scale of the dense path is max(tol, tol*10n)
 // ---------------------------------------------------------------------------
+// Internal use only; not meant to be called by users.
 template <class R>
 R c1_revised_scale_(const R& theta_abs, const R& anorm_est)
 {
@@ -291,17 +287,16 @@ R c1_revised_scale_(const R& theta_abs, const R& anorm_est)
 }
 
 // ---------------------------------------------------------------------------
-// EIG-8 T-2 (D8-2、G-0.1 承認): 一般化 C-1 受理スケールの唯一の定義(B-48:
-// ローカル再実装禁止。ソルバー側での再定義は不可)。
+// The single definition of the acceptance scale of the generalized problem (local reimplementation
+// is forbidden. It must not be redefined on the solver side).
 //
-//   scale(|θ|, ‖A‖_est, ‖B‖_est) = max(1 + |θ|, ‖A‖_est + |θ|·‖B‖_est)
+//   scale(|theta|, ||A||_est, ||B||_est) = max(1 + |theta|, ||A||_est + |theta|*||B||_est)
 //
-// 一般化残差 r = ‖A x − θ B x‖ の後退安定床は ~eps·(‖A‖ + |θ|·‖B‖) であり、
-// 標準問題の改訂 scale と同じ由来。実装は標準ヘルパ c1_revised_scale_ の
-// 再利用で単一定義性を構造的に固定する。標準問題(B = I、‖B‖ 項なし)は
-// bnorm_est = 0 の特殊化として c1_revised_scale_ と bit 一致で退化する
-// (G-0.1 承認事項 c。d17b2ks_units t7 で bit 一致をテスト固定)。
-// ‖A‖_est・‖B‖_est は ‖·‖∞ の厳密値(dispatch 層規約と同一)を渡すこと。
+// The backward-stability floor of the generalized residual r = ||A x - theta B x|| is ~eps*(||A|| + |theta|*||B||),
+// which has the same origin as the revised scale of the standard problem. The implementation reuses the standard
+// helper c1_revised_scale_, which fixes the single definition structurally. The standard problem (B = I, no ||B|| term)
+// degenerates, as the specialization bnorm_est = 0, to a bit-identical match with c1_revised_scale_.
+// Pass the exact values of ||.||_inf for ||A||_est and ||B||_est (the same as the dispatch-layer convention).
 // ---------------------------------------------------------------------------
 template <class R>
 R c1_generalized_scale_(const R& theta_abs, const R& anorm_est, const R& bnorm_est)
@@ -310,18 +305,18 @@ R c1_generalized_scale_(const R& theta_abs, const R& anorm_est, const R& bnorm_e
 }
 
 // ---------------------------------------------------------------------------
-// EIG-8 R4(停止報告裁定 s-2、必須併設): 返却対の複製方向監査(検出のみ)。
+// Audit of duplicated directions among the returned pairs (detection only).
 //
-// 幽霊複製(単純固有値の 2 重返却 — D8-1 欠陥の嘘クラス)の署名は「返却
-// ベクトル対の近平行(|cos| ≈ 1 − 方向誤差² ≈ 1 − 1e-12)」である。
-// 真の多重度コピー(直交系)や正当な非直交固有系(非正規・B≠I)の |cos| は
-// 1 − 1e-6 に達しない(κ(B) ~ 1e6 級の極端な系のみ誤検出し得るが、その場合も
-// demote-only = 正直 NONCONV 側 — 嘘には倒れない)。
-// 全対 Gram 検査(値グループ化より強い)。しきい値 1 − 1e-6 は幽霊署名
-// (1 − 1e-12)と正当対の両側に ~6 桁のマージン。
-// 比較は失敗側ゲート(GT1 P1: !(x < thr) — interval の不確定は検出側 =
-// demote 側に倒れる)。呼び出し側は検出時に converged=false へ降格するのみ
-// (間引き・自動修復は C-3 抵触で禁止 — 裁定 s-2)。
+// The signature of a ghost duplicate (a simple eigenvalue returned twice) is "a pair of returned
+// vectors that is nearly parallel (|cos| ~= 1 - direction error^2 ~= 1 - 1e-12)".
+// The |cos| of true multiplicity copies (orthogonal system) or of a legitimate non-orthogonal eigensystem
+// (non-normal, B!=I) does not reach 1 - 1e-6 (only an extreme system of the kappa(B) ~ 1e6 class can be
+// falsely detected, and even then the result is demote-only = the NONCONV side -- never a false claim).
+// All-pairs Gram check (stronger than grouping by value). The threshold 1 - 1e-6 has a margin of ~6 digits
+// on both sides, to the ghost signature (1 - 1e-12) and to legitimate pairs.
+// The comparison is a failure-side gate (!(x < thr) -- an indeterminate interval falls to the detection side =
+// the demote side). On detection the caller only demotes to converged=false
+// (no thinning, no automatic repair).
 // ---------------------------------------------------------------------------
 template <class T>
 bool returned_pair_duplicate_direction_found_(
@@ -340,7 +335,7 @@ bool returned_pair_duplicate_direction_found_(
 			const R c = vcp::tsparse_scalar::abs_value(
 				vcp::tsparse_scalar::real_dot_value(eigenvectors[i], eigenvectors[j]))
 				/ (ni * nj);
-			if (!(c < thr)) return true;   // 失敗側ゲート(P1)
+			if (!(c < thr)) return true;   // failure-side gate
 		}
 	}
 	return false;

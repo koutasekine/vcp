@@ -1,6 +1,5 @@
 // vcp/bfem/bound_traits_kv.hpp
-// Layer 1: opt-in bound_traits specialization for kv::interval<F>
-// (L1 external design v0.3, section 8.3).
+// Layer 1: opt-in bound_traits specialization for kv::interval<F>.
 //
 // Specialization contract: after the scan, acc encloses the true minimum
 // (resp. maximum) coefficient value. With intervals [a,b], [c,d] the running

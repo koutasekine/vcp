@@ -2,7 +2,7 @@
 
 この文書では、VCP Library のエラーの知らせ方を説明します。VCP Library の
 エラーは例外で知らせます。疎行列の分解などの一部の関数は、例外の代わりに
-status を返す版も持ちます。
+status を返す関数もあります。
 
 ## 例外の階層
 
@@ -82,15 +82,15 @@ try {
 
 ## 例外を投げる関数と status を返す関数
 
-疎行列 `vcp::spmatrix` の多くの操作には、例外を投げる版と、名前が
-`_with_info` で終わる版があります。
+疎行列 `vcp::spmatrix` の多くの操作には、例外を投げる関数と、名前が
+`_with_info` で終わる関数があります。
 
-| 版 | 失敗したとき |
+| 関数 | 失敗したとき |
 | --- | --- |
-| 例外を投げる版(`solve`、`ldl`、`lu`、`chol`、`inertia`、`eigs` など) | 例外を投げます |
-| `_with_info` 版(`solve_with_info`、`ldl_with_info` など) | 例外を投げず、結果の `status` または `converged` で知らせます |
+| 例外を投げる関数(`solve`、`ldl`、`lu`、`chol`、`inertia`、`eigs` など) | 例外を投げます |
+| `_with_info` の関数(`solve_with_info`、`ldl_with_info` など) | 例外を投げず、結果の `status` または `converged` で知らせます |
 
-例外を投げる版が投げる例外は次の通りです。
+例外を投げる関数が投げる例外は次の通りです。
 
 | 操作 | 例外 |
 | --- | --- |
@@ -98,11 +98,11 @@ try {
 | `ldl`、`lu`、`chol`、`inertia`、`lu_solve` などで status が `success` 以外 | `vcp::numerical_error` |
 | `lu_solve`、`lu_inverse_row` で、因子・置換・右辺のサイズ(または行番号)が合わない | `vcp::dimension_error` |
 
-`_with_info` 版でも、行列が正方でない、右辺のサイズが合わないといった
+`_with_info` の関数でも、行列が正方でない、右辺のサイズが合わないといった
 誤った使い方には例外を投げます(`vcp::dimension_error` など)。
 
 区間疎行列の policy `vcp::spimats<T>` は例外です。精度保証に失敗したときは、
-`_with_info` 版でも `vcp::verification_error` を投げます。詳しくは
+`_with_info` の関数でも `vcp::verification_error` を投げます。詳しくは
 [spmatrix.md](spmatrix.md) の「`spimats` の詳細」を参照してください。
 
 status の値と意味は、それぞれの関数の説明を参照してください。

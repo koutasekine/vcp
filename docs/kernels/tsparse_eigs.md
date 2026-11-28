@@ -51,7 +51,7 @@ thick-restart Lanczos 法が使えない要素型(`kv::interval` など、
 | `shift_invert_lanczos`、`shift_invert_arnoldi` | shift-invert 型 |
 | `dense_fallback_explicit` | 密行列の解法 |
 
-前処理 M を渡す版では、shift-invert 型の内側の線形方程式の解法に M を
+前処理 M を渡す呼び出し方では、shift-invert 型の内側の線形方程式の解法に M を
 使います。shift を使わない `auto_select` では、前処理に対応していないことを
 結果で返します。
 

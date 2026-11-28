@@ -4,27 +4,25 @@
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 //
 // spmats_fsai.hpp
-// Policy-layer types for the static FSAI factored sparse approximate inverse
-// (FSAI-1): sqrt-free factor triple R ~ A^{-1} = P U D^{-1} U^T P^T after
+// Policy-layer types for the static FSAI factored sparse approximate inverse:
+// sqrt-free factor triple R ~ A^{-1} = P U D^{-1} U^T P^T after
 // [JFSG15] (C. Janna, M. Ferronato, F. Sartoretto, G. Gambolati, "FSAIPACK:
 // A Software Package for High-Performance Factored Sparse Approximate
 // Inverse Preconditioning", ACM TOMS 41(2), Art. 10, 2015).  Types:
-// fsai_status (+to_string) / fsai_options<T> / fsai_result<T,Index> (design
-// fsai_design_v0.md SS2.1).
+// fsai_status (+to_string) / fsai_options<T> / fsai_result<T,Index>.
 // This file is included by spmats.hpp BEFORE the spmats class body (the
 // types appear in policy method signatures).  The out-of-line policy method
 // definitions live in spmats_base/spmats_fsai_impl.hpp (included after the
 // class body, like spmats_ainv_impl.hpp).
 //
-// This header also hosts the sparse-layer OpenMP guard macro (design SS6.1;
-// first OpenMP use in the sparse policy layer, bfem 7c generation mirrored
-// from vcp/bfem/fe_space.hpp L45-56 with the VCP_SPMATS_* names) so it is
+// This header also hosts the sparse-layer OpenMP guard macro (mirrored
+// from vcp/bfem/fe_space.hpp with the VCP_SPMATS_* names) so it is
 // available to any spmats_base implementation header.
 
 #ifndef VCP_SPMATS_FSAI_HPP
 #define VCP_SPMATS_FSAI_HPP
 
-// --- sparse-layer OpenMP guard (design SS6.1, bfem 7c generation) ---------
+// --- sparse-layer OpenMP guard -----------------------------------------
 // VCP_NOMP        : global kill switch (implies VCP_SPMATS_NOMP)
 // VCP_SPMATS_NOMP : sparse-layer kill switch
 // VCP_SPMATS_USE_OPENMP : 0/1, the ONLY symbol implementation code tests
@@ -43,16 +41,16 @@
 #include <cstddef>
 
 #include <vcp/tsparse/tsparse_scalar.hpp>
-#include <vcp/tsparse/tsparse_sparse_chol.hpp>   // sparse_chol_ordering (reused enum, F-D8)
+#include <vcp/tsparse/tsparse_sparse_chol.hpp>   // sparse_chol_ordering (reused enum)
 
 namespace vcp {
 
 // fsai_status: non-throwing status of the FSAI construction / apply /
-// residual-norm-estimate entry points (design SS1.2: numerical events --
+// residual-norm-estimate entry points (numerical events --
 // tiny pivots, non-SPD input, singular input -- are NEVER a failure status;
 // pivot lifting is applied silently and reported through the result
-// diagnostics, F-D3/F-D4).  Independent enum, NOT shared with ainv_status
-// (module independence, design OPEN-F10; the three values are isomorphic).
+// diagnostics).  Independent enum, NOT shared with ainv_status
+// (module independence; the three values are isomorphic).
 enum class fsai_status {
     success,        // outputs are valid (pivot modifications included)
     invalid_input,  // non-square input / dimension mismatch / bad perm /
@@ -69,10 +67,10 @@ inline const char* fsai_status_to_string(fsai_status s) {
     return "unknown";
 }
 
-// fsai_options<T>: static-FSAI controls (design SS2.1).  All tolerances are
+// fsai_options<T>: static-FSAI controls.  All tolerances are
 // REAL-typed and T-dependent constants come from decimal_power_negative (no
 // double literals).  The ordering enum is the chol/ldl one reused as-is
-// (F-D8: same four choices natural / rcm / amd / nested_dissection; the
+// (same four choices natural / rcm / amd / nested_dissection; the
 // perm convention is also chol's: new->old, P(p[k],k) = 1).
 template <class T>
 struct fsai_options {
@@ -84,41 +82,41 @@ struct fsai_options {
                                       // when building A' (implemented as the
                                       // squared comparison |a_ij|^2 <
                                       // tau_pre^2*|a_ii|*|a_jj| -- sqrt-free
-                                      // equivalent form, design OPEN-F2).
+                                      // equivalent form).
                                       // 0 = no prefilter.
     real_type   max_density;          // mu_max: recursion stops once
                                       // nnz(B_i) >= mu_max*nnz(A).  0 = unlimited.
 
-    // --- ordering (F-D8; FSAI is built for P^T A P) ---
+    // --- ordering (FSAI is built for P^T A P) ---
     sparse_chol_ordering ordering;    // auto_select resolves to natural here
                                       // (conservative FSAI default; NOT chol's
-                                      // auto->amd, design OPEN-F3 / OPEN-F13)
+                                      // auto->amd)
 
     // --- post-filtration ([JFSG15] Algorithm 5) ---
     real_type   postfilter_tolerance;      // tau_post: drop |g_ij| < tau_post*||g_i||_2
                                            // (off-diagonal only).  0 = off.
     std::size_t postfilter_max_nnz_per_row; // mmax, unit diagonal not counted.  0 = unlimited.
 
-    // --- row-solve safeguarding (F-D3/F-D4, AINV SS4.3 thinking) ---
+    // --- row-solve safeguarding ---
     real_type   pivot_small_threshold;   // |p| <= this -> sign-preserving lift
     real_type   pivot_lift_value;        // lifted pivot magnitude
 
     fsai_options()
-        : pattern_power(1),                                                   // provisional (design v0 OPEN-F1)
-          prefilter_tolerance(real_type(0)),                                  // provisional (design v0 OPEN-F1)
-          max_density(real_type(5)),                                          // provisional (design v0 OPEN-F1)
-          ordering(sparse_chol_ordering::natural),                            // provisional (design v0 OPEN-F3)
-          postfilter_tolerance(real_type(0)),                                 // provisional (design v0 OPEN-F4)
-          postfilter_max_nnz_per_row(0),                                      // provisional (design v0 OPEN-F4)
+        : pattern_power(1),                                                   // provisional
+          prefilter_tolerance(real_type(0)),                                  // provisional
+          max_density(real_type(5)),                                          // provisional
+          ordering(sparse_chol_ordering::natural),                            // provisional
+          postfilter_tolerance(real_type(0)),                                 // provisional
+          postfilter_max_nnz_per_row(0),                                      // provisional
           pivot_small_threshold(
-              vcp::tsparse_scalar::decimal_power_negative<real_type>(14)),    // provisional (design v0 OPEN-F5)
+              vcp::tsparse_scalar::decimal_power_negative<real_type>(14)),    // provisional
           pivot_lift_value(
-              vcp::tsparse_scalar::decimal_power_negative<real_type>(3)) {}   // provisional (design v0 OPEN-F5)
+              vcp::tsparse_scalar::decimal_power_negative<real_type>(3)) {}   // provisional
 };
 
 // fsai_result<T,Index>: status + integer diagnostics only (U / D / perm are
-// out parameters of policy_fsai_with_info).  All diagnostics are advisory
-// (F-D4).  R = P U D^{-1} U^T P^T is never materialized.
+// out parameters of policy_fsai_with_info).  All diagnostics are advisory.
+// R = P U D^{-1} U^T P^T is never materialized.
 template <class T, class Index>
 struct fsai_result {
     fsai_status status;
@@ -130,9 +128,7 @@ struct fsai_result {
     Index n_postfilter_dropped;     // components rejected by post-filtration
     Index n_postfilter_restore_skipped;  // rows whose D-scale restoration was
                                          // skipped because 1 + eps^T A eps was
-                                         // not certified positive (design SS3.5;
-                                         // field added over the SS2.1 draft --
-                                         // OPEN-F13 in the completion report)
+                                         // not certified positive
 
     fsai_result()
         : status(fsai_status::internal_error),

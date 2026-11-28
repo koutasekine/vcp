@@ -566,7 +566,7 @@ ondemand_l2_projection_constant_sq(const T vertices[D + 1][D], int d,
         txt += keystr;
         txt += "\n        //   vertices: ";
         txt += vstr;
-        txt += "\n        // source: CONST-B2b ondemand on ";
+        txt += "\n        // source: ondemand on ";
         txt += host;
         txt += " ";
         txt += datebuf;

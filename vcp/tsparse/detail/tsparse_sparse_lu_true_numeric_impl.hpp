@@ -3,30 +3,24 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-8R.5.5: A_eff-origin true numeric supernodal factorization -- internal implementation.
+// A_eff-origin true numeric supernodal factorization -- internal implementation.
 //
 // This file owns the numeric source switch for method=supernodal.
 //
 // Contract:
 //   panel_values / U_segments are initialized from A_eff (NOT from CSC L/U).
-//   §17.2(A) and §17.2(B) are run in topological (per-supernode) interleaved order.
+//   The panel update and the within-panel factorization are run in topological (per-supernode) interleaved order.
 //   On success: storage.true_numeric_source = true.
 //               storage.numeric_source_kind = a_eff_true_numeric.
 //   On failure: panel_values / U_segments.values may be modified in-place
 //               (zeroed and scatter-filled from A_eff before the failure point).
 //               However, true_numeric_source remains false, and native solve
 //               is disabled (CSC fallback remains in effect).
-//               This is an in-place may-modify contract (SLU-8R.5.5.2 Option B).
-//               See sandbox/docs/reviews/SLU8R55_numeric_source_switch_review.md.
+//               This is an in-place may-modify contract.
 //
-// PROHIBITIONS (§25):
-//   dense_kernel::getrf MUST NOT be called for pivot search in §17.2(B).
+// PROHIBITIONS:
+//   dense_kernel::getrf MUST NOT be called for pivot search in the within-panel factorization.
 //   within_panel_factorization uses explicit select_threshold_pivot (no getrf).
-//
-// Gate 6 status: PASS candidate only.
-//   Full Gate 6 confirmation requires SLU-8R.6 review.
-//   issue_SLU8_contract_violation.md: OPEN.
-//   SLU-8 full conformance: NOT claimed.
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER:
 //   - supernodal_lu_storage<T, Index>, supernode_desc<Index>, csc_storage<T, Index>
@@ -168,7 +162,7 @@ bool initialize_supernodal_from_a_eff(
 // ---------------------------------------------------------------------------
 // factorize_within_panel_single
 //
-// Applies §17.2(B) to a single supernode j.
+// Applies the within-panel factorization to a single supernode j.
 // Reuses the building-block functions from within_panel_factor_impl.hpp:
 //   gather_within_panel_workspace, select_threshold_pivot,
 //   apply_within_panel_row_swap, scale_pivot_column,
@@ -225,7 +219,7 @@ bool factorize_within_panel_single(
             work.values[static_cast<std::size_t>(c * work.ld + c)];
         const real_type abs_pv = scalar_pol::abs_value(actual_pivot);
 
-        // SLU-GT1 D3 (certified-only): pivots whose magnitude cannot be
+        // Certified-only: pivots whose magnitude cannot be
         // certified positive (interval containing 0) are skipped BEFORE the
         // division in scale_pivot_column.  Identical to <= for ordered types.
         if (!(abs_pv > opt.zero_tolerance)) {
@@ -255,7 +249,7 @@ bool factorize_within_panel_single(
 //   abs_res = ||L*U - A_eff||_F
 //   rel_res = abs_res / max(1.0, ||A_eff||_F)
 //
-// SLU-8R.8: this dense O(n^3) path is RETAINED ONLY as a small-n correctness
+// This dense O(n^3) path is RETAINED ONLY as a small-n correctness
 // reference for the dense-vs-sparse cross-check (see
 // compute_supernodal_lu_residual_sparse). It is NOT used on the production
 // acceptance path. Production residual checking is scalable and never skipped
@@ -264,8 +258,8 @@ bool factorize_within_panel_single(
 // it returns false and the caller MUST use the sparse variant.
 //
 // NOTE: this is a requirement-set arithmetic residual sanity check (Frobenius
-// norm), not a rigorous error bound.  SLU-GT1 D7: retained (dead on the
-// production path) and T-generic like the sparse variant.
+// norm), not a rigorous error bound.  It is unused on the
+// production path and is T-generic like the sparse variant.
 // ---------------------------------------------------------------------------
 static const std::size_t sn_residual_dense_reference_n_max = 200u;
 
@@ -321,10 +315,10 @@ bool compute_supernodal_lu_residual(
                 const T val = col_data[r];
 
                 if (new_row <= new_col) {
-                    // On or above diagonal → U entry
+                    // On or above diagonal -> U entry
                     U[snc * sn + snr] = val;
                 } else {
-                    // Below diagonal → L multiplier
+                    // Below diagonal -> L multiplier
                     L[snc * sn + snr] = val;
                 }
             }
@@ -390,7 +384,7 @@ bool compute_supernodal_lu_residual(
     const R aeff_norm = sqrt(aeff_sq);
     // Certainly-> denominator selection: an interval overlapping 1 falls to
     // the exact R(1) side, so the division cannot hit a 0-containing
-    // denominator.  Verified property (SLU-GT1 D2) -- do not change.
+    // denominator.  Do not change.
     rel_res = abs_res / ((aeff_norm > R(1)) ? aeff_norm : R(1));
     return true;
 }
@@ -398,7 +392,7 @@ bool compute_supernodal_lu_residual(
 // ---------------------------------------------------------------------------
 // compute_supernodal_lu_residual_sparse  (PRODUCTION, SCALABLE)
 //
-// SLU-8R.8 B2: scalable sparse/column-accumulator residual checking that does
+// Scalable sparse/column-accumulator residual checking that does
 // NOT skip for large n. This is the production acceptance-path residual checker.
 //
 // Algorithm (column accumulator):
@@ -419,7 +413,6 @@ bool compute_supernodal_lu_residual(
 //   old_row = storage.row_perm[new_row]  (inverse used to scatter by column).
 // L and U are read from the SAME final supernodal storage (panel_values +
 // U_segments), so A_eff and L*U share one storage/permutation/scaling source.
-// This is the SLU-8R.7/R.7.1 invariant that prevents B1-type mismatch.
 //
 // Workspace is O(n): a dense `work` accumulator cleared via a `touched` list,
 // no dense n x n matrix is ever formed.
@@ -601,7 +594,7 @@ bool compute_supernodal_lu_residual_sparse(
     const RT aeff_norm = sqrt(aeff_sq);
     // Certainly-> denominator selection: an interval overlapping 1 falls to
     // the exact RT(1) side, so the division cannot hit a 0-containing
-    // denominator.  Verified property (SLU-GT1 D2) -- do not change.
+    // denominator.  Do not change.
     rel_res = abs_res / ((aeff_norm > RT(1)) ? aeff_norm : RT(1));
     return true;
 }
@@ -611,22 +604,18 @@ bool compute_supernodal_lu_residual_sparse(
 // ---------------------------------------------------------------------------
 // sparse_lu_factorize_supernodal_from_a_eff  (public, in namespace vcp)
 //
-// SLU-8R.5.5 primary driver: initializes supernodal storage from A_eff and
-// runs the interleaved §17.2(A)/(B) factorization.
+// Primary driver: initializes supernodal storage from A_eff and
+// runs the interleaved panel update / within-panel factorization.
 //
 // Returns supernodal_true_numeric_stats describing outcome.
 // On success: storage.true_numeric_source = true.
 // On failure: panel_values / U_segments.values may have been modified in-place
 //   (zeroed and scatter-filled from A_eff before the failure point).
-//   In-place may-modify contract (SLU-8R.5.5.2 Option B):
+//   In-place may-modify contract:
 //     - true_numeric_source remains false
 //     - native solve remains disabled
 //     - CSC fallback continues to be used
 //     - caller-visible production fac.solve() correctness is maintained via fallback
-//
-// GATE 6: PASS candidate.
-//   Full Gate 6 requires SLU-8R.6 conformance review.
-//   issue_SLU8_contract_violation.md: OPEN.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
 sparse_lu_detail::supernodal_true_numeric_stats<
@@ -646,14 +635,14 @@ sparse_lu_factorize_supernodal_from_a_eff(
     sparse_lu_detail::supernodal_true_numeric_stats<RT> stats;
     stats.attempted = true;
 
-    // SLU-8R.6.2: helper to set total_ticks on every return path without repetition.
+    // Helper to set total_ticks on every return path without repetition.
     // Zero is legitimate (clock resolution); no max(1,...) forced nonzero.
     const auto finish_total_ticks = [&]() {
         stats.total_ticks = static_cast<std::size_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now() - t_total_start).count());
-        // SLU-SN-OPT: pure factorization time excludes the post-factorization
-        // residual verification phase (design §17.2 line 894: "分解時間").
+        // Pure factorization time excludes the post-factorization
+        // residual verification phase.
         stats.factorization_ticks =
             (stats.total_ticks > stats.residual_ticks)
                 ? (stats.total_ticks - stats.residual_ticks) : 0u;
@@ -669,7 +658,7 @@ sparse_lu_factorize_supernodal_from_a_eff(
     const std::size_t nsup = storage.supernodes.size();
     const Index n = static_cast<Index>(storage.row_perm.size());
 
-    // SLU-SN-OPT: precompute col -> supernode map once (O(n)). Used to replace the
+    // Precompute col -> supernode map once (O(n)). Used to replace the
     // O(nsup^2) per-supernode scan in compute_panel_update_set with an O(#U-rows)
     // lookup. The resulting update set (and its ascending order) is identical, so
     // the numeric factorization is byte-identical.
@@ -705,9 +694,9 @@ sparse_lu_factorize_supernodal_from_a_eff(
     stats.values_initialized_from_csc_numeric = false;
 
     // ------------------------------------------------------------------
-    // Step 2: Interleaved §17.2(A) + §17.2(B) per supernode j
+    // Step 2: Interleaved panel update + within-panel factorization per supernode j
     // ------------------------------------------------------------------
-    // SLU-SN-OPT: one reusable scratch shared across all (k,j) panel updates,
+    // One reusable scratch shared across all (k,j) panel updates,
     // eliminating per-call heap allocation in apply_supernode_panel_update.
     // panel_work is also hoisted so its row_pos map (sized to n) is reused across
     // supernodes instead of reallocated per panel.
@@ -716,7 +705,7 @@ sparse_lu_factorize_supernodal_from_a_eff(
     for (std::size_t j = 0u; j < nsup; ++j) {
         const Index j_idx = static_cast<Index>(j);
 
-        // §17.2(A): panel update from completed k < j
+        // Panel update from completed k < j
         const auto t_sym0 = std::chrono::steady_clock::now();
         sparse_lu_detail::supernode_update_set<Index> uset =
             sparse_lu_detail::compute_panel_update_set(storage, j_idx, col_to_supernode);
@@ -731,7 +720,7 @@ sparse_lu_factorize_supernodal_from_a_eff(
 
             if (!work.valid) {
                 stats.status = supernodal_true_numeric_status::failed;
-                finish_total_ticks(); // SLU-8R.6.2: was missing — all return paths must set total_ticks
+                finish_total_ticks(); // all return paths must set total_ticks
                 return stats;
             }
 
@@ -749,7 +738,7 @@ sparse_lu_factorize_supernodal_from_a_eff(
             sparse_lu_detail::scatter_panel_workspace(
                 storage, j_idx, work, pu_stats);
 
-            // SLU-SN-OPT: §17.2(A) non-kernel time = block wall-clock minus the
+            // Panel update non-kernel time = block wall-clock minus the
             // dense-kernel adapter time accumulated inside the block.
             {
                 const std::size_t pa_total = static_cast<std::size_t>(
@@ -764,10 +753,10 @@ sparse_lu_factorize_supernodal_from_a_eff(
             stats.trsm_count                      += pu_stats.trsm_count;
             stats.gemm_count                      += pu_stats.gemm_count;
             stats.gemv_count                      += pu_stats.gemv_count;
-            // SLU-8R.6.1: accumulate §17.2(A) dense kernel timing into true-numeric stats.
+            // Accumulate panel update dense kernel timing into true-numeric stats.
             stats.panel_update_dense_kernel_ticks += pu_stats.dense_kernel_ticks;
             stats.dense_kernel_ticks              += pu_stats.dense_kernel_ticks;
-            // SLU-PERF: accumulate §17.2(A) dense-kernel FLOP + gemm shape.
+            // Accumulate panel update dense-kernel FLOP + gemm shape.
             stats.flop_trsm  += pu_stats.flop_trsm;
             stats.flop_gemm  += pu_stats.flop_gemm;
             stats.flop_gemv  += pu_stats.flop_gemv;
@@ -781,7 +770,7 @@ sparse_lu_factorize_supernodal_from_a_eff(
                 stats.gemm_dim_hist[hi] += pu_stats.gemm_dim_hist[hi];
         }
 
-        // §17.2(B): within-panel factorization for supernode j
+        // Within-panel factorization for supernode j
         const auto t_wp0 = std::chrono::steady_clock::now();
         sparse_lu_detail::within_panel_factor_stats wpf_j;
         bool completed_j = sparse_lu_detail::factorize_within_panel_single(
@@ -796,10 +785,10 @@ sparse_lu_factorize_supernodal_from_a_eff(
         }
 
         stats.ger_count += wpf_j.ger_count;
-        // SLU-8R.6.1: accumulate §17.2(B) dense kernel timing into true-numeric stats.
+        // Accumulate within-panel dense kernel timing into true-numeric stats.
         stats.within_panel_dense_kernel_ticks += wpf_j.dense_kernel_ticks;
         stats.dense_kernel_ticks              += wpf_j.dense_kernel_ticks;
-        // SLU-PERF: accumulate §17.2(B) ger FLOP.
+        // Accumulate within-panel ger FLOP.
         stats.flop_ger += wpf_j.flop_ger;
         stats.within_panel_count++;
 
@@ -815,7 +804,7 @@ sparse_lu_factorize_supernodal_from_a_eff(
     stats.supernodes_processed = nsup;
 
     // ------------------------------------------------------------------
-    // Step 3: Factorization residual check (SLU-8R.8 B2)
+    // Step 3: Factorization residual check
     //
     // Scalable sparse/column-accumulator residual checking. This path is NEVER
     // skipped (no n_max cutoff): large n is checked just like small n. An
@@ -838,7 +827,7 @@ sparse_lu_factorize_supernodal_from_a_eff(
 
         if (!checked) {
             // Sparse residual could not run (degenerate n / malformed CSC).
-            // Per SLU-8R.8: an unchecked residual MUST NOT be accepted as a
+            // An unchecked residual MUST NOT be accepted as a
             // residual-checked true-numeric source. true_numeric_source stays
             // false; CSC fallback remains in effect.
             stats.factorization_residual_checked = false;

@@ -4,9 +4,9 @@
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 //
 // spmats_ldl_shift.hpp
-// SLDL-SH (Phase B / B2): the A - sigma*B LDL^T shift-iteration handle
+// The A - sigma*B LDL^T shift-iteration handle
 // (ldl_shift_handle) -- setup once, then inertia_at(sigma) [primary] /
-// factor_at(sigma) [secondary] repeatedly (design SLDL-SH v1 SS2.2).
+// factor_at(sigma) [secondary] repeatedly.
 //
 // TWO-PHASE HEADER (single file, two include points -- the one-new-file
 // analogue of the spmats_ldl.hpp / spmats_ldl_impl.hpp pair):
@@ -20,26 +20,25 @@
 // Do NOT include this file directly (phase 2 needs the class body in
 // between); include <vcp/spmats.hpp> or <vcp/spmatrix.hpp> instead.
 //
-// Concurrency contract (design SS2.4): after setup the handle is READ-ONLY
+// Concurrency contract: after setup the handle is READ-ONLY
 // (no mutable members, no caches).  inertia_at / factor_at take an explicit
 // per-thread workspace, so different sigma values may run concurrently on
 // const-shared handles; all per-call diagnostics live in the workspace and
-// the return value.  A sigma-level failure (H-3) never invalidates the
+// the return value.  A sigma-level failure never invalidates the
 // handle: every later call proceeds normally.
 //
-// Failure reporting is info-only (H-2): no strict variants exist in this
+// Failure reporting is info-only: no strict variants exist in this
 // module.  Misuse (non-square input, dimension mismatch, unsigned Index)
 // keeps the throwing vcp::error contract of the existing policy entries.
 //
-// Allocation contract (STOP-1 ruling, recorded in
-// sandbox/docs/issues/SLDL-SH_stop1_issue.md):
-//   A-1  the B2 layer itself (plan / handle / assembled-value buffer /
+// Allocation contract:
+//   A-1  this layer itself (plan / handle / assembled-value buffer /
 //        inertia scan) performs ZERO dynamic allocation in inertia_at once
 //        set up and given an explicit reused workspace;
 //   A-2  the total allocation count/bytes of one inertia_at call are
 //        CONSTANT over sigma and over repetition (no growth, no leak);
-//   A-3  the call-local scratch inside the B1 numeric kernels is a known,
-//        accepted allocation source and is out of scope for this track.
+//   A-3  the call-local scratch inside the LDL numeric kernels is a known
+//        allocation source and is not covered by this contract.
 
 // ===========================================================================
 // PHASE 1 -- types (include point: before the spmats class body)
@@ -70,8 +69,8 @@ namespace spmats_ldl_shift_detail {
 } // namespace spmats_ldl_shift_detail
 
 // ---------------------------------------------------------------------------
-// Handle default options (H-1): supernodal x none.  The one-shot LDL default
-// (auto_select -> baseline_dynamic, pivoting bk) is NOT changed (H-6); this
+// Handle default options: supernodal x none.  The one-shot LDL default
+// (auto_select -> baseline_dynamic, pivoting bk) is NOT changed; this
 // helper only seeds the handle entry points, and callers may override any
 // field.  none is the only mode whose symbolic analysis is fully reusable
 // across sigma (bk exchanges make the structure sigma-dependent), which is
@@ -86,10 +85,10 @@ inline ldl_options<_T> ldl_shift_default_options() {
 }
 
 // ---------------------------------------------------------------------------
-// inertia_at result (implementation guide SS2-2): the existing
+// inertia_at result: the existing
 // inertia_result<Index> (counts + scan status + inconclusive position +
-// the per-sigma numeric status in ldl_status) plus the growth diagnostic
-// (D-5 conduit).  growth_log2 is valid iff growth_valid (P4).
+// the per-sigma numeric status in ldl_status) plus the growth diagnostic.
+// growth_log2 is valid iff growth_valid.
 // ---------------------------------------------------------------------------
 template <typename _Index>
 struct ldl_shift_inertia_result {
@@ -102,10 +101,9 @@ struct ldl_shift_inertia_result {
 };
 
 // ---------------------------------------------------------------------------
-// Per-thread workspace: the B1 numeric workspace, the assembled A - sigma*B
+// Per-thread workspace: the LDL numeric workspace, the assembled A - sigma*B
 // value buffer and the reused tsparse result object (its vectors keep their
-// capacity across calls; all per-call numeric diagnostics stay readable here
-// -- design SS2.4 "diagnostics live on the workspace / return-value side").
+// capacity across calls; all per-call numeric diagnostics stay readable here).
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 struct ldl_shift_workspace {
@@ -158,13 +156,12 @@ namespace spmats_ldl_shift_detail {
 	// inertia_from_internal_: certified inertia scan over the INTERNAL block
 	// diagonal triple (D_diag / D_sub / D_block2) of a sparse_ldl_result.
 	//
-	// STOP-1 secondary ruling: this is the FUNCTION-FORM verbatim mirror of
+	// This is the FUNCTION-FORM verbatim mirror of
 	// the counting branches of spmats::policy_inertia_from_block_diagonal
-	// (spmats_base/spmats_ldl_impl.hpp, design v2 SS7.2 rules 2-5) -- kept
-	// line-for-line where the representations allow, because extracting the
-	// member's loop would touch a file outside this track's change scope.
-	// Representation mapping (equivalence machine-checked by acceptance 1:
-	// inertia_at == the existing member run on the materialized D):
+	// (spmats_base/spmats_ldl_impl.hpp, rules 2-5) -- kept
+	// line-for-line where the representations allow.
+	// Representation mapping
+	// (inertia_at == the existing member run on the materialized D):
 	//   - 2x2 block head:  ehas[k] (stored subdiagonal)  ->  D_block2[k] != 0
 	//     (the kernels set D_block2 exactly for the executed/zero-skipped 2x2
 	//     pivots; a zero-skipped pair has d = e = 0 and lands on the same
@@ -268,16 +265,16 @@ namespace spmats_ldl_shift_detail {
 } // namespace spmats_ldl_shift_detail
 
 // ---------------------------------------------------------------------------
-// ldl_shift_handle<_T,_Index> (design SS2.2)
+// ldl_shift_handle<_T,_Index>
 //
 // Produced by spmats::policy_ldl_shift_setup_with_info (NVI; the spmatrix
 // transfer API is ldl_shift_setup_with_info).  Owns every sigma-INDEPENDENT
 // stage of the shift iteration, computed once at setup:
-//   spmats -> CSC conversion, certified symmetry checks (B: symmetry only,
-//   H-4), the pattern-merge plan, the ordering and the full symbolic
-//   analysis (const-shared B1 struct).
+//   spmats -> CSC conversion, certified symmetry checks (B: symmetry only),
+//   the pattern-merge plan, the ordering and the full symbolic
+//   analysis (const-shared struct).
 // inertia_at(sigma [, ws [, zero_tol]]) then performs only the
-// sigma-DEPENDENT work: O(nnz) value assembly -> B1 numeric (workspace
+// sigma-DEPENDENT work: O(nnz) value assembly -> LDL numeric (workspace
 // reuse) -> direct certified scan of the internal D triple.  No spmatrix /
 // spmats L, D or perm object is ever constructed on this path.
 //
@@ -297,7 +294,7 @@ template <typename _T, typename _Index>
 class ldl_shift_handle {
 public:
 	typedef typename vcp::tsparse_scalar::real_type<_T>::type real_type;
-	typedef _Index factor_index_type;   // LSS-3: Index is signed by construction (LSS-2 D-2)
+	typedef _Index factor_index_type;   // Index is signed by construction
 	typedef ldl_shift_workspace<_T, factor_index_type>       workspace_type;
 	typedef ldl_shift_inertia_result<factor_index_type>      inertia_result_type;
 
@@ -320,10 +317,10 @@ public:
 	factor_index_type nnz_merged() const { return plan_.nnz(); }
 	const sparse_ldl_symbolic_result<factor_index_type>& symbolic() const { return sym_; }
 
-	// ---- primary API (H-5): inertia only, no factor materialization.
-	// Convenience form: call-local workspace (H-3: the handle itself never
+	// ---- primary API: inertia only, no factor materialization.
+	// Convenience form: call-local workspace (the handle itself never
 	// holds mutable state; omitting ws trades the allocation-reuse contract
-	// for convenience, implementation guide SS2-3).
+	// for convenience).
 	inertia_result_type inertia_at(const _T& sigma) const {
 		workspace_type ws;
 		return inertia_at(sigma, ws, real_type(0));
@@ -338,13 +335,13 @@ public:
 		return inertia_at_impl_(sigma, ws, zero_tol);
 	}
 
-	// ---- secondary API (H-5): factor materialization (SH-2).
-	// Output contract IDENTICAL to policy_ldl_with_info / ldl_with_info
-	// (design v2 SS5.2/SS5.4): L unit lower (explicit unit diagonal), D
+	// ---- secondary API: factor materialization.
+	// Output contract IDENTICAL to policy_ldl_with_info / ldl_with_info:
+	// L unit lower (explicit unit diagonal), D
 	// symmetric 1x1/2x2 block diagonal with exact zeros NOT stored, perm
 	// new->old; L / D / p are valid only when the returned status is
-	// success or zero_pivot, and are emptied otherwise.  Byte-identity
-	// (acceptance 1): with the handle's own options the outputs are
+	// success or zero_pivot, and are emptied otherwise.  Byte-identity:
+	// with the handle's own options the outputs are
 	// byte-identical to the one-shot ldl_with_info of the merged matrix.
 	// SpMat is any matrix type exposing resize/assign_csc with this
 	// handle's factor_index_type (vcp::spmats and vcp::spmatrix both do).
@@ -362,7 +359,7 @@ public:
 		return factor_at(sigma, L, D, p, ws);
 	}
 
-	// Explicit retry (D-6 integration): re-factor the SAME handle data with
+	// Explicit retry: re-factor the SAME handle data with
 	// an explicitly chosen method x pivoting -- the documented escape route
 	// after pivot_out_of_panel (typically baseline_dynamic x bk, which
 	// handles exchanges at any distance).  This is the caller's EXPLICIT
@@ -402,7 +399,7 @@ private:
 	{
 		inertia_result_type out;
 		if (!valid_) {
-			// info-only reporting (H-2): an unset / failed handle is a
+			// info-only reporting: an unset / failed handle is a
 			// controlled invalid_input, with the setup status attached.
 			out.inertia.status = inertia_status::invalid_input;
 			out.inertia.ldl_status = setup_status_;
@@ -431,13 +428,13 @@ private:
 				    ws.res.D_diag, ws.res.D_sub, ws.res.D_block2, zero_tol);
 				out.inertia.ldl_status = ws.res.status;
 			} else {
-				// sigma-level failure (H-3): reported, handle stays alive.
+				// sigma-level failure: reported, handle stays alive.
 				out.inertia.status = inertia_status::factorization_failed;
 				out.inertia.ldl_status = ws.res.status;
 			}
 			return out;
 		} catch (const std::exception&) {
-			// P3 final protection net (firing = defect)
+			// Final protection net (firing = defect)
 			out.inertia.status = inertia_status::internal_error;
 			return out;
 		}
@@ -511,7 +508,7 @@ namespace spmats_ldl_shift_detail {
 			h.symmetry_failed_on_ = 0;
 		}
 
-		// failure path: honest non-valid handle with the reason recorded
+		// failure path: non-valid handle with the reason recorded
 		template <typename _T, typename _Index>
 		static void fail(ldl_shift_handle<_T, _Index>& h,
 		                 const sparse_ldl_status why,
@@ -602,7 +599,7 @@ namespace spmats_ldl_shift_detail {
 		if (B) CB = sparse_lu_make_csc_storage(*B);
 
 		// ---- certified symmetry checks (A always; B: symmetry ONLY, never
-		// an SPD test -- H-4)
+		// an SPD test)
 		if (opt.check_symmetry) {
 			if (!sparse_ldl_detail::sparse_ldl_symmetry_certified_(
 			        n, CA.col_ptr, CA.row_ind, CA.values, opt.symmetry_tol)) {
@@ -617,7 +614,7 @@ namespace spmats_ldl_shift_detail {
 			}
 		}
 
-		// ---- pattern-merge plan (SH-0 layer)
+		// ---- pattern-merge plan
 		sparse_ldl_shift_plan<_T, _Index> plan =
 		    B ? sparse_ldl_shift_plan<_T, _Index>(n, CA.col_ptr, CA.row_ind,
 		                                          CB.col_ptr, CB.row_ind)
@@ -682,11 +679,11 @@ namespace spmats_ldl_shift_detail {
 } // namespace spmats_ldl_shift_detail
 
 // ---------------------------------------------------------------------------
-// factor_core_ (SH-2): shared sigma-dependent factor body -- assembly ->
+// factor_core_: shared sigma-dependent factor body -- assembly ->
 // numeric under the given options -> L/D/perm materialization.  The
 // materialization block is the verbatim mirror of the one-shot assembly in
-// spmats_ldl_detail::dispatch_sparse_ldl_ (byte-identity contract of
-// acceptance 1; machine-checked by the G-S2 tests), and the diagnostics
+// spmats_ldl_detail::dispatch_sparse_ldl_ (byte-identity contract),
+// and the diagnostics
 // conduit REUSES the one-shot's make_ldl_result_ (include-order reuse, no
 // second copy).
 // ---------------------------------------------------------------------------
@@ -704,7 +701,7 @@ ldl_shift_handle<_T, _Index>::factor_core_(
 	D.resize(FI(0), FI(0));
 	p.clear();
 	if (!valid_) {
-		// info-only (H-2): an unset / failed handle answers with its setup
+		// info-only: an unset / failed handle answers with its setup
 		// status (internal_error for a default-constructed handle).
 		out.status = setup_status_;
 		return out;
@@ -721,7 +718,7 @@ ldl_shift_handle<_T, _Index>::factor_core_(
 		// symbolic: const-reuse of the handle's analysis; a retry that
 		// RAISES the method to supernodal from an ordering_only handle
 		// computes the full analysis locally (this call only -- the handle
-		// itself never mutates, H-3 / concurrency contract).
+		// itself never mutates -- concurrency contract).
 		const sparse_ldl_symbolic_result<FI>* symp = &sym_;
 		sparse_ldl_symbolic_result<FI> local_sym;
 		if (method_used2 == sparse_ldl_method::supernodal &&
@@ -756,7 +753,7 @@ ldl_shift_handle<_T, _Index>::factor_core_(
 
 		// ---- D: symmetric block diagonal from the internal triple;
 		// strictly zero values are structural zeros and are NOT stored
-		// (design v2 SS5.2; same x == T(0) rule as the kernels).
+		// (same x == T(0) rule as the kernels).
 		{
 			const sparse_ldl_result<_T, FI>& r = ws.res;
 			std::vector<FI> d_ptr(static_cast<std::size_t>(n) + 1u, FI(0));
@@ -796,7 +793,7 @@ ldl_shift_handle<_T, _Index>::factor_core_(
 	} catch (const vcp::error&) {
 		throw;   // misuse / state errors keep their throwing contract
 	} catch (const std::exception&) {
-		// P3 final protection net (firing = defect)
+		// Final protection net (firing = defect)
 		ldl_result<_T, FI> bad;
 		bad.status = sparse_ldl_status::internal_error;
 		L.resize(FI(0), FI(0));
@@ -817,7 +814,7 @@ ldl_shift_handle<_T, _Index>::factor_at(
 	return factor_core_(sigma, opt_, method_used_, L, D, p, ws);
 }
 
-// factor_at_with: explicit method x pivoting override (D-6).  Only the two
+// factor_at_with: explicit method x pivoting override.  Only the two
 // enums are overridable -- everything else stays setup-frozen, and no
 // automatic switching happens anywhere on this path.
 template <typename _T, typename _Index>
@@ -864,13 +861,13 @@ ldl_shift_handle<_T, _Index>::factor_at_with(
 // policy_ldl_shift_setup_with_info: NVI outers (non-virtual).  Finalize
 // guarantee + squareness / dimension entry checks (throwing, misuse), then
 // delegation to the virtual _impl.  Must never be overridden -- override
-// the _impl (derived policies inherit the default unchanged; design SS2.2).
+// the _impl (derived policies inherit the default unchanged).
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 ldl_shift_handle<_T, _Index> spmats<_T, _Index>::policy_ldl_shift_setup_with_info(
 	const ldl_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	if (!A.is_finalized()) A.finalize();
 	if (A.rowsize() != A.columnsize())
 		vcp::throw_error<vcp::dimension_error>(
@@ -882,7 +879,7 @@ template <typename _T, typename _Index>
 ldl_shift_handle<_T, _Index> spmats<_T, _Index>::policy_ldl_shift_setup_with_info(
 	const spmats<_T, _Index>& B, const ldl_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	if (!A.is_finalized()) A.finalize();
 	if (!B.is_finalized()) B.finalize();
 	if (A.rowsize() != A.columnsize() || B.rowsize() != B.columnsize())
@@ -899,13 +896,13 @@ ldl_shift_handle<_T, _Index> spmats<_T, _Index>::policy_ldl_shift_setup_with_inf
 // signed-Index guard -> conversion / symmetry / merge / symbolic -> handle
 // assembly).  Runtime failure is a non-valid handle; misuse (vcp::error)
 // keeps its throwing contract; the final std::exception net returns a
-// non-valid internal_error handle (P3, firing = defect).
+// non-valid internal_error handle (firing = defect).
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 ldl_shift_handle<_T, _Index> spmats<_T, _Index>::policy_ldl_shift_setup_with_info_impl(
 	const ldl_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	try {
 		return spmats_ldl_shift_detail::dispatch_ldl_shift_setup_<_T, _Index>(
 		    A, static_cast<const spmats<_T, _Index>*>(0), opt);
@@ -923,7 +920,7 @@ template <typename _T, typename _Index>
 ldl_shift_handle<_T, _Index> spmats<_T, _Index>::policy_ldl_shift_setup_with_info_impl(
 	const spmats<_T, _Index>& B, const ldl_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	try {
 		return spmats_ldl_shift_detail::dispatch_ldl_shift_setup_<_T, _Index>(
 		    A, &B, opt);

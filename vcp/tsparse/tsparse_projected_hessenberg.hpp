@@ -3,7 +3,7 @@
 //
 // vcp/tsparse/tsparse_projected_hessenberg.hpp
 //
-// Phase 3 helper: dense Hessenberg reduction for projected eigenproblem.
+// Helper: dense Hessenberg reduction for projected eigenproblem.
 // Used by tsparse_krylov_schur.hpp when the restart compressed matrix
 // is not already in upper Hessenberg form.
 //

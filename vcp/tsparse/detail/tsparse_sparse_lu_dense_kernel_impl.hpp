@@ -3,7 +3,7 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-8R.1: Dense kernel adapter implementations.
+// Dense kernel adapter implementations.
 //
 // Implements sparse_lu_dense_kernel<T>::gemm/trsm/gemv/ger/getrf/getrs
 // by delegating to vcp::tblas and vcp::tlapack.
@@ -11,8 +11,6 @@
 // Also provides sparse_lu_detail::run_dense_kernel_on_sn_blocks<T,Index>,
 // the production connection helper that calls the adapter on actual U
 // diagonal blocks derived from CSC L/U factors.
-//
-// tblas / tlapack are NOT modified. This adapter is the only change.
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER:
 //   - sparse_lu_dense_kernel<T> is declared
@@ -23,23 +21,22 @@
 // Do NOT include this file directly.  Include:
 //   <vcp/tsparse/tsparse_sparse_lu.hpp>
 //
-// SLU-8R.1 scope:
+// Scope:
 //   dense_kernel_connected == true  means production path called the adapter.
 //   dense_kernel_connected == true  does NOT imply:
-//     - true_supernodal_numeric (§17.2 two-stage factorization)
-//     - §17.2(A)/(B) supernode-panel update / within-panel factorization
-//     - §18.2 storage-native supernodal solve
-//     - SLU-8 full conformance
+//     - true_supernodal_numeric (two-stage supernodal factorization)
+//     - supernode-panel update / within-panel factorization
+//     - storage-native supernodal solve
 //
-// SLU-8R.1: production connection is limited to:
+// Production connection is limited to:
 //   gemv applied to U diagonal blocks in the CSC-backed prototype path.
-//   Numeric source of truth remains baseline CSC L/U (Gate 6 PENDING).
+//   Numeric source of truth remains baseline CSC L/U.
 //
-// SLU-8R.1.1 type coverage (explicit):
+// Type coverage (explicit):
 //   double:                  ALL operations PASS (tblas/tlapack, template-generic)
-//   kv::dd:                  ALL operations PASS (tblas/tlapack: "kv::dd は追加作業なしで使える")
+//   kv::dd:                  ALL operations PASS (tblas/tlapack: "kv::dd works with no additional work")
 //   std::complex<double>:
-//     gemm/trsm/gemv/ger:  PASS (tblas-backed, template-generic, confirmed by test)
+//     gemm/trsm/gemv/ger:  PASS (tblas-backed, template-generic)
 //     getrf/getrs:         EXPLICIT-UNSUPPORTED
 //       tlapack uses tlamch<T>('S') inside tgetrf/tgetrf2, which requires
 //       std::numeric_limits<T>::min()/max() and operator>= on T.
@@ -65,13 +62,13 @@ namespace sparse_lu_detail {
 // ---------------------------------------------------------------------------
 // run_dense_kernel_on_sn_blocks<T, Index>
 //
-// SLU-8R.1 CSC-backed prototype bridge operation.
+// CSC-backed prototype bridge operation.
 //
 // For each non-trivial supernode in sn_num, applies
 // sparse_lu_dense_kernel<T>::gemv to the actual U diagonal block:
 //   col_sums = diag_block * ones_vector
 //
-// BRIDGE BOUNDARY (SLU-8R.1.1):
+// BRIDGE BOUNDARY:
 //   What this IS:
 //     - A CSC-backed prototype bridge: it applies the dense kernel adapter to
 //       actual factor data (U diagonal blocks from CSC-backed prototype path)
@@ -79,17 +76,12 @@ namespace sparse_lu_detail {
 //     - The mechanism that sets kernel_called = true / dense_kernel_connected = true
 //
 //   What this is NOT:
-//     - NOT §17.2(A): supernode-panel left-looking update
+//     - NOT the supernode-panel left-looking update
 //       (no trsm on updating supernodes, no gemm for off-diagonal panel update)
-//     - NOT §17.2(B): within-panel factorization
+//     - NOT the within-panel factorization
 //       (no panel-height pivot search, no getrf call in factorization path)
 //     - NOT the numeric source of truth
-//       (baseline_sparse_gp_lu_factorize remains source of truth, Gate 6 PENDING)
-//     - NOT evidence for Gate 6 resolution
-//     - NOT SLU-8 full conformance
-//
-//   This bridge MUST be replaced or subsumed by the §17.2(A)/(B) supernodal
-//   numeric path in later SLU-8R phases.
+//       (baseline_sparse_gp_lu_factorize remains source of truth)
 //
 // Timing: std::chrono::steady_clock::now() around real gemv calls only.
 //   - No fixed non-zero stub / dummy delay / fake timing.
@@ -132,8 +124,8 @@ void run_dense_kernel_on_sn_blocks(
         std::vector<T> ones(w, T(1));
         std::vector<T> col_sums(w, T(0));
 
-        // SLU-8R.1: production adapter call on actual U diagonal block data.
-        // NOT true supernodal numeric (§17.2 PENDING). Gate 6 PENDING.
+        // Production adapter call on actual U diagonal block data.
+        // NOT true supernodal numeric.
         sparse_lu_dense_kernel<T>::gemv(
             w, w, T(1), diag, w,
             ones.data(), T(0), col_sums.data());
@@ -154,7 +146,7 @@ void run_dense_kernel_on_sn_blocks(
 } // namespace sparse_lu_detail
 
 // ===========================================================================
-// sparse_lu_dense_kernel<T> method implementations (SLU-8R.1)
+// sparse_lu_dense_kernel<T> method implementations
 //
 // Delegates to vcp::tblas (gemm/trsm/gemv/ger) and vcp::tlapack (getrf/getrs).
 // tblas/tlapack are NOT modified.
@@ -162,15 +154,13 @@ void run_dense_kernel_on_sn_blocks(
 // ipiv convention: 0-based (matches tgetrf/tgetrs convention in tlapack).
 // column-major storage convention throughout.
 //
-// SLU-8R.1 type support (see header comment for full coverage table):
+// Type support (see header comment for full coverage table):
 //   - double:                 PASS for all 6 operations (tblas/tlapack)
 //   - kv::dd:                 PASS for all 6 operations (tblas/tlapack)
 //   - std::complex<double>:   PASS for gemm/trsm/gemv/ger (tblas)
 //                             EXPLICIT-UNSUPPORTED for getrf/getrs (tlapack
 //                             requires operator>= which complex does not define;
 //                             compile-time failure, NOT silent fallback)
-//
-// SLU-8R.1 does NOT change tblas/tlapack sources.
 // ===========================================================================
 
 // ---------------------------------------------------------------------------
@@ -219,11 +209,11 @@ void sparse_lu_dense_kernel<T>::trsm(
     if (rows == 0 || cols == 0) return;
     if (lda < rows) {
         vcp::throw_error<vcp::invalid_argument>(
-            "sparse_lu_dense_kernel::trsm(legacy): lda < rows");
+            "sparse_lu_dense_kernel::trsm(unit lower): lda < rows");
     }
     if (ldb < rows) {
         vcp::throw_error<vcp::invalid_argument>(
-            "sparse_lu_dense_kernel::trsm(legacy): ldb < rows");
+            "sparse_lu_dense_kernel::trsm(unit lower): ldb < rows");
     }
     // unit-lower, left side, no transpose: L * X = B
     ttrsm('L', 'L', 'N', 'U',
@@ -233,7 +223,7 @@ void sparse_lu_dense_kernel<T>::trsm(
 }
 
 // ---------------------------------------------------------------------------
-// trsm (full LAPACK-style, SLU-8R.1+):
+// trsm (full LAPACK-style):
 // Solves op(A) * X = alpha * B  (side='L')  or
 //        X * op(A) = alpha * B  (side='R').
 // alpha * B is overwritten with the solution X.
@@ -241,7 +231,7 @@ void sparse_lu_dense_kernel<T>::trsm(
 // m: rows of B,  n: cols of B.
 // A is (m x m) for side='L', (n x n) for side='R'.
 //
-// Designed for SLU-8R.1 / future §17.2(A) / §18.2:
+// Designed for the panel update / storage-native solve:
 //   unit-lower forward solve: ('L','L','N','U', m, nrhs, 1, L, lda, B, ldb)
 //   non-unit upper backward solve: ('L','U','N','N', m, nrhs, 1, U, lda, B, ldb)
 // ---------------------------------------------------------------------------
@@ -323,9 +313,9 @@ void sparse_lu_dense_kernel<T>::ger(
 // ipiv: output pivot array, 0-based (matches tgetrf convention).
 // Returns INFO: 0 = success, >0 = zero pivot at INFO-th step (1-based).
 //
-// SLU-8R.1 scope: limited to small dense blocks (diagonal blocks,
+// Scope: limited to small dense blocks (diagonal blocks,
 // static pivoting, adapter correctness tests).
-// NOT a replacement for supernodal panel-height pivot search (§25, §17.2(B)).
+// NOT a replacement for supernodal panel-height pivot search (within-panel factorization).
 // Active panel-height pivot search is NOT delegated to getrf.
 // ---------------------------------------------------------------------------
 template <class T>
@@ -372,7 +362,7 @@ int sparse_lu_dense_kernel<T>::getrs(
 }
 
 // ---------------------------------------------------------------------------
-// SLU-8R.1.2: Explicit unsupported specializations for std::complex<double>
+// Explicit unsupported specializations for std::complex<double>
 //
 // getrf and getrs are EXPLICITLY UNSUPPORTED for std::complex<double>.
 // These specializations are controlled at the VCP Sparse LU adapter boundary.
@@ -404,7 +394,7 @@ inline int sparse_lu_dense_kernel<std::complex<double> >::getrf(
     (void)rows; (void)cols; (void)data; (void)lda; (void)ipiv;
     vcp::throw_error<vcp::state_error>(
         "sparse_lu_dense_kernel<std::complex<double>>::getrf: "
-        "explicitly unsupported (SLU-8R.1.2). "
+        "explicitly unsupported. "
         "tlapack requires operator>= on T, which std::complex<double> does not define. "
         "Use double or kv::dd for getrf/getrs.");
     return -1;
@@ -423,7 +413,7 @@ inline int sparse_lu_dense_kernel<std::complex<double> >::getrs(
     (void)n; (void)nrhs; (void)data; (void)lda; (void)ipiv; (void)b; (void)ldb;
     vcp::throw_error<vcp::state_error>(
         "sparse_lu_dense_kernel<std::complex<double>>::getrs: "
-        "explicitly unsupported (SLU-8R.1.2). "
+        "explicitly unsupported. "
         "tlapack requires operator>= on T, which std::complex<double> does not define. "
         "Use double or kv::dd for getrf/getrs.");
     return -1;

@@ -9,7 +9,7 @@
 #define VCP_TSPARSE_SCALAR_HPP
 
 // ---------------------------------------------------------------------------
-// Module scalar contract (SLU-GT1 D8)
+// Module scalar contract
 //
 // The tsparse / spmats_base generic code requires of T exactly the mats<T>
 // operator set: arithmetic (+,-,*,/), comparisons, and ADL-resolved
@@ -89,12 +89,12 @@ namespace vcp {
 			return sqrt_value(pow(x.real(), 2) + pow(x.imag(), 2));
 		}
 
-		// SLU-GT1 D4: std::numeric_limits<T> がプライマリテンプレート(未特殊化)
-		// かどうかの検出。プライマリテンプレートは必ず is_specialized (= false) を
-		// 定義する。一方、is_specialized を省略するユーザ特殊化(kv::dd,
-		// kv::mpfr<N> は epsilon()/infinity() 等の関数のみ定義する)は定義上
-		// 「特殊化済み」であり、メンバ不在は SFINAE で test_(...) 側に落ちる。
-		// is_interval のような型族判定ではなく、numeric_limits の形状のみを見る。
+		// Detects whether std::numeric_limits<T> is the primary template (unspecialized).
+		// The primary template always defines is_specialized (= false).
+		// On the other hand, a user specialization that omits is_specialized (kv::dd and
+		// kv::mpfr<N> define only functions such as epsilon()/infinity()) is by definition
+		// "specialized", and the missing member falls to the test_(...) side through SFINAE.
+		// This looks only at the shape of numeric_limits; it is not a type-family test such as is_interval.
 		template <typename T>
 		class numeric_limits_is_unspecialized {
 			template <typename U>
@@ -108,15 +108,15 @@ namespace vcp {
 
 		template <typename T>
 		inline T epsilon() {
-			// numeric_limits の特殊化がない型(例: kv::interval)では T(0) を返す。
-			// ゲート側は certified-only 意味論(!(x > eps) =「x が正と保証できない」)
-			// になる。これは設計判断であり、プライマリテンプレートへの暗黙依存ではない。
+			// Returns T(0) for a type with no numeric_limits specialization (e.g. kv::interval).
+			// The gate side then has certified-only semantics (!(x > eps) = "x cannot be verified to be positive").
+			// This is a design decision, not an implicit dependence on the primary template.
 			return numeric_limits_is_unspecialized<T>::value
 				? T(0)
 				: std::numeric_limits<T>::epsilon();
 		}
 
-		// SLU-GT1 D5: infinity<T>() was removed.  +infinity is not expressible
+		// There is no infinity<T>(): +infinity is not expressible
 		// in the module scalar requirement set (arithmetic, certainly
 		// comparisons, ADL abs/log/sqrt/exp), and for numeric_limits-
 		// unspecialized types (e.g. kv::interval) the primary template would

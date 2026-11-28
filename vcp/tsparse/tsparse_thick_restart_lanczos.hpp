@@ -3,8 +3,8 @@
 //
 // vcp/tsparse/tsparse_thick_restart_lanczos.hpp
 //
-// Thick-restart Lanczos eigensolver for REAL SYMMETRIC operators and, since
-// EIG-T2, COMPLEX HERMITIAN operators (T = std::complex of a real type).
+// Thick-restart Lanczos eigensolver for REAL SYMMETRIC operators and
+// COMPLEX HERMITIAN operators (T = std::complex of a real type).
 // Implements Wu & Simon (2000) thick-restart with arrowhead projected matrix
 // and progressive locking for correct repeated-eigenvalue discovery.
 //
@@ -12,14 +12,14 @@
 //
 // Scalar types (static_assert, trl_is_supported_scalar_): a real point scalar
 // with a numeric_limits specialization, or std::complex of such a type.
-// EIG-T2 D-1: every inner product of the run is the Hermitian one,
+// Every inner product of the run is the Hermitian one,
 // <x, y> = sum conj(x_i) y_i (tsparse_scalar::hermitian_dot); orthogonalization
 // coefficients are of type T, norms are hermitian_norm_value, the Lanczos
 // alpha is the real part of <v_j, A v_j>.  The projected matrix stays real
 // symmetric (stored in T with zero imaginary parts) and the Ritz vectors are
 // real combinations of the complex basis.  For a real T the conjugation does
-// nothing and every formula is the one used before EIG-T2.
-// EIG-T2 D-2: the B-inner-product slot (trl_run_b_ with a functor bmul) is for
+// nothing.
+// The B-inner-product slot (trl_run_b_ with a functor bmul) is for
 // real scalars only; a complex T with bmul is refused at compile time.
 //
 // Apply functor convention:
@@ -27,20 +27,20 @@
 //
 // options.max_iter = total matrix-vector product budget (main loop only).
 //
-// PRECONDITION (EIG-1 F-6, D-12): Apply must represent a REAL SYMMETRIC
+// PRECONDITION: Apply must represent a REAL SYMMETRIC
 // (complex T: HERMITIAN) operator.  The Apply abstraction cannot verify symmetry and nothing after
-// the run checks it (EIG-T1 T-9): with a nonsymmetric operator the returned
+// the run checks it: with a nonsymmetric operator the returned
 // values are meaningless, as with ARPACK's dsaupd.  The dispatch layer checks
 // the symmetry of the matrix before it names this kernel.
 //
-// Termination contract (EIG-T1 T-7a / T-8 / T-9a):
+// Termination contract:
 //   converged=true requires (i) k pairs locked by the estimate test
 //   estimate <= tol * max(eps^(2/3) * ||A||_est, |theta|), (ii) no unconverged
 //   Ritz candidate certainly inside the returned set at termination
 //   (honest_termination_check_) in a subspace built after the last change of
-//   the returned set, and (iii) the repeated-eigenvalue conditions of T-8.
+//   the returned set, and (iii) the repeated-eigenvalue conditions (see the main loop).
 //   The exact residuals in the result are diagnostics; they do not decide.
-//   Note (EIG-0 C-4): converged=true is NOT a completeness guarantee (Krylov
+//   Note: converged=true is NOT a completeness guarantee (Krylov
 //   methods cannot see eigenspaces orthogonal to the start vector).
 
 #pragma once
@@ -75,7 +75,7 @@ struct thick_restart_lanczos_result {
     std::size_t restart_count;           // thick restarts performed
     std::size_t matrix_vector_products;  // total apply() calls
     std::size_t locked_count;            // converged + locked pairs
-    // EIG-T1 P5a: B-inner-product run only -- a fresh value z^T B z was
+    // B-inner-product run only -- a fresh value z^T B z was
     // negative or not finite (B not positive semidefinite on the Krylov
     // space); the run stopped without a verdict.
     bool b_inner_invalid;
@@ -87,7 +87,7 @@ struct thick_restart_lanczos_result {
 // ---------------------------------------------------------------------------
 // Type guard.
 // ---------------------------------------------------------------------------
-// EIG-T1 T-1f: every real point scalar whose real type has a numeric_limits
+// Every real point scalar whose real type has a numeric_limits
 // specialization (float / double / long double / kv::dd / kv::mpfr<N>).
 // Complex scalars and types without numeric_limits (kv::interval) stay out.
 template <class T>
@@ -98,7 +98,7 @@ struct trl_is_real_floating {
             typename vcp::tsparse_scalar::real_type<T>::type>::value;
 };
 
-// EIG-T2 D-1: the scalar types the kernel itself accepts -- the real types of
+// The scalar types the kernel itself accepts -- the real types of
 // trl_is_real_floating and their std::complex.  trl_is_real_floating keeps
 // its meaning (the dispatch layer uses it to select the real-only routes).
 template <class T>
@@ -162,7 +162,7 @@ orth_and_norm(
         }
         if (extra_vecs) {
             for (std::size_t j = 0; j < extra_vecs->size(); j++) {
-                // EIG-T2 D-1: Hermitian coefficient <e_j, v> (type T)
+                // Hermitian coefficient <e_j, v> (type T)
                 const T c = vcp::tsparse_scalar::hermitian_dot((*extra_vecs)[j], v);
                 for (std::size_t i = 0; i < n; i++) v[i] -= c * (*extra_vecs)[j][i];
             }
@@ -225,7 +225,7 @@ reorthogonalize(
             }
         }
         for (std::size_t j = 0; j < basis.size(); j++) {
-            // EIG-T2 D-1: Hermitian coefficient <v_j, z> (type T)
+            // Hermitian coefficient <v_j, z> (type T)
             const T c = vcp::tsparse_scalar::hermitian_dot(basis[j], z);
             for (std::size_t i = 0; i < n; i++) z[i] -= c * basis[j][i];
         }
@@ -267,7 +267,7 @@ std::vector<std::vector<T> > build_projected_matrix(
     return M;
 }
 
-// EIG-1 F-3-1 freshness guard: indices (ascending) of the locked pairs that
+// Freshness guard: indices (ascending) of the locked pairs that
 // would form the returned target-order prefix k right now.  Used to decide
 // whether the current subspace postdates the last change of the returned set
 // (see the termination check in the main loop).
@@ -281,7 +281,7 @@ std::vector<std::size_t> locked_prefix_indices(
     std::vector<T> vals;
     vals.reserve(locked.size());
     for (std::size_t i = 0; i < locked.size(); i++) vals.push_back(locked[i].value);
-    // コア実装は tsparse_honest_termination.hpp(1 箇所)。
+    // The core implementation is in tsparse_honest_termination.hpp (one place).
     return vcp::tsparse::locked_prefix_indices_(vals, k, target, shift);
 }
 
@@ -301,7 +301,7 @@ std::vector<T> lift_ritz(
 }
 
 // ---------------------------------------------------------------------------
-// EIG-T1 P5a: B-inner-product slot (ARPACK mode 3 shape: the operator
+// B-inner-product slot (ARPACK mode 3 shape: the operator
 // OP = (A - sigma B)^{-1} B is symmetric in the B inner product).
 //
 // trl_run_b_ takes a pointer to a functor  bmul(x, y): y = B x.  A null
@@ -453,15 +453,15 @@ bool b_start_vector_(
 // ===========================================================================
 // thick_restart_lanczos_eigs_with_diagnostics
 //
-// EIG-T1 T-2: the body is trl_run_; evaluate_residuals = false (used by the
+// The body is trl_run_; evaluate_residuals = false (used by the
 // dispatch layer's routes that work on a transformed operator and compute
 // the residuals of the ORIGINAL problem themselves) skips the end-of-run
 // applications, so that the number of applications never exceeds max_iter.
 // The residual fields then hold the estimates.  The public entries below
-// always pass true (the behaviour before EIG-T1).
+// always pass true.
 // ===========================================================================
 //
-// EIG-T1 P5a: trl_run_b_ is the body with the B-inner-product slot (see
+// trl_run_b_ is the body with the B-inner-product slot (see
 // trl_detail above); trl_run_ passes a null pointer (Euclidean).
 template <class Apply, class BMul, class T>
 thick_restart_lanczos_result<T> trl_run_b_(
@@ -476,7 +476,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
         trl_is_supported_scalar_<T>::value,
         "thick_restart_lanczos_eigs: T must be a real floating-point type "
         "or std::complex of one.");
-    // EIG-T2 D-2: the B-inner-product slot is not used with complex scalars
+    // The B-inner-product slot is not used with complex scalars
     static_assert(
         !vcp::tsparse_scalar::is_complex<T>::value
         || (std::is_same<BMul, trl_detail::trl_no_b_<T> >::value),
@@ -492,7 +492,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
     diag.locked_count           = 0;
     diag.b_inner_invalid        = false;
 
-    // EIG-T1 P5a: B-inner-product state (used only when bmul != 0)
+    // B-inner-product state (used only when bmul != 0)
     const bool useB = (bmul != 0);
     std::vector<std::vector<T> > bbasis;    // B * basis[j]
     std::vector<std::vector<T> > blocked;   // B * locked[i].vector
@@ -557,7 +557,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
         ? tol * R(1e-4)
         : std::numeric_limits<R>::epsilon() * R(n + 1);
 
-    // EIG-T1 T-7a: eps_R^(2/3) by arithmetic only (eps_R = 2^-p is a power of
+    // eps_R^(2/3) by arithmetic only (eps_R = 2^-p is a power of
     // two: p = number of doublings that bring eps_R to 1; the value is
     // 0.5^floor(2p/3)).  No pow / cbrt, so the same code serves every real
     // scalar type with a numeric_limits specialization.
@@ -589,8 +589,8 @@ thick_restart_lanczos_result<T> trl_run_b_(
     // k_restart = number of retained Ritz vectors at start of current cycle
     std::size_t k_restart = 0;
 
-    // EIG-4 T-4: running projected-operator infinity-norm estimate (shared
-    // C-1 scale input; updated once per restart, zero extra applies)
+    // Running projected-operator infinity-norm estimate (shared
+    // acceptance-scale input; updated once per restart, zero extra applies)
     R anorm_est_run = R(0);
     // beta_overflow = ||z|| from last expansion step (Wu & Simon f_m)
     // z_overflow   = z / ||z|| (unit-norm overflow Lanczos vector)
@@ -600,26 +600,26 @@ thick_restart_lanczos_result<T> trl_run_b_(
     std::size_t mv_count       = 0;
     std::size_t total_restarts = 0;
 
-    // EIG-1 F-3-1 (EIG-0 C-2): true while termination is held back because an
+    // True while termination is held back because an
     // unconverged Ritz candidate certainly lies inside the would-be returned
     // prefix k.  Re-evaluated every cycle once locked.size() >= k.
     bool honest_hold = false;
 
-    // EIG-1 F-3-1 freshness guard: the returned-prefix indices as of the last
-    // basis (re)build.  C-2 may only clear termination on a subspace that was
+    // Freshness guard: the returned-prefix indices as of the last
+    // basis (re)build.  The termination check may only clear termination on a subspace that was
     // built orthogonal to a locked set whose returned prefix equals the
     // current one; otherwise a multi-lock cycle could terminate on evidence
     // from a spent subspace in which a not-yet-surfaced inner candidate (e.g.
-    // a further multiplicity copy) is invisible (t1 mechanism, D-1).
+    // a further multiplicity copy) is invisible.
     std::vector<std::size_t> locked_prefix_at_restart;
-    // EIG-T1 T-8: pairs locked outside the returned prefix since the prefix
+    // Pairs locked outside the returned prefix since the prefix
     // last changed (see the termination conditions in the main loop).
     std::size_t t8_outside_locks = 0;
-    // EIG-T1 T-8: the returned values (ascending) as of the last basis
+    // The returned values (ascending) as of the last basis
     // (re)build, to tell a real change of the returned prefix from an
     // exchange among copies of one repeated eigenvalue.
     std::vector<R> t8_prefix_values_at_restart;
-    // EIG-T1 T-9a: the unlocked Ritz pairs of the last completed cycle (target
+    // The unlocked Ritz pairs of the last completed cycle (target
     // order).  When the run ends without convergence the best of them fill
     // the returned set up to k as diagnostics (approximations with their
     // exact residuals; converged_count counts the locked pairs only).
@@ -647,7 +647,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
     // -----------------------------------------------------------------------
     // Main loop
     // -----------------------------------------------------------------------
-    // EIG-1 F-3-1: keep iterating while the C-2 check holds termination back,
+    // Keep iterating while the termination check holds termination back,
     // even though locked.size() >= k (the lock set is kept, not discarded).
     while ((locked.size() < k || honest_hold) && mv_count < max_mv
            && !b_invalid && !b_no_start) {
@@ -687,7 +687,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
                 }
             }
 
-            // EIG-T2 D-1: alpha = Re <v_j, A v_j> (Hermitian inner product)
+            // alpha = Re <v_j, A v_j> (Hermitian inner product)
             const R alpha_j_r = useB
                 ? vcp::tsparse_scalar::real_dot_value(bbasis[j], z)
                 : vcp::tsparse_scalar::real_part(
@@ -706,7 +706,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
 
             alpha.push_back(alpha_j);
 
-            // EIG-T1 T-7a (iii): the breakdown threshold is relative to the
+            // The breakdown threshold is relative to the
             // operator scale (running norm estimate; inside a cycle also the
             // largest |alpha| / |beta| seen so far, because the estimate of
             // the first cycle is not available before its projected matrix).
@@ -752,7 +752,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
         }
         if (b_invalid) break;
 
-        // EIG-T1 T-9a: when the budget ends the expansion before the subspace
+        // When the budget ends the expansion before the subspace
         // is full, the last step has already produced its residual (beta and
         // the next basis vector).  They are the overflow of this shorter
         // cycle; without this the estimates of the cycle would be computed
@@ -785,7 +785,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
         const std::vector<std::vector<T> > T_proj =
             trl_detail::build_projected_matrix(alpha, beta, k_restart);
 
-        // EIG-4 T-4: running ||A|| estimate = max over restarts of the
+        // Running ||A|| estimate = max over restarts of the
         // projected operator's infinity norm (definition documented at the
         // shared helper, tsparse_honest_termination.hpp).  Zero extra applies;
         // the run trajectory is untouched (final-acceptance input only).
@@ -799,7 +799,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
         const std::size_t proj_iter =
             std::max<std::size_t>(m_actual * m_actual * 300, std::size_t(3000));
 
-        // EIG-T1 T-1a: the projected problem is solved to
+        // The projected problem is solved to
         // eps * (subspace dimension + 1) * ||T_proj||_inf (relative to the
         // projected matrix itself), not to an absolute value tied to n.
         R proj_tol = small_tol;
@@ -832,15 +832,15 @@ thick_restart_lanczos_result<T> trl_run_b_(
         // -------------------------------------------------------------------
         // PHASE 3: Select Ritz pairs and compute Wu & Simon residual estimates.
         //
-        //   ||A*u_j - theta_j*u_j|| ≈ |beta_overflow * y_j[m-1]|
+        //   ||A*u_j - theta_j*u_j|| ~= |beta_overflow * y_j[m-1]|
         //
         // Ritz vectors are lifted to full space and orthogonalized against
-        // locked vectors using the Phase 1 helper orthogonalize_against_locked.
+        // locked vectors using the helper orthogonalize_against_locked.
         // -------------------------------------------------------------------
         const std::size_t n_ritz = proj_sym.pairs.size();
         const std::size_t k_extra =
             std::max<std::size_t>(k / 2, std::size_t(2));
-        // EIG-T1 T-1c: keep max(k + max(k/2, 2), subspace / 2) Ritz pairs
+        // Keep max(k + max(k/2, 2), subspace / 2) Ritz pairs
         // over a restart (the upper limit m_limit - 2 below is unchanged).
         const std::size_t k_want =
             std::min(n_ritz, std::max<std::size_t>(k + k_extra, m_limit / 2));
@@ -876,7 +876,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
                 vcp::tsparse_scalar::real_part(theta));
             const R res_rel_val = res_abs_val / (R(1) + abs_theta);
 
-            // Lift and orthogonalize against locked using Phase 1 helper
+            // Lift and orthogonalize against locked using the helper
             std::vector<T> u = trl_detail::lift_ritz(basis, proj_sym.pairs[idx].vector, n);
             std::vector<T> bu;
             R unrm(0);
@@ -901,7 +901,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
             rd.bvector   = bu;
             rd.res_abs   = res_abs_val;
             rd.res_rel   = res_rel_val;
-            // EIG-T1 T-7a (i): ARPACK's test (dsconv.f: bound <= tol *
+            // ARPACK's test (dsconv.f: bound <= tol *
             // max(eps23, |theta|)) with the floor made relative to the
             // operator scale: estimate <= tol * max(eps_R^(2/3) * anorm_est_run,
             // |theta|).  No absolute term, so the verdict does not depend on
@@ -932,7 +932,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
         // -------------------------------------------------------------------
         // PHASE 5: Lock converged pairs via lock_converged_pairs.
         //
-        // EIG-1 F-1 (D-9 root fix): every candidate that converged in this
+        // Every candidate that converged in this
         // cycle is locked, in target order (active_rp preserves the
         // target-sorted sel_order).  Locking may exceed k; what is returned
         // is decided by the final target-ordered prefix-k selection
@@ -940,7 +940,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
         // progressively because each new cycle orthogonalizes against all
         // locked vectors.
         // -------------------------------------------------------------------
-        // EIG-1 F-3-1: set when this cycle changed the returned prefix while
+        // Set when this cycle changed the returned prefix while
         // locked.size() >= k; the following restart must then start from a
         // fresh random direction (see PHASE 6).
         bool fresh_restart_needed = false;
@@ -973,12 +973,12 @@ thick_restart_lanczos_result<T> trl_run_b_(
         }
         if (locked.size() >= k) {
             // ---------------------------------------------------------------
-            // EIG-1 F-3-1 (EIG-0 C-2, honest stopping rule): do not terminate
+            // Stopping rule: do not terminate
             // while an unconverged active candidate certainly lies inside
             // (more target-preferred than) the worst value of the would-be
             // returned prefix k.  The lock set is kept and iteration
-            // continues; if the budget runs out first, the result is an
-            // honest not_converged (max_iter_exhausted).
+            // continues; if the budget runs out first, the result is
+            // reported as not converged (max_iter_exhausted).
             //
             // Freshness guard: if this cycle changed the returned prefix,
             // the current candidates were computed in a subspace that did not
@@ -992,7 +992,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
             const std::vector<std::size_t> cur_prefix =
                 trl_detail::locked_prefix_indices(locked, k, target, shift);
             bool prefix_fresh = (cur_prefix == locked_prefix_at_restart);
-            // EIG-T1 T-8: when a newly locked pair only takes the place of an
+            // When a newly locked pair only takes the place of an
             // equal value in the returned prefix (another copy of a repeated
             // eigenvalue at the edge of the prefix), the returned VALUES are
             // the same and the prefix counts as unchanged.  Equal = within
@@ -1020,7 +1020,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
                     active_rp, locked, k, target, shift);
             honest_hold = !(no_inner_unconverged && prefix_fresh);
             // ---------------------------------------------------------------
-            // EIG-T1 T-8: a hidden copy of a repeated eigenvalue needs more
+            // A hidden copy of a repeated eigenvalue needs more
             // than one verification cycle to surface.  Besides the two
             // conditions above, termination needs one of
             //   (i)  a (k+1)-th pair: at least one pair was locked OUTSIDE the
@@ -1073,13 +1073,13 @@ thick_restart_lanczos_result<T> trl_run_b_(
                 }
                 if (!t8_ok) honest_hold = true;
             }
-            // EIG-T1 T-8: with all n pairs locked nothing can be hidden; no
+            // With all n pairs locked nothing can be hidden; no
             // further verification cycle is needed.
             if (locked.size() >= n) honest_hold = false;
             if (!honest_hold) break;
             // Blind-spot probe: when the value check sees no inner
             // unconverged candidate BUT the subspace predates the current
-            // prefix, the evidence may be blind — a single Krylov sequence
+            // prefix, the evidence may be blind -- a single Krylov sequence
             // sees at most one direction per eigenspace, so a further
             // multiplicity copy of a locked value can stay invisible forever
             // (t1 mechanism).  The next restart then starts from a fresh
@@ -1088,7 +1088,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
             // termination requirement).
             // If an inner unconverged candidate IS visible, keep the normal
             // thick restart instead so its convergence progress is retained
-            // (lap2d second-copy mechanism) — probing here would destroy it.
+            // (lap2d second-copy mechanism) -- probing here would destroy it.
             if (no_inner_unconverged && !prefix_fresh) fresh_restart_needed = true;
         }
 
@@ -1097,13 +1097,13 @@ thick_restart_lanczos_result<T> trl_run_b_(
         // -------------------------------------------------------------------
         // PHASE 6: Thick restart (Wu & Simon 2000).
         //
-        // EIG-1 F-2 (invariant, B-15): a Ritz pair judged converged is never
+        // Invariant: a Ritz pair judged converged is never
         // silently discarded.  Retention takes everything NOT locked this
-        // cycle, regardless of its converged flag.  With F-1's uncapped
+        // cycle, regardless of its converged flag.  With PHASE 5's uncapped
         // locking the converged-but-unlocked set is empty by construction;
         // this code pins the invariant against future locking policy changes.
         // Coupling:  c_j = beta_overflow * y_j[m_actual-1]
-        // v_new = z_overflow, orthogonalized against locked via Phase 1 helper.
+        // v_new = z_overflow, orthogonalized against locked via the helper.
         // -------------------------------------------------------------------
         const std::size_t max_retained =
             (m_limit >= std::size_t(2)) ? (m_limit - 2) : std::size_t(0);
@@ -1124,7 +1124,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
                 if (locked_this_cycle) continue;
                 // Verification cycle: drop UNCONVERGED retained pairs so the
                 // restart is a fresh random probe orthogonal to locked
-                // (multiplicity discovery).  B-15 only protects converged
+                // (multiplicity discovery).  The invariant above only protects converged
                 // pairs; those are still retained even here.
                 if (fresh_restart_needed && !ritz_sel[i].converged) continue;
                 retained.push_back(ritz_sel[i]);
@@ -1165,13 +1165,13 @@ thick_restart_lanczos_result<T> trl_run_b_(
             }
         };
 
-        // EIG-T1 T-7a (iii): coupling threshold relative to the operator scale
+        // Coupling threshold relative to the operator scale
         const R couple_tol = small_tol * anorm_est_run;
         if (k_ret > 0 && beta_overflow > couple_tol && !fresh_restart_needed) {
             std::vector<T> v_new = z_overflow;
             std::vector<T> bv_new;   // B run only
 
-            // Orthogonalize v_new against locked using Phase 1 helper
+            // Orthogonalize v_new against locked using the helper
             R vnew_nrm(0);
             if (useB) {
                 bv_new = bz_overflow;
@@ -1211,7 +1211,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
         } else if (k_ret > 0) {
             // Happy breakdown with no retained unconverged pairs will fall
             // into the else branch below; this branch handles retained > 0
-            // but beta_overflow ≈ 0 (invariant subspace + retained pairs).
+            // but beta_overflow ~= 0 (invariant subspace + retained pairs).
             if (useB) {
                 if (!b_fresh_t::make(apply, bmul, n, seed, locked, blocked,
                         new_basis, new_bbasis, mv_count, max_mv, b_invalid)) { b_no_start = true; break; }
@@ -1250,7 +1250,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
         beta      = new_beta;
         k_restart = k_ret;
 
-        // EIG-1 F-3-1 freshness guard: the basis just built is (and will be
+        // Freshness guard: the basis just built is (and will be
         // kept, via reorthogonalize) orthogonal to the current locked set;
         // record which returned prefix that subspace knows about.
         locked_prefix_at_restart =
@@ -1271,14 +1271,14 @@ thick_restart_lanczos_result<T> trl_run_b_(
     // -----------------------------------------------------------------------
     const bool budget_exhausted =
         (mv_count >= max_mv) && (locked.size() < k || honest_hold);
-    // EIG-T1 P5a: a B run that stopped on its inner product has no verdict
+    // A B run that stopped on its inner product has no verdict
     diag.b_inner_invalid = b_invalid;
     if (b_invalid && result.failure_reason.empty())
         result.failure_reason = "B inner product negative or not finite";
     if (b_no_start && !b_invalid && !budget_exhausted && result.failure_reason.empty())
         result.failure_reason = "no start vector in the range of the operator";
 
-    // EIG-T1 T-9a: number of pairs the solver itself judged converged.  A run
+    // Number of pairs the solver itself judged converged.  A run
     // that ends short of k locked pairs returns the best unlocked Ritz pairs
     // of its last cycle after them (diagnostics; never counted as converged).
     const std::size_t t9_true_locked = locked.size();
@@ -1364,7 +1364,7 @@ thick_restart_lanczos_result<T> trl_run_b_(
 
     // Convergence is based on the clamped k (not k_original).
     //
-    // EIG-T1 T-9a: the verdict is the solver's own -- k pairs locked by the
+    // The verdict is the solver's own -- k pairs locked by the
     // estimate test and the termination conditions of the main loop.  The
     // exact residuals computed above stay in the result as diagnostics and
     // do not decide `converged`.
@@ -1422,7 +1422,7 @@ thick_restart_lanczos_result<T> trl_run_(
         evaluate_residuals);
 }
 
-// EIG-T1 P5a: the kernel in the B inner product (bmul(x, y): y = B x), without
+// The kernel in the B inner product (bmul(x, y): y = B x), without
 // the end-of-run residual applications.  The returned vectors are
 // B-orthonormal.  diag.b_inner_invalid tells the caller that the inner
 // product failed (the caller then takes another route).
@@ -1447,7 +1447,7 @@ thick_restart_lanczos_result<T> thick_restart_lanczos_eigs_with_diagnostics(
     return trl_run_<Apply, T>(apply, n, k, options, true);
 }
 
-// EIG-T1 T-2: the kernel without the end-of-run residual applications (see
+// The kernel without the end-of-run residual applications (see
 // trl_run_); for callers that evaluate the residuals of their own problem.
 template <class Apply, class T>
 vcp::eig_result<T> thick_restart_lanczos_eigs_no_residual_(

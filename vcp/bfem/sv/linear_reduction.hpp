@@ -1,19 +1,16 @@
 // vcp/bfem/sv/linear_reduction.hpp
-// Phase 5d (Scott-Vogelius parts): linear_reduction<T,P,SP> (V3, SV-3/SV-8)
+// Scott-Vogelius parts: linear_reduction<T,P,SP>
 // -- division-free congruence reduction by an independent set of integer
 // constraint rows (the generalization of dirichlet_reduction).
 //
-// Conforms to: SV external design v0.2 (section 5) and
-//              SV internal design v0.2 (section 4).
-//
-// Construction (internal design section 4):
+// Construction:
 //  1. every row is validated (index range, nonzero integer coefficients,
 //     no duplicate dof inside a row);
 //  2. integer Gauss-Jordan with +-1 pivots brings the rows to the normal
 //     form "each pivot appears in no other row". The pivot of a row is the
 //     LARGEST dof index among its +-1 coefficients (deterministic). Row
 //     updates are integer multiply-subtract only (the pivot is +-1, so no
-//     division exists anywhere in this file -- G-SV-1);
+//     division exists anywhere in this file);
 //  3. a row that becomes zero is DEPENDENT, a row without any +-1 entry has
 //     no admissible pivot: both raise vcp::invalid_argument;
 //  4. the embedding T (full x reduced, int entries) is stored row-wise:
@@ -22,16 +19,15 @@
 //     kept dofs j)      -> pairs (reduced(j), -s * c_j)
 //     so x = T x_red satisfies every constraint EXACTLY (expand roundtrip).
 //
-// reduce(A) = T^t A T, reduce_rows(A) = T^t A, reduce_cols(A) = A T
-// (v0.2, A-2), reduce(b) = T^t b, expand(x) = T x. All matrix work is COO
-// enumeration through the frozen spm_adapter + coo_buffer (deterministic
+// reduce(A) = T^t A T, reduce_rows(A) = T^t A, reduce_cols(A) = A T,
+// reduce(b) = T^t b, expand(x) = T x. All matrix work is COO
+// enumeration through spm_adapter + coo_buffer (deterministic
 // combination); the only T operations are multiplications by the integer
 // weights (skipped when the weight is one) and the additions of combine.
-// Acceptance identity (T-SV-4): reduce(A) == reduce_rows(reduce_cols(A))
+// Identity: reduce(A) == reduce_rows(reduce_cols(A))
 // exactly for exact T.
 //
-// RATIONAL-COEFFICIENT EXTENSION (phase 6, C1-6 -- ADDITIVE ONLY, the
-// integer path above is textually and behaviourally unchanged):
+// RATIONAL-COEFFICIENT EXTENSION:
 //  - sv_constraint_q carries exact rational coefficients (the C1 corner
 //    constraints t . grad u = 0 / t^T H t = 0 mix dofs with coordinate-
 //    difference coefficients);
@@ -41,11 +37,11 @@
 //    determinism is the criterion; rational division stays confined to this
 //    generation stage);
 //  - the embedding weights are converted to T exactly ONCE through
-//    convert_traits (enclose-once; verified bitwise by CI-6): afterwards
+//    convert_traits (enclose-once): afterwards
 //    reduce/reduce_rows/reduce_cols/expand are multiplications only (weight
 //    one is skipped as in the integer path; T division count stays ZERO);
-//  - the integer +-1 path remains the special case served by the original
-//    constructor (same public API; SV regressions stay bit-invariant).
+//  - the integer +-1 path remains the special case served by the integer
+//    constructor (same public API).
 
 #ifndef VCP_BFEM_SV_LINEAR_REDUCTION_HPP
 #define VCP_BFEM_SV_LINEAR_REDUCTION_HPP
@@ -68,7 +64,6 @@ namespace vcp {
 namespace bfem {
 
 // one exact rational constraint row: sum_k coef[k] * x_{dof[k]} = 0
-// (phase 6 additive extension; the integer sv_constraint stays untouched)
 struct sv_constraint_q {
     std::vector<int> dof;
     std::vector<detail::rational> coef;
@@ -187,7 +182,7 @@ public:
         }
     }
 
-    // ---- rational-coefficient overload (phase 6 additive extension) ----
+    // ---- rational-coefficient overload ----
     // Exact rational Gauss-Jordan normal form; pivot = the FIRST nonzero in
     // canonical ascending-dof order (deterministic; any nonzero is exact).
     // The embedding weights pass through convert_traits exactly once.
@@ -336,7 +331,7 @@ public:
         return detail::spm_adapter<T, SP>::build(reduced_size(), reduced_size(), buf);
     }
 
-    // ---- one-sided reductions (v0.2, A-2) ----
+    // ---- one-sided reductions ----
     spmatrix_t reduce_rows(const spmatrix_t& A) const {
         if (A.rowsize() != full_)
             vcp::throw_error<vcp::invalid_argument>(
@@ -430,7 +425,7 @@ private:
     std::vector<int> to_full_;
     // row i of the embedding T: pairs (reduced column, integer weight)
     std::vector<std::vector<std::pair<int, long long> > > weights_;
-    // rational-mode embedding (phase 6 additive extension): weights are the
+    // rational-mode embedding: weights are the
     // enclose-once T images of the exact rational elimination
     struct qentry {
         int col;
@@ -487,7 +482,7 @@ private:
         }
     };
 
-    // ---- rational-mode collectors (phase 6 additive extension) ----
+    // ---- rational-mode collectors ----
     struct q_both_collector {
         const linear_reduction* self;
         detail::coo_buffer<T>* buf;

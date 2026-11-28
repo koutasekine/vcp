@@ -1,25 +1,23 @@
 // vcp/bfem/constants/stokes_constants.hpp
 //
 // Verified constants of the Stokes problem -- the VECTOR-FIELD ENTRY of the
-// constants layer (CONST-E).  Every entry point below is a THIN WRAPPER of
+// constants layer.  Every entry point below is a THIN WRAPPER of
 // the corresponding SCALAR entry point of poisson_constants.hpp / its detail
 // layer / sobolev_constants.hpp: it forwards its arguments unchanged and
 // returns the scalar result unchanged.  No arithmetic, no coefficient, no
-// rounding and no numeric literal is added anywhere on this file (gate
-// G-H1 of CONST-E nails the value AND every report field down bit for bit,
-// so a later coefficient smuggled into a wrapper turns that gate red).
+// rounding and no numeric literal is added anywhere on this file.
 //
 // What a wrapper buys, then, is not a number but a THEOREM: the statement
 // that the scalar constant is a valid constant for the vector-valued space
-// as well.  The three lemmas that carry those statements are section one of
-// the CONST-E design and are transcribed here in full.
+// as well.  The three lemmas that carry those statements are
+// stated here in full.
 //
-// SCOPE OF THE WRAPPER STATEMENTS ABOVE (CONST-G, owner ruling of
-// 2026-09-07): the "thin wrapper, no arithmetic, no coefficient" statements
-// describe the FOUR CONST-E entry points (the two L^2 projection entries,
+// SCOPE OF THE WRAPPER STATEMENTS ABOVE:
+// the "thin wrapper, no arithmetic, no coefficient" statements
+// describe the FOUR forwarding entry points (the two L^2 projection entries,
 // the Sobolev embedding entry and stokes_poincare_constant_h01_sq_bound),
-// and they keep holding for those four bit for bit (gate G-H1).  CONST-G
-// adds, at the END of this file, the first entries of the Stokes side that
+// and they hold for those four bit for bit.  At
+// the END of this file are the entries of the Stokes side that
 // COMPUTE something: the verified lower bounds of the Stokes eigenvalues
 // (stokes_eigenvalue_lower_bounds_h01) and the div-free Poincare constant
 // built on them (stokes_divfree_poincare_constant_h01_sq_bound).  Those two
@@ -27,53 +25,48 @@
 // divergence-free null space of vcp/bfem/cr1/vcr1_divfree.hpp and the
 // EXISTING lower bound formula eigenvalue_lower_bound of
 // poisson_constants.hpp; they add no numeric literal and no new formula of
-// their own (the lexical regime of this file, gate G-H4, is unchanged: no
+// their own (the lexical regime of this file is unchanged: no
 // decimal, no `double`, no `float` in the code).
 //
-// CONST-J adds four more THIN WRAPPERS in the CONST-E sense, each right after
+// There are four more THIN WRAPPERS in the same sense, each right after
 // the entry point it belongs to: the square root forms
 // stokes_poincare_constant_h01_bound and
 // stokes_divfree_poincare_constant_h01_bound, and the two Sobolev routes
 // stokes_sobolev_embedding_constant_h01_measure / _spectrum.  They forward to
 // the scalar entry points of the same name (the div-free one takes the square
 // root of the squared entry above it) and add no formula, no coefficient and
-// no check.  CONST-J also adds the squared constant set
-// stokes_ritz_projection_constants_h01_sq after the explicit composition at
+// no check.  The squared constant set
+// stokes_ritz_projection_constants_h01_sq comes after the explicit composition at
 // the end of this file, built from the same calls as the compositions.
 //
-// CONST-K extends stokes_eigenvalue_lower_bounds_h01 to D = 3 (source: Liu,
-// Nakao, Oishi 2022, section 3-2, cited in the CONST-G section below) and
-// routes both dimensions through detail::stokes_divfree_eigen_enclosures
-// (the dense path) and the common index-certifying function of
-// poisson_constants.hpp.  The report
-// stokes_eigenvalue_report gains four trailing fields with the names of
+// stokes_eigenvalue_lower_bounds_h01 covers D = 2 and D = 3 (source for
+// D = 3: Liu, Nakao, Oishi 2022, section 3-2, cited in the eigenvalue
+// section below) and has three names.
+// stokes_eigenvalue_lower_bounds_h01_dense goes through
+// detail::stokes_divfree_eigen_enclosures (the interval elimination basis
+// and the dense eigsymge -- the
+// way the papers of Liu solve the problem; kept because a dense solve may be
+// the more robust one on some problems) and the common index-certifying
+// function of poisson_constants.hpp.  The report
+// stokes_eigenvalue_report has four trailing fields with the names of
 // eigenvalue_report: index_lo / index_hi (k..k on the dense path) and
 // nnz_stiffness / nnz_mass (0 on the dense path).  The policy defaults of
-// the entry follow the eigenvalue backend guideline of spimats.hpp (ruling
-// M-8).  The entry accepts interval vertices: the divergence-free basis is
-// an interval enclosure built on the given mesh (supplementary ruling 2), so
-// the point-interval / rationalization requirement of CONST-G is gone; the
+// the entry follow the eigenvalue backend guideline of spimats.hpp.
+// The entry accepts interval vertices: the divergence-free basis is
+// an interval enclosure built on the given mesh; the
 // exact null space of vcr1_divfree.hpp stays in the library, unused by the
-// entry.  No new decimal string, no new formula.
-//
-// STK-S1 gives that entry three names.
-// stokes_eigenvalue_lower_bounds_h01_dense is the CONST-K implementation,
-// unchanged (the interval elimination basis and the dense eigsymge -- the
-// way the papers of Liu solve the problem; kept because a dense solve may be
-// the more robust one on some problems).
+// entry.
 // stokes_eigenvalue_lower_bounds_h01_sparse computes the same enclosures with
 // the local basis of vcp/bfem/cr1/vcr1_divfree_local.hpp, a sparse pencil and
 // spmatrix::eigs_with_info.  stokes_eigenvalue_lower_bounds_h01 calls one of
 // the two and nothing else: the SPARSE one, with the power-of-two column
-// scaling (G-1 ruling of STK-S1; stated at its definition, in the STK-S1
-// block).  What the CONST-K paragraph above says of the entry (the dense
-// route, index k..k, nnz 0, the elimination basis) is since then a statement
-// about stokes_eigenvalue_lower_bounds_h01_dense.  The sparse path was ADDED NEXT TO the dense functions, as
+// scaling (stated at its definition).
+// The sparse path was ADDED NEXT TO the dense functions, as
 // functions of its own; the dense functions were not replaced.  No new
 // decimal string, no new formula.
 //
 // ---------------------------------------------------------------------------
-// BUNDLING CONVENTION (CONST-E design section one).  For a vector field
+// BUNDLING CONVENTION.  For a vector field
 // u = (u_1, ..., u_D) in (H^1_0(Omega))^D the norms of this file are the
 // COMPONENTWISE l^2 bundles
 //
@@ -111,9 +104,9 @@
 // argument that would break Lemma 2 is already refused by the scalar side
 // (which is where the throw comes from -- this file adds no check of its
 // own).  [elementary and standard; the SOURCE HAS NOT BEEN VERIFIED
-// VERBATIM on this track, unlike the scalar Sobolev constants themselves,
+// VERBATIM, unlike the scalar Sobolev constants themselves,
 // whose Theorem A.1 / Corollary A.2 / Theorem A.3 were checked against the
-// original in CONST-D]
+// original]
 //
 // LEMMA 3 (Poincare on the divergence-free subspace -- a SUBSTITUTE, not a
 // sharp constant).  The best constant of a Friedrichs inequality is a
@@ -123,37 +116,18 @@
 // V_sigma.  It is, however, NOT SHARP: the first divergence-free (Stokes)
 // eigenvalue is in general strictly larger than the first Dirichlet
 // Laplacian eigenvalue, so the true div-free constant is strictly smaller.
-// Sharpening it is a future track (see the planned contents below); until
-// then this wrapper is the honest, conservative substitute.  [self-contained]
+// The sharp one is stokes_divfree_poincare_constant_h01_sq_bound at the end
+// of this file; this wrapper is the conservative substitute.
+// [self-contained]
 // ---------------------------------------------------------------------------
 //
-// STILL PLANNED (future tracks; VER-0 design, section 2 -- these names are
-// kept here deliberately as the forward reference of this file, and CONST-E
-// gives NONE of them a body):
+// STILL PLANNED (this name is
+// kept here deliberately as the forward reference of this file):
 //
-//     stokes_ritz_projection_error_constant   the Stokes counterpart of the
-//                                             Ritz projection error constant
-//                                             (GIVEN A BODY by CONST-H in
-//                                             the SQUARED, dictionary served
-//                                             form, see the end of this file)
-//     a div-free Poincare constant            (the SHARP one of Lemma 3 --
-//                                             the wrapper below is only the
-//                                             full-space substitute; GIVEN A
-//                                             BODY by CONST-G, see
-//                                             stokes_divfree_poincare_constant_h01_sq_bound
-//                                             at the end of this file)
-//     the hypercircle kappa_h of the mixed    Stokes formulation (GIVEN A
-//                                             BODY by CONST-H:
-//                                             stokes_hypercircle_kappa_h01_squared)
 //     C_{4,P}                                 (appears on the Stokes side
-//                                             when it is needed; R10)
+//                                             when it is needed)
 //
-// The remaining ones are still to be given bodies only after the vcr1 and
-// the local div-free constraint tracks are complete (the vcr1 space and the
-// exact div-free constraint now exist: CONST-G); the C_h of the Stokes
-// projection itself remains out of scope (CONST-H).
-//
-// VER-1 boundary-condition ledger (owner ruling R23; same format as the one
+// Boundary-condition ledger (same format as the one
 // at the head of poisson_constants.hpp -- the BC assumption of an entry
 // point is part of its NAME, the BC tag sitting right after the concept
 // name and before the form suffixes):
@@ -178,7 +152,7 @@
 //     stokes_sobolev_embedding_constant_h01_measure  H^1_0 VECTOR fields:
 //     stokes_sobolev_embedding_constant_h01_spectrum the two routes of the
 //                                                    entry above, same frame
-//                                                    (Lemma 2; CONST-J)
+//                                                    (Lemma 2)
 //     stokes_poincare_constant_h01_sq_bound          H^1_0 VECTOR fields:
 //                                                    the supplied lambda_1
 //                                                    is a DIRICHLET
@@ -190,8 +164,7 @@
 //                                                    subspace it stays
 //                                                    valid but not sharp)
 //     stokes_poincare_constant_h01_bound             H^1_0 VECTOR fields:
-//                                                    same (square root form;
-//                                                    CONST-J)
+//                                                    same (square root form)
 //     stokes_eigenvalue_lower_bounds_h01             H^1_0 VECTOR fields:
 //                                                    the Stokes eigenvalue
 //                                                    problem (5) of
@@ -200,58 +173,48 @@
 //                                                    (H^1_0)^2, CR space
 //                                                    with vanishing
 //                                                    boundary facet means
-//                                                    (CONST-G)
 //     stokes_eigenvalue_lower_bounds_h01 (D = 3)     H^1_0 VECTOR fields:
 //                                                    problem (21) of
 //                                                    Liu-Nakao-Oishi 2022,
-//                                                    no-slip (CONST-K)
+//                                                    no-slip
 //     stokes_eigenvalue_lower_bounds_h01_dense /     H^1_0 VECTOR fields:
 //     stokes_eigenvalue_lower_bounds_h01_sparse      the two paths of the
 //                                                    entry above, same frame
 //                                                    in both dimensions
-//                                                    (STK-S1)
 //     stokes_divfree_poincare_constant_h01_sq_bound  H^1_0 VECTOR fields,
 //                                                    DIV-FREE subspace: the
 //                                                    supplied lambda_1 is a
 //                                                    verified lower bound of
 //                                                    the first STOKES
-//                                                    eigenvalue (CONST-G)
+//                                                    eigenvalue
 //     stokes_divfree_poincare_constant_h01_bound     H^1_0 VECTOR fields,
 //                                                    DIV-FREE subspace: same
-//                                                    (square root form;
-//                                                    CONST-J)
+//                                                    (square root form)
 //     stokes_hypercircle_kappa_h01_squared           H^1_0 VECTOR fields:
 //                                                    the SV velocity space
 //                                                    carries the homogeneous
 //                                                    Dirichlet condition
 //                                                    (no-slip), the flux
 //                                                    RT_h carries none
-//                                                    (CONST-H)
 //     stokes_ritz_projection_error_constant_h01_sq   H^1_0 VECTOR fields:
 //                                                    the Stokes projection
 //                                                    P_h of (11) onto the
 //                                                    no-slip SV space; C_0,h
 //                                                    is the BC-free L^2
 //                                                    projection constant
-//                                                    (CONST-H)
 //     stokes_ritz_projection_constants_h01_sq /      H^1_0 VECTOR fields:
 //     stokes_ritz_projection_constant_set_h01_sq     the same frame as the
 //                                                    composition above
-//                                                    (CONST-J squared set)
+//                                                    (squared set)
 //
-// The planned entries above are likewise all framed on H^1_0 vector fields
-// -- the div-free test space and the mixed hypercircle assume homogeneous
-// Dirichlet velocity -- so, when they are given bodies, their names carry
-// the BC tag of R23 as well.
-//
-// UMBRELLA (the Stokes side of the owner ruling of 2026-08-20, "one entry
+// UMBRELLA ("one entry
 // point"): this header includes poisson_constants.hpp, which is itself the
 // umbrella over the dictionary detail layer and over sobolev_constants.hpp.
 // So a translation unit that includes THIS file alone can call the scalar
 // Poisson, dictionary and Sobolev entry points as well as the Stokes ones.
 // No cycle: poisson_constants.hpp reaches no Stokes header.
 //
-// Lexical policy (inherited from poisson_constants.hpp, design 6.1): no
+// Lexical policy (inherited from poisson_constants.hpp): no
 // decimal literals, no `double` / `float` tokens in code; sqrt and
 // kv::constants<T>::pi() are allowed.  This file uses none of the three.
 //
@@ -260,9 +223,6 @@
 // conforming space must place the corresponding
 // static_assert(vcp::bfem::space_traits<S>::..., ...) in it.  The entry
 // points below take a mesh or plain scalars, so there is nothing to assert.
-//
-// Authority: sandbox/docs/design/CONST-E_design_v1.0.md and, for the file's
-// place in the layer, sandbox/docs/design/VER-0_design_v1.0.md.
 
 #ifndef VCP_BFEM_CONSTANTS_STOKES_CONSTANTS_HPP
 #define VCP_BFEM_CONSTANTS_STOKES_CONSTANTS_HPP
@@ -284,15 +244,15 @@
 #include <vcp/bfem/rational.hpp>
 #include <vcp/bfem/cr1/vcr1_space.hpp>
 #include <vcp/bfem/cr1/vcr1_divfree.hpp>
-// STK-S1: the local divergence-free basis of the sparse path
+// The local divergence-free basis of the sparse path
 #include <vcp/bfem/cr1/vcr1_divfree_local.hpp>
 #include <vcp/bfem/constants/poisson_constants.hpp>
-// CONST-G: the exact rationalization of point-interval vertices
+// The exact rationalization of point-interval vertices
 // (detail::rational_of_point_interval) lives in element_projection.hpp,
 // which itself includes poisson_constants.hpp (no cycle: neither reaches
 // this file).
 #include <vcp/bfem/constants/element_projection.hpp>
-// CONST-H: the Stokes hypercircle core (SV velocity on the barycentric
+// The Stokes hypercircle core (SV velocity on the barycentric
 // refinement, RT flux with the multiplier constraint, the prolongation
 // between the two meshes).  Includes the sv/ and rt/ layers; no cycle
 // (none of them reaches this file).
@@ -338,7 +298,7 @@ std::vector<T> stokes_l2_projection_element_constants_sq(
 // i.e. exactly l2_projection_error_constant_sq(Th, d, rep) forwarded.  Same
 // justification as above (Lemma 1: the sum over components of the scalar
 // inequality, factor one), same report, same maximum rule, same exceptions.
-// SQUARED deliberately (R17): no square root on this path, so an exact
+// SQUARED deliberately: no square root on this path, so an exact
 // fraction scalar T closes end to end here too.
 // ---------------------------------------------------------------------------
 template <int D, typename T>
@@ -383,7 +343,7 @@ T stokes_sobolev_embedding_constant_h01(long long pnum, long long pden,
 // ---------------------------------------------------------------------------
 // stokes_sobolev_embedding_constant_h01_measure<D, T>(pnum, pden, mea) and
 // stokes_sobolev_embedding_constant_h01_spectrum<D, T>(pnum, pden, rho_lb,
-// sigma) (CONST-J): the two routes of the entry above, each on its own --
+// sigma): the two routes of the entry above, each on its own --
 // exactly sobolev_embedding_constant_h01_measure / _spectrum forwarded.
 // Lemma 2 covers them for the same reason as the min selection: each scalar
 // route's domain lies inside p >= 2, and out-of-domain input throws from the
@@ -421,13 +381,13 @@ T stokes_sobolev_embedding_constant_h01_spectrum(long long pnum, long long pden,
 // DIVERGENCE-FREE subspace V_sigma it remains a valid upper bound (Lemma 3:
 // the best constant is a supremum, and restricting the space can only
 // decrease it) but it is NOT SHARP, because the first Stokes eigenvalue is
-// in general strictly larger than lambda_1.  A user who needs the sharp
-// div-free constant is waiting for the future track named at the head of
-// this file; what this entry point promises is a guaranteed bound, not the
+// in general strictly larger than lambda_1.  The sharp
+// div-free constant is stokes_divfree_poincare_constant_h01_sq_bound;
+// what this entry point promises is a guaranteed bound, not the
 // best one.
 //
 // Square-root free, so a rational T goes through exactly.  The square root
-// form is stokes_poincare_constant_h01_bound right below (CONST-J), a thin
+// form is stokes_poincare_constant_h01_bound right below, a thin
 // wrapper of the scalar poincare_constant_h01_bound.
 // ---------------------------------------------------------------------------
 template <typename T>
@@ -436,7 +396,7 @@ T stokes_poincare_constant_h01_sq_bound(const T& lambda1_lower) {
 }
 
 // ---------------------------------------------------------------------------
-// stokes_poincare_constant_h01_bound(lambda1_lower) (CONST-J): the square
+// stokes_poincare_constant_h01_bound(lambda1_lower): the square
 // root form C_P <= 1 / sqrt(lambda1_lower) of the entry above, exactly
 // poincare_constant_h01_bound(lambda1_lower) forwarded (same argument, same
 // Lemma 1 / Lemma 3 reading).  Same lazy policy as the scalar side: a
@@ -449,11 +409,10 @@ T stokes_poincare_constant_h01_bound(const T& lambda1_lower) {
 }
 
 // ===========================================================================
-// CONST-G: verified lower bounds of the Stokes eigenvalues and the div-free
+// Verified lower bounds of the Stokes eigenvalues and the div-free
 // Poincare constant (the SHARP constant of Lemma 3).
 //
-// Primary source (verbatim-verified, CONST-G P0, correspondence table in
-// sandbox/docs/reports/CONST-G_P0_reconnaissance_report.md):
+// Primary source (verbatim-verified):
 //     M. Xie, H. Xie, X. Liu, "Explicit lower bounds for Stokes eigenvalue
 //     problems by using nonconforming finite elements", Japan J. Indust.
 //     Appl. Math. 35 (2018) 335-354.
@@ -484,14 +443,13 @@ T stokes_poincare_constant_h01_bound(const T& lambda1_lower) {
 //
 // The paper's sharper constant alpha~_1 = 0.1761 of its equation (40) holds
 // ONLY for uniform meshes of isosceles right triangles and is what its
-// Tables 1 / 3 are computed with; it is NOT a constant of this library (the
-// CONST-G gates keep it test-side, as a literature value).  The entry points
+// Tables 1 / 3 are computed with; it is NOT a constant of this library.  The entry points
 // below use alpha_1 for every admissible mesh.
 //
-// Three dimensions (CONST-K; this replaces the CONST-G deferral).  The three
+// Three dimensions.  The three
 // dimensional statement is in the literature: Liu, Nakao, Oishi, Commun.
 // Nonlinear Sci. Numer. Simul. 108 (2022) 106223, section 3-2 (checked
-// against the original by the CONST-K design side).  For problem (21),
+// against the original).  For problem (21),
 // -Delta u + grad p = lambda u, div u = 0 in Omega in R^3, u = 0 on the
 // boundary, with the discrete space "the CR space (vanishing boundary facet
 // integrals) of three components whose restriction to every element K has
@@ -527,11 +485,11 @@ struct stokes_eigenvalue_report {
     long long pairs_checked;      // B z == 0 products verified (all of them)
     T ch_sq;                      // alpha_1^2 h^2
     std::vector<T> lambda_h;      // discrete eigenvalue enclosures, first nev
-    // CONST-K: the common fields of eigenvalue_report (same names, same
+    // The common fields of eigenvalue_report (same names, same
     // meaning).  DENSE PATH: index_lo / index_hi are k..k for k = 1 .. nev
     // (the k-th diagonal enclosure of eigsymge, see
     // detail::stokes_divfree_eigen_enclosures) and nnz_stiffness / nnz_mass
-    // are 0 in two and three dimensions.  SPARSE PATH (STK-S1): the indices
+    // are 0 in two and three dimensions.  SPARSE PATH: the indices
     // of eigs_with_info and the stored entries of the reduced pencil.
     std::vector<std::size_t> index_lo;
     std::vector<std::size_t> index_hi;
@@ -542,7 +500,7 @@ struct stokes_eigenvalue_report {
 namespace detail {
 
 // ---------------------------------------------------------------------------
-// CONST-K (G-0 ruling M-1 and supplementary ruling 2): the discrete
+// The discrete
 // divergence-free space and its eigenvalue enclosures on the INTERVAL mesh.
 //
 // stokes_divfree_interval_basis<T, DP>: an interval enclosure of a basis
@@ -732,35 +690,17 @@ stokes_divfree_interval_basis<T, DP> stokes_divfree_build_basis(
 // true mesh (A*, M*, T*) lies inside the interval pencil, so its eigenvalues
 // are enclosed.
 //
-// THE SPARSE PATH (STK-S1).  CONST-K built this function as the point where
-// a sparse path would be swapped in.  STK-S1 did not swap: the sparse path
-// is the separate function detail::stokes_divfree_eigen_enclosures_sparse
-// (STK-S1 block below), and this function, the basis above and
-// stokes_divfree_reduce_dense stay as they are, as the dense path.  What the
-// CONST-K note listed as the work of the swap, and where it went:
+// THE SPARSE PATH is the separate function
+// detail::stokes_divfree_eigen_enclosures_sparse (below); this function,
+// the basis above and stokes_divfree_reduce_dense are the dense path.  The
+// sparse path consists of:
 //   (1) a reduced pencil as a spmatrix with a pattern fixed symbolically; the
-//       dense X above is not sparse, so a sparse basis was needed -- the
+//       dense X above is not sparse, so a sparse basis is needed -- the
 //       local basis of vcp/bfem/cr1/vcr1_divfree_local.hpp and
 //       detail::stokes_divfree_reduce_sparse_triplets;
-//   (2) the spimats problems below -- addressed on the eigensolver side by
-//       the tracks SPI-E1, EIG-T1 and EIG-T2 (their reports; what the sparse
-//       path returns at which size is measured in the STK-S1 report);
-//   (3) the report filled from the sparse result -- the sparse entry;
-//   (4) interval vertices accepted -- the local basis is evaluated in the
+//   (2) the report filled from the sparse result -- the sparse entry;
+//   (3) interval vertices accepted -- the local basis is evaluated in the
 //       interval scalar.
-// spimats problems recorded by CONST-K (sandbox/docs/reports/CONST-K_report.md,
-// section "the current problems of spimats"; kept as the record of that
-// time):
-//   1. lambda_min(B) is approximated without shift-invert, contrary to
-//      veigs.m 'smallestabs'; fails for N > 300 on Z^T M Z.
-//   2. the approximation stage needs the caller's options (target alone
-//      does not converge).
-//   3. mats<double>::eigsym inside the cluster refinement can hang,
-//      contrary to the spimats note that it no longer reproduces.
-//   4. P1 on the unit cube: a cluster cut by the approximation stage sends
-//      the whole result to the Rayleigh fallback.
-//   5. path (a) at n = 5: the approximation stage itself did not converge;
-//      whether resolving 1 suffices is unconfirmed.
 //
 // Exceptions: vcp::verification_error from eigsymge (enclosures not
 // certified).  nev <= dim is the caller's check.
@@ -853,8 +793,7 @@ vcp::eig_result<T> stokes_divfree_eigen_enclosures(
 
 // ---------------------------------------------------------------------------
 // stokes_eigenvalue_lower_bounds_h01_dense<D, T, DP, SP>(Th, nev, rep): the
-// DENSE path (the CONST-K implementation of the entry, renamed by STK-S1 and
-// otherwise unchanged) -- verified
+// DENSE path -- verified
 // lower bounds of the first nev Stokes eigenvalues on the mesh Th, i.e. the
 // vector ( lambda_{k,h} / (1 + C_h^2 lambda_{k,h}) )_{k = 1..nev} with every
 // lambda_{k,h} a verified enclosure of the k-th eigenvalue of the reduced
@@ -865,9 +804,9 @@ vcp::eig_result<T> stokes_divfree_eigen_enclosures(
 // scalar CR space.  Entry k of the result is a T whose LOWER end is the
 // guaranteed lower bound of lambda_{k+1}; the upper end carries no claim
 // beyond enclosing the formula's value.  D = 2 or 3 (the sources of both
-// dimensions are cited at the head of the CONST-G section above).
+// dimensions are cited at the head of the eigenvalue section above).
 //
-// Pipeline (CONST-K, G-0 ruling M-1 and supplementary ruling 2):
+// Pipeline:
 // vcr1_space (interval vertices accepted) -> dirichlet_reduction of the
 // scalar space (reduced vector numbering d * n_r + r) ->
 // detail::stokes_divfree_build_basis (interval constraint C, last row
@@ -876,8 +815,7 @@ vcp::eig_result<T> stokes_divfree_eigen_enclosures(
 // interval scalar, eigsymge, E(k, k) numbered k..k: the dense path) -> the
 // common function
 // indexed_eigenvalue_lower_bounds of poisson_constants.hpp (rules 1..3; the
-// bound at the LOWER END of each enclosure as a point, G-0 supplementary
-// ruling -- the two dimensional values may move in the last digits).
+// bound at the LOWER END of each enclosure as a point).
 //
 // The domain the bound speaks about.  The bound is a bound for the
 // polyhedron that the given mesh fills.  If boundary vertices are given as
@@ -892,7 +830,7 @@ vcp::eig_result<T> stokes_divfree_eigen_enclosures(
 // pairs_checked = the entries of C T checked (n_elements * dim); index_lo /
 // index_hi = k..k and nnz_stiffness / nnz_mass = 0 on the dense path.
 //
-// Policy defaults (ruling M-8): DP = imats<B, mats2<B> >, SP = spimats<B,
+// Policy defaults: DP = imats<B, mats2<B> >, SP = spimats<B,
 // spmats<B>, imats<B, mats2<B> > >, B = T::base_type, the eigenvalue
 // backend guideline of spimats.hpp, the same as eigenvalue_lower_bounds_h01
 // (DP = vcp::pidblas is the other choice of that guideline).
@@ -929,7 +867,7 @@ std::vector<T> stokes_eigenvalue_lower_bounds_h01_dense(
     vcp::bfem::dirichlet_reduction<T, DP, SP> red(V.scalar_ndof(),
                                                   V.scalar().boundary_dofs());
 
-    // CONST-K (supplementary ruling 2): the interval basis of the discrete
+    // the interval basis of the discrete
     // divergence-free space on the interval mesh as given (no
     // rationalization; the exact null space path of vcr1_divfree.hpp stays in
     // the library but is not used here)
@@ -971,9 +909,8 @@ std::vector<T> stokes_eigenvalue_lower_bounds_h01_dense(
 // STK-S1 additions (everything from here to the matching END marker): the
 // SPARSE path of the Stokes eigenvalue entry and the entry that picks a path.
 //
-// Authority: sandbox/docs/design/STK-S1_design_v1.0.md (decisions D-2, D-3,
-// D-5) and, for the mathematics, the method note
-// sandbox/handoff/stokes_sparse/stokes_sparse_method.md (chapters 3 to 6).
+// This marker and the matching END marker are marks by which the internal tests of the
+// library find this range.  They are not a description for users.
 //
 // The discrete space is the same V_{0,h} as on the dense path and the bound
 // is the same formula through the same common function; only the basis of
@@ -989,8 +926,8 @@ std::vector<T> stokes_eigenvalue_lower_bounds_h01_dense(
 //             entry eigenvalue_lower_bounds_h01) instead of the dense
 //             eigsymge.
 //
-// Why the eigenvalues of the pencil are the discrete Stokes eigenvalues
-// (method note, section 4.3): [in the kernel] every column of Z lies in
+// Why the eigenvalues of the pencil are the discrete Stokes eigenvalues:
+// [in the kernel] every column of Z lies in
 // ker C for every mesh inside the vertex boxes, and the interval product C Z
 // is checked to contain zero; [dimension] the number of columns equals
 // D n_r - N_T + 1 = dim V_{0,h}, an integer check that needs the dual graph
@@ -1000,7 +937,7 @@ std::vector<T> stokes_eigenvalue_lower_bounds_h01_dense(
 // of Z are independent for every mesh inside the vertex boxes.  This file
 // adds no check of its own for the third item.
 //
-// Pattern (decision D-2): entry (i, j) of A_Z and of M_Z is computed exactly
+// Pattern: entry (i, j) of A_Z and of M_Z is computed exactly
 // when a facet of the support of column i and a facet of the support of
 // column j belong to one element -- a rule of the connectivity, never of the
 // floating point values.  The upper triangle is computed and mirrored, so
@@ -1010,8 +947,7 @@ std::vector<T> stokes_eigenvalue_lower_bounds_h01_dense(
 // be smaller than the computed one on meshes with exact cancellations; the
 // computed pattern is available from stokes_divfree_reduce_sparse_triplets.
 //
-// Domains that are not simply connected are refused by the dimension check
-// (owner ruling 3 of the STK-S1 design).
+// Domains that are not simply connected are refused by the dimension check.
 // ===========================================================================
 namespace detail {
 
@@ -1211,15 +1147,13 @@ vcp::eig_result<T> stokes_divfree_eigen_enclosures_sparse(
     return A.eigs_with_info(M, static_cast<std::size_t>(nev), opt);
 }
 
-// the column scaling the sparse entry uses (decision D-5, settled by the G-1
-// ruling of STK-S1: the power-of-two scaling)
+// the column scaling the sparse entry uses (the power-of-two scaling)
 inline vcp::bfem::vcr1_local_scaling stokes_sparse_default_scaling() {
     return vcp::bfem::vcr1_local_scaling_pow2;
 }
 
 // the sparse entry with the column scaling as an argument (the public entry
-// below passes the default; the acceptance tests and the measurements pass
-// both values)
+// below passes the default)
 template <int D, typename T, class DP, class SP>
 std::vector<T> stokes_eigenvalue_lower_bounds_h01_sparse_scaled(
         const vcp::bfem::mesh<D, T>& Th, int nev,
@@ -1321,9 +1255,8 @@ std::vector<T> stokes_eigenvalue_lower_bounds_h01_sparse(
 // It calls exactly one of the two paths above and adds nothing; the
 // statement, the arguments, the result and the report are those of the path
 // it calls.  Which path: the SPARSE one, with the default column scaling of
-// detail::stokes_sparse_default_scaling (STK-S1 decision D-5, G-1 ruling of
-// that track; the dense path stays callable under its own name, and the
-// switch, and its undoing, is the one line below).
+// detail::stokes_sparse_default_scaling (the dense path stays callable
+// under its own name, and the switch is the one line below).
 // ---------------------------------------------------------------------------
 template <int D, typename T,
           class DP = vcp::imats<typename T::base_type,
@@ -1353,8 +1286,8 @@ std::vector<T> stokes_eigenvalue_lower_bounds_h01(
 // file could not give: on V_sigma the best Friedrichs constant is exactly
 // 1 / lambda_1^S (the min-max principle (6) of the paper), so the bound is
 // tight up to the discretization gap of lambda_1^S,lower.  Square-root free,
-// hence exact on a rational T (R17); the square root form is
-// stokes_divfree_poincare_constant_h01_bound right below (CONST-J).
+// hence exact on a rational T; the square root form is
+// stokes_divfree_poincare_constant_h01_bound right below.
 //
 // The transferred entry stokes_poincare_constant_h01_sq_bound(lambda_1)
 // (argument: a Dirichlet LAPLACIAN eigenvalue bound, Lemma 3) is KEPT as a
@@ -1370,8 +1303,8 @@ T stokes_divfree_poincare_constant_h01_sq_bound(const T& stokes_lambda1_lower) {
 }
 
 // ---------------------------------------------------------------------------
-// stokes_divfree_poincare_constant_h01_bound(stokes_lambda1_lower)
-// (CONST-J): the square root form C_P^sigma <= 1 / sqrt(lambda_1^S,lower),
+// stokes_divfree_poincare_constant_h01_bound(stokes_lambda1_lower):
+// the square root form C_P^sigma <= 1 / sqrt(lambda_1^S,lower),
 // defined as the square root of the squared entry above (same argument: a
 // verified lower bound of the first STOKES eigenvalue).  Instantiated only
 // when called, so a rational T keeps using the squared form.
@@ -1383,7 +1316,7 @@ T stokes_divfree_poincare_constant_h01_bound(const T& stokes_lambda1_lower) {
 }
 
 // ===========================================================================
-// CONST-H: the Stokes projection error constant C_h^S of Theorem 7 of
+// The Stokes projection error constant C_h^S of Theorem 7 of
 // Liu-Nakao-Oishi, Commun. Nonlinear Sci. Numer. Simul. 108 (2022) 106223,
 //
 //     ||grad(u - P_h u)|| <= C_h ||f||,  ||u - P_h u|| <= C_h ||grad(u - P_h u)||,
@@ -1401,10 +1334,10 @@ T stokes_divfree_poincare_constant_h01_bound(const T& stokes_lambda1_lower) {
 // T_SV, C_{0,h} on T_h alone), and d = m = k - 1 (X_h and RT_h of degree
 // k - 1 for the velocity degree k).  Ownership of C_{0,h}: by DEFAULT the
 // dictionary of this layer serves it (stokes_l2_projection_error_constant_sq,
-// i.e. the CONST-C2 dictionary composition, Lemma 1 factor one); the
+// i.e. the dictionary composition, Lemma 1 factor one); the
 // paper itself uses the closed form of its (31) for its
 // cube-based mesh family (Liu, JCAM 371 (2020) 112666, Table 3), and the
-// owner ruling of CONST-H gate 1 (item 2) added the EXPLICIT overload below
+// EXPLICIT overload below is
 // for a caller who holds such a mesh-family specific certified value: the
 // value is the caller's responsibility and the report says nothing about it.
 //
@@ -1446,8 +1379,8 @@ T stokes_hypercircle_kappa_h01_squared(const vcp::bfem::mesh<3, T>& Th, int k,
 // the Stokes twin of the three dimensional ritz_projection_error_constant_h01_sq
 // of the Poisson side: the SAME expression in the SAME order (kappa first,
 // then the dictionary served C_{0,h}^2 of the coarse mesh with d = k - 1 --
-// the only k -> d conversion point of this path, pinned by gate G-T4), the
-// sum returned SQUARED (R17: no square root, an exact fraction closes).
+// the only k -> d conversion point of this path), the
+// sum returned SQUARED (no square root, an exact fraction closes).
 // rep / drep, when non-null, receive the kappa report and the dictionary
 // resolution census.
 // ---------------------------------------------------------------------------
@@ -1464,7 +1397,7 @@ T stokes_ritz_projection_error_constant_h01_sq(const vcp::bfem::mesh<3, T>& Th, 
 
 // ---------------------------------------------------------------------------
 // stokes_ritz_projection_error_constant_h01_sq<T, DP, SP>(Th, k, c0h_sq, rep):
-// the EXPLICIT C_{0,h}^2 overload (owner ruling, CONST-H gate 1 item 2).
+// the EXPLICIT C_{0,h}^2 overload.
 // The caller supplies a certified upper bound of C_{0,h}^2 of (9) for ITS
 // mesh family (for instance the square of the closed form (31) of the paper for the
 // cube / five-tetrahedra family, or a sharper dictionary of its own); this
@@ -1483,7 +1416,7 @@ T stokes_ritz_projection_error_constant_h01_sq(const vcp::bfem::mesh<3, T>& Th, 
 }
 
 // ---------------------------------------------------------------------------
-// stokes_ritz_projection_constant_set_h01_sq<T> (CONST-J): the squared
+// stokes_ritz_projection_constant_set_h01_sq<T>: the squared
 // constant set of one Stokes hypercircle pass, the Stokes twin of
 // ritz_projection_constant_set_h01_sq of the Poisson side.
 //
@@ -1508,8 +1441,8 @@ struct stokes_ritz_projection_constant_set_h01_sq {
 };
 
 // ---------------------------------------------------------------------------
-// stokes_ritz_projection_constants_h01_sq<T, DP, SP>(Th, k [, c0h_sq])
-// (CONST-J): the set above, from the same calls in the same order as the
+// stokes_ritz_projection_constants_h01_sq<T, DP, SP>(Th, k [, c0h_sq]):
+// the set above, from the same calls in the same order as the
 // two compositions above -- stokes_hypercircle_kappa_h01_squared with its
 // report, then stokes_l2_projection_error_constant_sq(Th, k - 1) with its
 // census (or the supplied value, which is the caller's responsibility),

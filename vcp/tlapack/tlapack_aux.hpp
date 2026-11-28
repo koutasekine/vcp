@@ -47,10 +47,10 @@
 #ifndef TLAPACK_TLAPACK_AUX_HPP
 #define TLAPACK_TLAPACK_AUX_HPP
 
-// LAPACK 補助 routine (template 版)．reference LAPACK 3.12.1 からの移植．
-// 関数名は LAPACK の d を t に読み替えたもの (丸めモードは扱わない)．
-// FP 演算を含まない routine (tlaset, tlacpy, tlaswp, tlasrt, ilatlr, ilatlc) は
-// LAPACK の d を t に読み替えた同名 routine．index は 0-based．
+// LAPACK auxiliary routines (template version). Ported from reference LAPACK 3.12.1.
+// Function names are those of LAPACK with d replaced by t (rounding modes are not handled).
+// Routines that contain no FP operations (tlaset, tlacpy, tlaswp, tlasrt, ilatlr, ilatlc) are
+// the routines of the same names as in LAPACK with d replaced by t. Indices are 0-based.
 
 #include <algorithm>
 #include <functional>
@@ -59,9 +59,9 @@
 
 namespace vcp {
 
-// ---- 演算なし ----
+// ---- no arithmetic ----
 
-// 末尾の zero 行を除いた行数 (A の非 zero 要素を含む最終行 + 1)
+// Number of rows excluding trailing zero rows (last row containing a nonzero entry of A, + 1)
 template <typename T>
 inline int ilatlr(const int m, const int n, const T* A, const int lda) {
 	if (m == 0) {
@@ -81,7 +81,7 @@ inline int ilatlr(const int m, const int n, const T* A, const int lda) {
 	return result;
 }
 
-// 末尾の zero 列を除いた列数
+// Number of columns excluding trailing zero columns
 template <typename T>
 inline int ilatlc(const int m, const int n, const T* A, const int lda) {
 	if (n == 0) {
@@ -101,8 +101,8 @@ inline int ilatlc(const int m, const int n, const T* A, const int lda) {
 	return 0;
 }
 
-// A の off-diagonal を alpha，diagonal を beta に設定 (uplo: 'U' 上三角のみ /
-// 'L' 下三角のみ / その他 全体)
+// Set the off-diagonal of A to alpha and the diagonal to beta (uplo: 'U' upper triangular only /
+// 'L' lower triangular only / otherwise the whole matrix)
 template <typename T>
 inline void tlaset(const char uplo, const int m, const int n, const T& alpha, const T& beta, T* A, const int lda) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -136,7 +136,7 @@ inline void tlaset(const char uplo, const int m, const int n, const T& alpha, co
 	}
 }
 
-// B := A (uplo: 'U' 上三角 / 'L' 下三角 / その他 全体)
+// B := A (uplo: 'U' upper triangular / 'L' lower triangular / otherwise the whole matrix)
 template <typename T>
 inline void tlacpy(const char uplo, const int m, const int n, const T* A, const int lda, T* B, const int ldb) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -167,8 +167,8 @@ inline void tlacpy(const char uplo, const int m, const int n, const T* A, const 
 	}
 }
 
-// 行交換: i = k1, ..., k2-1 (0-based 半開区間) について A の行 i と行 ipiv[i] を
-// 交換する (incx = 1: 昇順, incx = -1: 降順)．ipiv は 0-based．
+// Row interchanges: for i = k1, ..., k2-1 (0-based half-open interval), interchange row i of A with row ipiv[i]
+// (incx = 1: ascending order, incx = -1: descending order). ipiv is 0-based.
 template <typename T>
 inline void tlaswp(const int n, T* A, const int lda, const int k1, const int k2, const int* ipiv, const int incx) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -206,7 +206,7 @@ inline void tlaswp(const int n, T* A, const int lda, const int k1, const int k2,
 	}
 }
 
-// d を昇順 ('I') または降順 ('D') に sort (比較のみで丸め誤差なし)
+// Sort d in ascending ('I') or descending ('D') order (comparisons only, no rounding error)
 template <typename T>
 inline void tlasrt(const char id, const int n, T* d) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -228,12 +228,12 @@ inline void tlasrt(const char id, const int n, T* d) {
 	}
 }
 
-// ---- 演算あり ----
+// ---- with arithmetic ----
 
-// scaled sum of squares: scale^2*sumsq += sum x_i^2 (overflow/underflow 回避付き)
-// reference LAPACK 3.12 の Blue's algorithm は 2^k 定数 (2^-511 など) が型に
-// 依存するため使わず，古典的な scale/ssq 更新 (LAPACK 3.8 以前の DLASSQ と
-// 同方式) で実装する．scale^2*sumsq の不変量と呼び出し規約は同じ．
+// scaled sum of squares: scale^2*sumsq += sum x_i^2 (avoiding overflow/underflow)
+// The Blue's algorithm of reference LAPACK 3.12 is not used because its 2^k constants (2^-511 and so on) depend on
+// the type; it is implemented with the classical scale/ssq update (the same method as DLASSQ of
+// LAPACK 3.8 and earlier). The invariant scale^2*sumsq and the calling convention are the same.
 template <typename T>
 inline void tlassq(const int n, const T* x, const int incx, T& scale, T& sumsq) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -259,7 +259,7 @@ inline void tlassq(const int n, const T* x, const int incx, T& scale, T& sumsq) 
 	}
 	for (int i = 0; i < n; i++) {
 		const T ax = tlapack_detail::tabs(x[ix]);
-		if (ax != T(0)) { // NaN も != が true になりこの枝で伝播する
+		if (ax != T(0)) { // NaN also makes != true and propagates through this branch
 			if (scale < ax) {
 				const T r = scale / ax;
 				sumsq = T(1) + sumsq * (r * r);
@@ -274,7 +274,7 @@ inline void tlassq(const int n, const T* x, const int incx, T& scale, T& sumsq) 
 	}
 }
 
-// sqrt(x^2 + y^2) (overflow 回避付き)
+// sqrt(x^2 + y^2) (avoiding overflow)
 template <typename T>
 inline T tlapy2(const T& x, const T& y) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -297,7 +297,7 @@ inline T tlapy2(const T& x, const T& y) {
 	return w * tlapack_detail::tsqrt(T(1) + (z / w) * (z / w));
 }
 
-// sqrt(x^2 + y^2 + z^2) (overflow 回避付き)
+// sqrt(x^2 + y^2 + z^2) (avoiding overflow)
 template <typename T>
 inline T tlapy3(const T& x, const T& y, const T& z) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -342,7 +342,7 @@ inline void tladiv1(const T& a, const T& b, const T& c, const T& d, T& p, T& q) 
 
 namespace vcp {
 
-// 複素数除算 p + iq := (a + ib) / (c + id) (overflow 回避付き, Baudin-Smith)
+// Complex division p + iq := (a + ib) / (c + id) (avoiding overflow, Baudin-Smith)
 template <typename T>
 inline void tladiv(const T& a, const T& b, const T& c, const T& d, T& p, T& q) {
 	namespace detail = tlapack_detail;
@@ -388,7 +388,7 @@ inline void tladiv(const T& a, const T& b, const T& c, const T& d, T& p, T& q) {
 	q = q * s;
 }
 
-// Givens 回転の生成: [c s; -s c]^T [f; g] = [r; 0]
+// Generate a Givens rotation: [c s; -s c]^T [f; g] = [r; 0]
 template <typename T>
 inline void tlartg(const T& f, const T& g, T& cs, T& sn, T& r) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -430,7 +430,7 @@ inline void tlartg(const T& f, const T& g, T& cs, T& sn, T& r) {
 	}
 }
 
-// 対称 2x2 行列 [a b; b c] の固有値 (rt1 >= rt2)
+// Eigenvalues of a symmetric 2x2 matrix [a b; b c] (rt1 >= rt2)
 template <typename T>
 inline void tlae2(const T& a, const T& b, const T& c, T& rt1, T& rt2) {
 	namespace detail = tlapack_detail;
@@ -472,7 +472,7 @@ inline void tlae2(const T& a, const T& b, const T& c, T& rt1, T& rt2) {
 	}
 }
 
-// 対称 2x2 行列 [a b; b c] の固有値と固有 vector (回転 cs1, sn1)
+// Eigenvalues and eigenvector of a symmetric 2x2 matrix [a b; b c] (rotation cs1, sn1)
 template <typename T>
 inline void tlaev2(const T& a, const T& b, const T& c, T& rt1, T& rt2, T& cs1, T& sn1) {
 	namespace detail = tlapack_detail;
@@ -550,7 +550,7 @@ inline void tlaev2(const T& a, const T& b, const T& c, T& rt1, T& rt2, T& cs1, T
 	}
 }
 
-// 2x2 上三角行列 [f g; 0 h] の特異値 (ssmin <= ssmax)
+// Singular values of a 2x2 upper triangular matrix [f g; 0 h] (ssmin <= ssmax)
 template <typename T>
 inline void tlas2(const T& f, const T& g, const T& h, T& ssmin, T& ssmax) {
 	namespace detail = tlapack_detail;
@@ -598,7 +598,7 @@ inline void tlas2(const T& f, const T& g, const T& h, T& ssmin, T& ssmax) {
 	}
 }
 
-// 2x2 上三角行列 [f g; 0 h] の SVD (左右の回転付き)
+// SVD of a 2x2 upper triangular matrix [f g; 0 h] (with the left and right rotations)
 template <typename T>
 inline void tlasv2(const T& f, const T& g, const T& h,
 	T& ssmin, T& ssmax, T& snr, T& csr, T& snl, T& csl) {
@@ -716,16 +716,16 @@ inline void tlasv2(const T& f, const T& g, const T& h,
 	ssmin = detail::f_sign(ssmin, tsign * detail::f_sign(T(1), f) * detail::f_sign(T(1), h));
 }
 
-// 2x2 行列 [a b; c d] を実 Schur 標準形へ変換する回転 (cs, sn) と固有値
+// Rotation (cs, sn) that transforms a 2x2 matrix [a b; c d] to real Schur standard form, and the eigenvalues
 template <typename T>
 inline void tlanv2(T& a, T& b, T& c, T& d,
 	T& rt1r, T& rt1i, T& rt2r, T& rt2i, T& cs, T& sn) {
 	namespace detail = tlapack_detail;
 	const T eps = tlamch<T>('P');
-	// reference LAPACK の safmn2 = 2^int(log(safmin/eps)/log(2)/2) (T では 2^-485)
-	// に対応する scaling 閾値．2^k への丸めは型に依存するため，値そのもの
-	// sqrt(safmin/eps) を使う (閾値・scaling 係数としての役割は同じで，
-	// 極端な大きさの入力での scaling 時に丸めが 1 回増えるだけ)
+	// Scaling threshold corresponding to safmn2 = 2^int(log(safmin/eps)/log(2)/2) of reference LAPACK (2^-485 in double).
+	// Since rounding to 2^k depends on the type, the value itself,
+	// sqrt(safmin/eps), is used (its role as a threshold and scaling factor is the same, and
+	// only one more rounding occurs when scaling inputs of extreme magnitude)
 	const T safmn2 = tlapack_detail::tsqrt(tlamch<T>('S') / eps);
 	const T safmx2 = T(1) / safmn2;
 	if (c == T(0)) {
@@ -839,9 +839,9 @@ inline void tlanv2(T& a, T& b, T& c, T& d,
 	}
 }
 
-// A := A * (cto/cfrom) (overflow/underflow を避けて段階的に乗算)
-// type: 'G' 全体, 'L' 下三角, 'U' 上三角, 'H' Hessenberg,
-//       'B' 対称帯下三角格納, 'Q' 対称帯上三角格納, 'Z' 帯 (LU 用)
+// A := A * (cto/cfrom) (multiplied in steps to avoid overflow/underflow)
+// type: 'G' full, 'L' lower triangular, 'U' upper triangular, 'H' Hessenberg,
+//       'B' symmetric band (lower triangular storage), 'Q' symmetric band (upper triangular storage), 'Z' band (for LU)
 template <typename T>
 inline void tlascl(const char type, const int kl, const int ku, const T& cfrom, const T& cto,
 	const int m, const int n, T* A, const int lda) {
@@ -894,14 +894,14 @@ inline void tlascl(const char type, const int kl, const int ku, const T& cfrom, 
 		T mul;
 		const T cfrom1 = cfromc * smlnum;
 		if (cfrom1 == cfromc) {
-			// cfromc は inf: mul は正規の値
+			// cfromc is inf: mul is the proper value
 			mul = ctoc / cfromc;
 			done = true;
 		}
 		else {
 			const T cto1 = ctoc / bignum;
 			if (cto1 == ctoc) {
-				// ctoc は 0 または inf
+				// ctoc is 0 or inf
 				mul = ctoc;
 				done = true;
 				cfromc = T(1);
@@ -985,9 +985,9 @@ inline void tlascl(const char type, const int kl, const int ku, const T& cfrom, 
 	}
 }
 
-// 平面回転列の適用: side='L' で A := P*A, side='R' で A := A*P^T
-// pivot: 'V' 隣接 (i,i+1), 'T' 先頭 (1,i), 'B' 末尾 (i,last)
-// direct: 'F' 前進, 'B' 後退
+// Apply a sequence of plane rotations: A := P*A for side='L', A := A*P^T for side='R'
+// pivot: 'V' adjacent (i,i+1), 'T' top (1,i), 'B' bottom (i,last)
+// direct: 'F' forward, 'B' backward
 template <typename T>
 inline void tlasr(const char side, const char pivot, const char direct, const int m, const int n,
 	const T* c, const T* s, T* A, const int lda) {
@@ -1114,7 +1114,7 @@ inline void tlasr(const char side, const char pivot, const char direct, const in
 
 namespace tlapack_detail {
 
-// LAPACK の norm 系で使う max 更新 (NaN を伝播させる)
+// max update used in the LAPACK norm routines (propagates NaN)
 template <typename T>
 inline void norm_max(T& value, const T& sum) {
 	if (value < sum || tlapack_detail::tisnan(sum)) {
@@ -1126,7 +1126,7 @@ inline void norm_max(T& value, const T& sum) {
 
 namespace vcp {
 
-// 一般行列の norm ('M' max|a_ij|, '1'/'O' 1-norm, 'I' inf-norm, 'F'/'E' Frobenius)
+// Norm of a general matrix ('M' max|a_ij|, '1'/'O' 1-norm, 'I' inf-norm, 'F'/'E' Frobenius)
 template <typename T>
 inline T tlange(const char norm, const int m, const int n, const T* A, const int lda) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -1179,7 +1179,7 @@ inline T tlange(const char norm, const int m, const int n, const T* A, const int
 	return value;
 }
 
-// 対称行列の norm
+// Norm of a symmetric matrix
 template <typename T>
 inline T tlansy(const char norm, const char uplo, const int n, const T* A, const int lda) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -1259,7 +1259,7 @@ inline T tlansy(const char norm, const char uplo, const int n, const T* A, const
 	return value;
 }
 
-// 対称三重対角行列の norm (d: 対角 n 個, e: 副対角 n-1 個)
+// Norm of a symmetric tridiagonal matrix (d: n diagonal entries, e: n-1 subdiagonal entries)
 template <typename T>
 inline T tlanst(const char norm, const int n, const T* d, const T* e) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -1305,7 +1305,7 @@ inline T tlanst(const char norm, const int n, const T* d, const T* e) {
 	return value;
 }
 
-// 一般帯行列 (n x n, 帯幅 kl/ku, 帯格納) の norm
+// Norm of a general band matrix (n x n, bandwidths kl/ku, band storage)
 template <typename T>
 inline T tlangb(const char norm, const int n, const int kl, const int ku, const T* AB, const int ldab) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -1360,7 +1360,7 @@ inline T tlangb(const char norm, const int n, const int kl, const int ku, const 
 	return value;
 }
 
-// 対称帯行列 (帯幅 k, 帯格納) の norm
+// Norm of a symmetric band matrix (bandwidth k, band storage)
 template <typename T>
 inline T tlansb(const char norm, const char uplo, const int n, const int k, const T* AB, const int ldab) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -1442,8 +1442,8 @@ inline T tlansb(const char norm, const char uplo, const int n, const int k, cons
 	return value;
 }
 
-// Householder reflector の生成: H * [alpha; x] = [beta; 0]
-// alpha は beta に上書き，x は v(2:n) に上書きされる
+// Generate a Householder reflector: H * [alpha; x] = [beta; 0]
+// alpha is overwritten with beta, and x is overwritten with v(2:n)
 template <typename T>
 inline void tlarfg(const int n, T& alpha, T* x, const int incx, T& tau) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -1483,7 +1483,7 @@ inline void tlarfg(const int n, T& alpha, T* x, const int incx, T& tau) {
 	}
 }
 
-// Householder reflector の適用: C := H*C (side='L') または C*H (side='R'),
+// Apply a Householder reflector: C := H*C (side='L') or C*H (side='R'),
 // H = I - tau*v*v^T
 template <typename T>
 inline void tlarf(const char side, const int m, const int n, const T* v, const int incv,
@@ -1520,7 +1520,7 @@ inline void tlarf(const char side, const int m, const int n, const T* v, const i
 	}
 }
 
-// tlarf の v(1) = 1 を暗黙とする版 (v の先頭要素は参照されない)
+// Version of tlarf with v(1) = 1 implicit (the first element of v is not referenced)
 template <typename T>
 inline void tlarf1f(const char side, const int m, const int n, const T* v, const int incv,
 	const T& tau, T* C, const int ldc) {
@@ -1571,7 +1571,7 @@ inline void tlarf1f(const char side, const int m, const int n, const T* v, const
 	}
 }
 
-// tlarf の v(last) = 1 を暗黙とする版 (v の末尾要素は参照されない)
+// Version of tlarf with v(last) = 1 implicit (the last element of v is not referenced)
 template <typename T>
 inline void tlarf1l(const char side, const int m, const int n, const T* v, const int incv,
 	const T& tau, T* C, const int ldc) {
@@ -1612,8 +1612,8 @@ inline void tlarf1l(const char side, const int m, const int n, const T* v, const
 	}
 	else {
 		if (lastv == firstv) {
-			// H = I - tau*e*e^T (e は第 lastv 単位 vector): 列 lastv のみ scale
-			// (reference 3.12.1 は C(1,1) を scale するが，正しくは列 lastv)
+			// H = I - tau*e*e^T (e is the lastv-th unit vector): scale column lastv only
+			// (reference 3.12.1 scales C(1,1), but column lastv is the correct one)
 			tscal(lastc, T(1) - tau, C + L * (lastv - 1), 1);
 		}
 		else {
@@ -1626,7 +1626,7 @@ inline void tlarf1l(const char side, const int m, const int n, const T* v, const
 	}
 }
 
-// block reflector の三角因子 Tf の生成 (recursive, reference LAPACK 3.12.1)
+// Generate the triangular factor Tf of a block reflector (recursive, reference LAPACK 3.12.1)
 // direct: 'F'/'B', storev: 'C'/'R'
 template <typename T>
 inline void tlarft(const char direct, const char storev, const int n, const int k,
@@ -1698,7 +1698,7 @@ inline void tlarft(const char direct, const char storev, const int n, const int 
 	}
 }
 
-// block reflector の適用: C := H*C, H^T*C, C*H, C*H^T
+// Apply a block reflector: C := H*C, H^T*C, C*H, C*H^T
 template <typename T>
 inline void tlarfb(const char side, const char trans, const char direct, const char storev,
 	const int m, const int n, const int k, const T* V, const int ldv,

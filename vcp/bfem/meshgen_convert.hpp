@@ -1,27 +1,27 @@
 // vcp/bfem/meshgen_convert.hpp
-// MG-3 (A): mesh type conversion (design v1.4).
+// Mesh type conversion.
 //
 // This layer holds ONLY coordinate loops and type dispatch; every numeric
 // conversion is delegated (single-source principle):
 //  (i)  TS = vcp::bfem::rational  -> convert_traits<TD>::from_rational
-//       (enclose-once contract, convert_traits.hpp L7-14; never restated
+//       (enclose-once contract, convert_traits.hpp; never restated
 //       or reimplemented here),
 //  (ii) pairs covered by vcp::convert (vcp/vcp_converter.hpp: the
 //       {dd, mpfr<N>, and double via its guard} point and kv::interval
-//       families, C9/C10) -> vcp::convert(src, dst). Interval targets keep
+//       families) -> vcp::convert(src, dst). Interval targets keep
 //       enclosure by vcp_converter's per-endpoint directed rounding;
-//       interval -> point is vcp_converter's mid semantics (C11),
+//       interval -> point is vcp_converter's mid semantics,
 //  (iii) anything else -> fallback TD(x) (faithfulness not claimed).
 // Detection of (ii) is C++11 expression SFINAE on vcp::convert(const TS&,
 // TD&). The kv headers below are included BEFORE vcp_converter.hpp so that
-// its guard-conditional overload set is fully enabled (directive v1.4).
+// its guard-conditional overload set is fully enabled.
 //
-// The base-2 mantissa decomposition detail (F8) stays here from Phase 1:
+// The base-2 mantissa decomposition detail lives here:
 // it is the internal mechanism of the exact IO (meshgen_io.hpp) and of the
-// exact-rational referee used by the tests (C6: it is NOT a public
-// conversion path; the v1.3 decompose+rebuild FP->FP path is NOT used).
+// exact-rational referee used by the tests (it is NOT a public
+// conversion path).
 //
-// Lexical policy (design section 5.4): no decimal literals, no floating
+// Lexical policy: no decimal literals, no floating
 // point type tokens, no sqrt/abs/min/max, integer literals only.
 
 #ifndef VCP_BFEM_MESHGEN_CONVERT_HPP
@@ -64,7 +64,7 @@ struct fp_decomp {
     fp_decomp() : sign(0), exp(0), bits() {}
 };
 
-// F8 algorithm. Allowed operations on T: *T(2), /T(2), binary -, <, ==,
+// Decomposition algorithm. Allowed operations on T: *T(2), /T(2), binary -, <, ==,
 // construction from small ints. Exact for base-2 floating point T of any
 // mantissa length (the mantissa length is discovered, not assumed).
 // NaN / non-finite inputs are rejected (x==x and x-x==T(0) probes) so the
@@ -121,7 +121,7 @@ fp_decomp decompose_base2(const T& x, long long nbits_limit = 65536) {
 
     // emit mantissa bits until the remainder is exactly zero. Invariant:
     // r in [0, 1), so r*2 < 2 (no overflow) and the subtraction of one from
-    // a value in [1, 2) is exact (Sterbenz regime; F8 measured this for
+    // a value in [1, 2) is exact (Sterbenz regime; measured for
     // long double / kv::dd / kv::mpfr as well).
     d.bits.push_back(1);
     T r = y - one;
@@ -141,11 +141,11 @@ fp_decomp decompose_base2(const T& x, long long nbits_limit = 65536) {
     return d;
 }
 
-// Exact rational value of a decomposition (referee / IO detail, C6: not a
+// Exact rational value of a decomposition (referee / IO detail: not a
 // public conversion). Numerator by bigint Horner over the bit list, then
 // the scale 2^k applied ONE BIT AT A TIME on bigint (shl1) -- unbounded
 // integers cannot overflow, and no scale power is ever formed in a
-// floating point type (rule 4 / F8 trap applies to T, not to bigint).
+// floating point type.
 inline rational decomp_to_rational(const fp_decomp& d) {
     if (d.sign == 0) return rational();
     detail::bigint m(0);
@@ -170,9 +170,7 @@ rational exact_rational_of(const T& x, long long nbits_limit = 65536) {
 }
 
 // C++11 expression SFINAE: is vcp::convert(const TS&, TD&) callable?
-// (Overload ambiguity in that call also yields false here; the dispatch
-// expectations are pinned pair-by-pair in the Phase 2 test so that a
-// silently changed resolution surfaces as a test failure.)
+// (Overload ambiguity in that call also yields false here.)
 template <typename TS, typename TD>
 struct has_vcp_convert {
     template <typename S, typename D>
@@ -196,11 +194,11 @@ struct is_binary64_point {
         std::numeric_limits<T>::digits == 53;
 };
 
-// C12 gate (measured necessity): vcp_converter's int overloads (e.g.
+// Gate (measured necessity): vcp_converter's int overloads (e.g.
 // convert(const int&, D&)) are reachable from ANY arithmetic source via a
 // narrowing standard conversion, so raw callability would route
-// float/long double through an int truncation. C12 mandates the TD(x)
-// fallback for those sources; therefore an arithmetic TS enters the
+// float/long double through an int truncation. Those sources take the TD(x)
+// fallback; therefore an arithmetic TS enters the
 // vcp::convert branch only when it is the binary64 scalar itself.
 template <typename TS, typename TD>
 struct use_vcp_convert {
@@ -234,7 +232,7 @@ struct meshgen_converter_impl<TS, TD, false> {
 
 } // namespace meshgen_convert_detail
 
-// per-coordinate converter, priority (design section 4.5-2):
+// per-coordinate converter, priority:
 //  (i) rational source -> convert_traits (partial specialization below)
 //  (ii) vcp::convert pair -> vcp::convert
 //  (iii) otherwise -> TD(x)
@@ -254,7 +252,7 @@ struct meshgen_converter<rational, TD> {
     }
 };
 
-// ---- public API (design section 3) ----
+// ---- public API ----
 
 // elements are shared, so only coordinates are converted
 template <typename TD, int D, typename TS>

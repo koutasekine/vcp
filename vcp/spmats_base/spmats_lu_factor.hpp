@@ -4,7 +4,7 @@
 // VCP Library is licensed under the BSD 3 - clause "New" or "Revised" License
 //
 // spmats_lu_factor.hpp
-// LSS-1 P-4: reusable sparse-LU factorization handle (lu_factor_handle).
+// Reusable sparse-LU factorization handle (lu_factor_handle).
 // TYPE header: included by spmats.hpp BEFORE the spmats<_T,_Index> class body
 // (same layering as spmats_lu_extract.hpp).  The factorizing policy methods
 // (policy_lu_factorize_with_info / _impl) are DECLARED in spmats.hpp and
@@ -35,27 +35,27 @@ namespace spmats_lu_factor_detail {
 } // namespace spmats_lu_factor_detail
 
 // ---------------------------------------------------------------------------
-// lu_factor_handle<_T,_Index> (design LSS-1 §3.1)
+// lu_factor_handle<_T,_Index>
 //
 // Owns one sparse-LU factorization plus everything needed to solve
 // repeatedly: the factorization-time sparse_lu_options (IR on/off, tol,
-// maxit are FROZEN at factorization; there is no solve-time option API in
-// v1) and a finalized CSR copy of A (required by sparse_lu_solve_refined
+// maxit are FROZEN at factorization; there is no solve-time option API)
+// and a finalized CSR copy of A (required by sparse_lu_solve_refined
 // for the IR residual; nnz-order memory, smaller than the factors).
 //
 // solve_with_info result semantics are IDENTICAL to the policy_lss
-// sparse_lu dispatch (spmats_lss_detail::dispatch_sparse_lu_, post-P-6):
+// sparse_lu dispatch (spmats_lss_detail::dispatch_sparse_lu_):
 //   IR on : residual fields from sparse_lu_refinement_info,
 //           iterations = IR iterations.
-//   IR off: honest computed residual, initial = absolute (0-iteration
+//   IR off: computed residual, initial = absolute (0-iteration
 //           reading), iterations = 0.
-//   converged = factorization success (D-7).
+//   converged = factorization success.
 // Contracts:
 //   valid()==false + solve_with_info : NO throw; converged=false, x = 0
-//                                      (D5 contract).  solve() throws.
+//                                      solve() throws.
 //   rhs size != n                    : vcp::dimension_error (policy_lss
 //                                      contract), valid or not.
-// Byte-identity contract (§3.5, T-10): for the same A and the same
+// Byte-identity contract: for the same A and the same
 // sparse_lu_options, solve_with_info(b).x is byte-identical to
 // policy_lss_with_info(b, {method=sparse_lu, same sparse_lu}).x -- both
 // paths run the same factorize + solve function chain.
@@ -67,14 +67,13 @@ namespace spmats_lu_factor_detail {
 // signed Index, so the internal factorization is stored with the
 // signed-mapped factor_index_type, and the signed-only solve body is
 // SFINAE-split (never instantiated for unsigned _Index).  For signed
-// _Index -- the only usable case -- factor_index_type == _Index, so all
-// public signatures match the design verbatim.
+// _Index -- the only usable case -- factor_index_type == _Index.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 class lu_factor_handle {
 public:
 	typedef typename vcp::tsparse_scalar::real_type<_T>::type real_type;
-	typedef _Index factor_index_type;   // LSS-3: Index is signed by construction (LSS-2 D-2)
+	typedef _Index factor_index_type;   // Index is signed by construction
 
 	lu_factor_handle() : fac_(), A_(), opt_(), n_(_Index(0)), valid_(false) {}
 
@@ -95,7 +94,7 @@ public:
 		result.method = linear_solver_method::sparse_lu;
 		result.iterations = 0;
 		if (!valid_) {
-			// D5 contract: no throw; converged==false marks the residual
+			// No throw; converged==false marks the residual
 			// fields as undefined (do not read).
 			result.converged = false;
 			result.x.assign(static_cast<std::size_t>(n_), _T(0));
@@ -133,7 +132,7 @@ private:
 			result.absolute_residual_norm = ir_info.final_residual;
 			result.relative_residual_norm = ir_info.final_relative_residual;
 		} else {
-			// Plain path: honest residual (P-6 semantics shared).
+			// Plain path: computed residual.
 			result.x = fac_.solve(b);
 			vcp::tsparse_solvers::set_linear_residual_fields(result, A_, b);
 			result.initial_residual_norm = result.absolute_residual_norm;
@@ -152,7 +151,7 @@ private:
 	}
 
 	sparse_lu_factorization<_T, factor_index_type> fac_;
-	spmats<_T, _Index> A_;          // finalized copy for the IR residual (§3.3)
+	spmats<_T, _Index> A_;          // finalized copy for the IR residual
 	sparse_lu_options<_T> opt_;     // options frozen at factorization time
 	_Index n_;
 	bool valid_;

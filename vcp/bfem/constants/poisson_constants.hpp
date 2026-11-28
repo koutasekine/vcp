@@ -1,14 +1,18 @@
 // vcp/bfem/constants/poisson_constants.hpp
 //
 // Verified constants of the Laplacian (Poisson) problem: the H^1_0 projection
-// error constant C_h of Liu and Oishi 2010 (CM-1), the piecewise constant
+// error constant C_h of Liu and Oishi 2010, the piecewise constant
 // L^2 projection constant C_0 h and the hypercircle quantity kappa_h^2 it is
 // built from.  Symbols and equation numbers follow chapter 8 of
 //
-//     劉 雪峰・関根 晃太「偏微分方程式の精度保証付き数値計算法」,
-//     『精度保証付き数値計算の基礎』第 8 章
+//     Xuefeng Liu and Kouta Sekine, "Verified numerical computation methods for
+//     partial differential equations", chapter 8 of
+//     S. Oishi, K. Ichihara, M. Kashiwagi, K. Kimura, X. Liu, H. Masai,
+//     Y. Morikura, T. Ogita, K. Ozaki, S.M. Rump, K. Sekine, A. Takayasu, and
+//     N. Yamanaka. Principle of Verified Numerical Computations. Corona
+//     publisher, 311 pages, Tokyo, Japan, 2018 (in Japanese).
 //
-// which is the primary source of this file (CM-1S design 1).
+// which is the primary source of this file.
 //
 //     || u - u_h ||_V <= C_h || f ||_X               ... Theorem 8.3 / (8.25)
 //     C_h := sqrt( C_0^2 h^2 + kappa_h^2 )           ... (8.25)
@@ -16,24 +20,18 @@
 // with u the solution of the variational problem (8.9), u_h = P_h u its
 // Galerkin approximation (8.10) and P_h the projection (8.11).
 //
-// VER-0: this header is the verbatim move of the CM-1 header formerly under
-// test_PDE/ into namespace vcp::bfem::constants, with the public symbols
-// renamed as below.  The computation code is unchanged; the detail layer and
-// the struct member names (c_h0 / kappa2 / c_m / lambda / sym_pairs_checked)
-// keep their old names.  Old names are kept in the table for cross-reference
-// with the CM-1 / CM-1R / CM-1S / CM-1T documents:
+// Public entry points:
 //
-//     old name                    new public entry point
-//     projection_error_constant   ritz_projection_error_constant_h01(Th, k)  C_h
-//     projection_constants        ritz_projection_constants_h01(Th, k)  the set
-//     projection_constant_set     ritz_projection_constant_set_h01<T, DP>
-//     kappa_squared               hypercircle_kappa_h01_squared(Th, k)  (8.21)
-//     c_h0                        l2_projection_error_constant(Th)  C_0 h,
+//     ritz_projection_error_constant_h01(Th, k)  C_h
+//     ritz_projection_constants_h01(Th, k)  the set
+//     ritz_projection_constant_set_h01<T, DP>
+//     hypercircle_kappa_h01_squared(Th, k)  (8.21)
+//     l2_projection_error_constant(Th)  C_0 h,
 //                                 (8.19)(8.20), k independent
-//     c0_element                  l2_projection_element_constant(Th, e)
-//     c0_element_bound            l2_projection_element_bound(o, a, b)
+//     l2_projection_element_constant(Th, e)
+//     l2_projection_element_bound(o, a, b)
 //
-// VER-1 boundary-condition ledger (owner ruling R23): the BC assumption of
+// Boundary-condition ledger: the BC assumption of
 // an entry point is part of its NAME -- the BC tag sits right after the
 // concept name and before the form suffixes (_sq / _bound / _squared /
 // _measure / ...).  _h01 marks an entry that assumes the homogeneous
@@ -47,9 +45,9 @@
 //                                              kappa is the Dirichlet dual
 //                                              bound
 //     ritz_projection_error_constant_h01_sq    H^1_0: same frame (the
-//                                              CONST-C1 squared composition
+//                                              squared composition
 //                                              of detail/poisson_dict_impl);
-//                                              this includes the CONST-J
+//                                              this includes the
 //                                              overload (Th, k, c0h_sq) that
 //                                              takes an explicit C_{0,h}^2
 //                                              in place of the dictionary
@@ -68,14 +66,13 @@
 //     poincare_constant_h01_bound              H^1_0: same
 //     ritz_projection_constants_h01 /          H^1_0: the set the _h01
 //     ritz_projection_constant_set_h01         entries above are thin
-//                                              projections of (renamed by
-//                                              CONST-D under R23: _set is
+//                                              projections of (_set is
 //                                              part of the carrier noun,
 //                                              not a form suffix, so the
 //                                              tag sits at the end)
 //     ritz_projection_constants_h01_sq /       H^1_0: the same frame as
 //     ritz_projection_constant_set_h01_sq      ritz_projection_error_constant_h01_sq
-//                                              (CONST-J squared set of
+//                                              (squared set of
 //                                              detail/poisson_dict_impl, two
 //                                              and three dimensions; _set
 //                                              is part of the carrier noun,
@@ -90,13 +87,12 @@
 //     cr_projection_error_constant_sq          BC-free: element local
 //     eigenvalue_lower_bound                   BC-free: general discrete
 //                                              lower bound formula
-//     eigenvalue_lower_bounds_h01              H^1_0: Dirichlet Laplacian on the CR space, 2D/3D (CONST-K)
-//     eigenvalue_report                        H^1_0: the carrier of the entry above (CONST-K)
+//     eigenvalue_lower_bounds_h01              H^1_0: Dirichlet Laplacian on the CR space, 2D/3D
+//     eigenvalue_report                        H^1_0: the carrier of the entry above
 //
 // l2_projection_error_constant is the constant of the projection onto the
 // piecewise constant space P^0: the target space is FIXED at P^0 and the
-// value does not depend on k.  A (Th, d) overload with a k dependent target
-// degree is reserved for the 定数層-B track.
+// value does not depend on k.
 //
 // static_assert convention of this layer: the entry points below take a mesh
 // and build the conforming spaces themselves, so there is nothing to assert
@@ -112,20 +108,15 @@
 // (8.18)(8.19) and only the FIRST term under the square root of (8.25).  C_h
 // is the projection error constant itself.
 //
-// Authority: sandbox/docs/design/CM-1_design_v1.0.md,
-// sandbox/docs/design/CM-1R_design_v1.0.md,
-// sandbox/docs/design/CM-1S_design_v1.0.md and, for the move and renaming,
-// sandbox/docs/design/VER-0_design_v1.0.md.
-//
-// Lexical policy (design 6.1): no decimal literals, no `double` / `float`
+// Lexical policy: no decimal literals, no `double` / `float`
 // tokens; the underlying point type is reached through typename T::base_type
 // only.  sqrt and kv::constants<T>::pi() are allowed.
 //
-// Scope note (design 8): this is the "make it work" pass.  Memory
+// Scope note: this is the "make it work" pass.  Memory
 // reduction, blocking, sparse paths, parallelism and time optimisation are
 // explicitly out of scope; the dense path below is intentionally literal.
 //
-// Dense policy DP (CM-1T design 2).  The default stays
+// Dense policy DP.  The default stays
 // vcp::imats<typename T::base_type>, so that the header needs no external
 // BLAS.  When one is available, pass DP = vcp::pidblas.  It derives from
 // vcp::imats<double, vcp::pdblas> and overrides mulmm / mul_im_m / mul_m_im /
@@ -137,7 +128,7 @@
 //
 // The second one accelerates the POINT operations only; interval x interval
 // still falls back to the scalar loops of imats, which is what dominates the
-// pipeline below.  Measured by the CM-1T author on the book mesh h = 1/4, one
+// pipeline below.  Measured on the book mesh h = 1/4, one
 // core, reference BLAS: k = 1/2/3 took 1.26 / 38.41 / (over 300, unfinished)
 // seconds with vcp::imats<double> against 0.17 / 4.51 / 40.42 seconds with
 // vcp::pidblas, the two agreeing to nine digits.  Neither the timings nor the
@@ -179,15 +170,15 @@ namespace bfem {
 namespace constants {
 
 // ---------------------------------------------------------------------------
-// ritz_projection_constant_set_h01 (CM-1R design 2): the three constants of Theorem 8.3
+// ritz_projection_constant_set_h01: the three constants of Theorem 8.3
 // together with the generalized spectrum they came from.  Returned by
 // ritz_projection_constants_h01; hypercircle_kappa_h01_squared and ritz_projection_error_constant_h01 are thin
 // projections of it.
 //
-// The two dense debug matrices of the CM-1 bundle (Q before symmetrisation and
+// The two dense debug matrices (Q before symmetrisation and
 // the X_h mass matrix) are deliberately NOT here: Q before the symmetry
 // intersection is not yet a valid enclosure, so it must not be reachable from a
-// public type.  They live in detail::core_result instead (CM-1R design 2.2).
+// public type.  They live in detail::core_result instead.
 // ---------------------------------------------------------------------------
 template <typename T, class DP>
 struct ritz_projection_constant_set_h01 {
@@ -204,7 +195,7 @@ struct ritz_projection_constant_set_h01 {
 namespace detail {
 
 // ---------------------------------------------------------------------------
-// scalar contract (design 6): T must be a kv::interval-like type, i.e. it must
+// scalar contract: T must be a kv::interval-like type, i.e. it must
 // expose T::base_type.  lss / eigsymge are only available on imats<B, _P>, so
 // a point type would not compile further down anyway; this turns that into an
 // immediate, readable failure.
@@ -220,13 +211,13 @@ struct interval_scalar_contract {
 };
 
 // ---------------------------------------------------------------------------
-// core_result: the public constant set plus the three dense matrices that the
-// CM-1 audit gates (design 9) need in order to inspect the intermediate
+// core_result: the public constant set plus the three dense matrices
+// needed to inspect the intermediate
 // quantities without re-deriving them.  keep_debug controls whether those are
 // retained (the public entry points pass false).
 //
-// q_raw and q_sym are Q on either side of vcp::compsym, so gate G2 can check
-// the post-conditions of the symmetrisation itself (CM-1S design 4): q_sym must
+// q_raw and q_sym are Q on either side of vcp::compsym, so
+// the post-conditions of the symmetrisation itself can be checked: q_sym must
 // be exactly symmetric and must be contained in q_raw entry by entry.
 // ---------------------------------------------------------------------------
 template <typename T, class DP>
@@ -242,7 +233,7 @@ struct core_result : public ritz_projection_constant_set_h01<T, DP> {
 
 // ---------------------------------------------------------------------------
 // l2_projection_element_bound: an upper bound of C_0^{(1)}(K) (table 8.1, section 8.3) for
-// ONE choice of the origin vertex O (design 5, 5.1, 5.2).  The symbols O, A, B,
+// ONE choice of the origin vertex O.  The symbols O, A, B,
 // L, alpha, theta are those of figure 8.4 of the book.
 //
 //     C_0^{(1)}(K) <= (L / pi) * sqrt( nu_plus(alpha, theta) / 2 )
@@ -250,27 +241,25 @@ struct core_result : public ritz_projection_constant_set_h01<T, DP> {
 //
 // with L = |OA|, alpha = |OB| / |OA| in (0, 1], theta = angle AOB in (0, pi).
 //
-// Which norm C_0^{(1)}(K) is taken over (CM-1T design 6.1).  It is the
+// Which norm C_0^{(1)}(K) is taken over.  It is the
 // SEMINORM.  Table 8.1 of the book writes the projection and its estimate as
 //
 //     Pi_0^{(1)} u := ( 1 / |K| ) int_K u dxdy,
 //     || u - Pi_0^{(1)} u ||_{0,K} <= C_0^{(1)} | u |_{1,K}
 //
 // so the denominator of the supremum defining C_0^{(1)}(K) is | u |_{1,K} and
-// not the full H^1 norm.  That is the reading this implementation uses; it was
-// left as an open question by CM-1S, and the book settles it.  It is also what
+// not the full H^1 norm.  That is the reading this implementation uses.  It is also what
 // makes C_0^{(1)} = 1 / pi on the unit right isosceles triangle an equality
 // rather than an estimate (section 8.3, and (b) at the end of this file).
 //
-// Which of the two bounds is implemented (CM-1S design 1.2).  Section 8.3 of
+// Which of the two bounds is implemented.  Section 8.3 of
 // the book gives C_0^{(1)}(K) <= (L / pi) sqrt( 1 + |cos theta| ).  For
 // alpha = 1 the identity nu_plus / 2 = 1 + |cos theta| holds, so that estimate
 // is exactly the alpha = 1 specialisation of the one above; for alpha < 1 the
 // nu_plus form is sharper (up to 26 percent on the sampled alpha-theta grid),
 // so it is the one used here.  Its source is Lemma 3.2 of the Takayasu
-// dissertation, attributed there to Kikuchi and Liu (2007), and this is the
-// ONLY dissertation reference left in the file (CM-1S gate S-G9 exception).
-// [出典未逐語確認: the lemma is used as quoted by the dissertation; no verbatim
+// dissertation, attributed there to Kikuchi and Liu (2007).
+// [source not checked verbatim: the lemma is used as quoted by the dissertation; no verbatim
 // comparison against the Kikuchi-Liu original was performed.]
 //
 // The book's other estimate, C_0^{(1)}(K) <= |AB| / j_{1,1}, is NOT used: a
@@ -282,7 +271,7 @@ struct core_result : public ritz_projection_constant_set_h01<T, DP> {
 // l2_projection_element_constant keeps the smallest of the three vertex labellings, among which the
 // one placing O opposite the longest edge AB carries that largest angle.
 //
-// Evaluated in the squared form of design 5.2 so that the only square roots
+// Evaluated in a squared form so that the only square roots
 // are the three written below.  a and b are the two other vertices; they are
 // re-ordered internally so that |u| >= |v| (hence alpha <= 1).  The ordering
 // test is made on the upper ends so that it is a total, deterministic order
@@ -300,14 +289,14 @@ T l2_projection_element_bound(const std::array<T, 2>& o,
     T su = ux * ux + uy * uy;                    // |u|^2
     T sv = vx * vx + vy * vy;                    // |v|^2
 
-    // degenerate element (design 5.2): a vanishing edge cannot be certified
+    // degenerate element: a vanishing edge cannot be certified
     // away from zero.  Failure-side gate: NOT certainly positive.
     if (!(su > T(0)) || !(sv > T(0)))
         vcp::throw_error<vcp::invalid_argument>(
             "vcp::bfem::constants::l2_projection_element_bound: degenerate element "
             "(an edge from the origin vertex is not certainly nonzero)");
 
-    // collinear degeneracy (CM-1S design 3.2): three DISTINCT vertices can
+    // collinear degeneracy: three DISTINCT vertices can
     // still span zero area, and the test above does not see it.  Twice the
     // signed area is the cross product below; the same failure-side gate is
     // applied to it, so a sign that cannot be certified either way -- an
@@ -352,8 +341,8 @@ T l2_projection_element_bound(const std::array<T, 2>& o,
 // l2_projection_element_constant: C_0^{(1)}(K) for the single element e.
 //
 // The three vertex labellings are candidates and the SMALLEST upper bound is
-// kept (design 5.1); the comparison is made on the upper ends and the selected
-// interval is returned unchanged (design 5.2).
+// kept; the comparison is made on the upper ends and the selected
+// interval is returned unchanged.
 //
 // e outside [0, num_elements) is vcp::invalid_argument (this is the contract of
 // the function itself; l2_projection_error_constant below never produces such an index).
@@ -387,7 +376,7 @@ T l2_projection_element_constant(const vcp::bfem::mesh<2, T>& Th, int e) {
 // unnormalised max_K C_0^{(1)}(K) = C_0 h.  It does not depend on k.
 //
 // Across elements the LARGEST upper bound is kept; the comparison is made on
-// the upper ends and the selected interval is returned unchanged (design 5.2).
+// the upper ends and the selected interval is returned unchanged.
 // ---------------------------------------------------------------------------
 template <typename T>
 T l2_projection_error_constant(const vcp::bfem::mesh<2, T>& Th) {
@@ -410,8 +399,7 @@ T l2_projection_error_constant(const vcp::bfem::mesh<2, T>& Th) {
 namespace detail {
 
 // ---------------------------------------------------------------------------
-// dense material bundle after the homogeneous Dirichlet reduction
-// (design 4, steps P1-P3).  Sizes:
+// dense material bundle after the homogeneous Dirichlet reduction.  Sizes:
 //
 //     Sr (ni x ni)   Br (ni x nb)   Gr (ni x nr)
 //     Pd (nr x nr)   Md (nb x nb)   Nd (nb x nr)
@@ -427,17 +415,17 @@ struct dense_materials {
 // assemble_dense_materials: build the six materials of the mixed (saddle point)
 // minimisation of section 8.4.3 and densify them.
 //
-// Space correspondence (design 3):  V_h = P^k,  W_h = RT_{k-1} contained in
+// Space correspondence:  V_h = P^k,  W_h = RT_{k-1} contained in
 // H(div, Omega) (8.7),  X_h = P^{k-1} (the piecewise polynomial space of
 // section 8.4.3).  The KKT system reduces to the pointwise per-element
 // condition div p_h + f_h = 0 only when X_h = div(W_h), and div(RT_j) = P_j.
-// [出典未逐語確認: section 8.4.3 attributes div(RT_j) = P_j to Boffi, Brezzi
+// [source not checked verbatim: section 8.4.3 attributes div(RT_j) = P_j to Boffi, Brezzi
 // and Fortin, "Mixed Finite Element Methods and Applications", Springer, 2013;
 // no verbatim check against that book was made.]
 //
-// Densification is matrix<T, DP>::operator=(const spmatrix&) (CM-1R R2, SPC-2):
+// Densification is matrix<T, DP>::operator=(const spmatrix&):
 // every source is finalized first, so each (i, j) carries exactly one value and
-// the assignment reproduces the CM-1 `+=` accumulation onto a zeroed matrix
+// the assignment equals a `+=` accumulation onto a zeroed matrix
 // entry for entry.
 // ---------------------------------------------------------------------------
 template <int D, typename T, class DP, class SP>
@@ -451,10 +439,9 @@ void assemble_dense_materials(const vcp::bfem::mesh<D, T>& Th, int k,
     const int nr = rs.ndof();
     const int nb = bs.ndof();
 
-    // homogeneous Dirichlet reduction of V_h (CM-1R R1): dirichlet_reduction
+    // homogeneous Dirichlet reduction of V_h: dirichlet_reduction
     // numbers the unconstrained dofs in increasing order of their global index
-    // and maps the constrained ones to -1, which is exactly the index map the
-    // CM-1 `pos` array carried.  The reduction itself stays SPARSE.
+    // and maps the constrained ones to -1.  The reduction itself stays SPARSE.
     vcp::bfem::dirichlet_reduction<T, DP, SP> dr(nd, fs.dofs(k).boundary_dofs());
     const int ni = dr.reduced_size();
 
@@ -481,9 +468,9 @@ void assemble_dense_materials(const vcp::bfem::mesh<D, T>& Th, int k,
     Bm.finalize();
     Xm.finalize();
 
-    // ---- P3a: the Dirichlet reduction, still sparse (CM-1R R1 / R3) ----
-    // Xm has rows = RT, columns = fe, and Gr = Xm[:, interior]^T (design 4 P3;
-    // same orientation as bfem_rt_e2e_tests.cpp L368 Gr.at(a,j) = X.at(j,in[a])).
+    // ---- P3a: the Dirichlet reduction, still sparse ----
+    // Xm has rows = RT, columns = fe, and Gr = Xm[:, interior]^T
+    // (orientation: Gr.at(a,j) = X.at(j,in[a])).
     // Transposing FIRST turns the fe index into the row index, so the interior
     // selection is the same row filter the other two use:
     //     transpose(Xm)(j, i) = Xm(i, j)  ==>  Gr(a, i) = Xm(i, interior(a)).
@@ -507,12 +494,11 @@ void assemble_dense_materials(const vcp::bfem::mesh<D, T>& Th, int k,
 }
 
 // ---------------------------------------------------------------------------
-// hypercircle_kappa_core (CONST-F): steps P1-P7 of design 4 EXCEPT the two
+// hypercircle_kappa_core: the whole pipeline EXCEPT the two
 // quantities that are not part of kappa -- C_0 h and C_h.  This is the whole
 // of what kappa_h^2 is made of, and it is dimension generic.
 //
-// WHAT kappa_h IS (CONST-F design addendum, section one; the original design
-// got this wrong and the addendum records the correction).  kappa_h is NOT a
+// WHAT kappa_h IS.  kappa_h is NOT a
 // constant, and in particular it is NOT an element interpolation constant of
 // the RT flux reconstruction: it is the verified upper end of the largest
 // generalized eigenvalue of the dense pair (Q, M_d) assembled below on the
@@ -524,19 +510,18 @@ void assemble_dense_materials(const vcp::bfem::mesh<D, T>& Th, int k,
 // to write; making kappa available in three dimensions is exactly making
 // this pipeline dimension generic.
 //
-// WHY THE SPLIT IS SAFE IN TWO DIMENSIONS.  kappa^2 does not read c_h0: the
-// value assigned at design 4 P1 never enters Q (it is consumed only by the
-// C_h composition further down).  The two dimensional caller below therefore
-// keeps computing it FIRST, in the same order, so the exception contract of
-// the design -- a degenerate element is reported before any space is built --
-// is preserved together with the arithmetic.  The three dimensional entry
+// WHY THE SPLIT IS SAFE IN TWO DIMENSIONS.  kappa^2 does not read c_h0: that
+// value never enters Q (it is consumed only by the
+// C_h composition further down).  The two dimensional caller below
+// computes it FIRST, so a degenerate element is reported before any space
+// is built.  The three dimensional entry
 // point does not compute it at all: there is no planar C_0^{(1)} closed form
-// in three dimensions (see the CONST-C2 note in detail/poisson_dict_impl.hpp),
+// in three dimensions (see the note in detail/poisson_dict_impl.hpp),
 // and the dictionary served C_{0,h} of that header is what the composition
 // uses there instead.
 //
-// keep_debug retains q_raw (Q BEFORE the symmetry intersection) and md, which
-// the CM-1 audit gates need; the public entry points pass false.
+// keep_debug retains q_raw (Q BEFORE the symmetry intersection) and md;
+// the public entry points pass false.
 // ---------------------------------------------------------------------------
 template <int D, typename T, class DP, class SP>
 void hypercircle_kappa_core(const vcp::bfem::mesh<D, T>& Th, int k,
@@ -555,7 +540,7 @@ void hypercircle_kappa_core(const vcp::bfem::mesh<D, T>& Th, int k,
     // (ni x nb; column j is the Galerkin approximation P_h of (8.11) applied to
     // the j-th basis function of X_h.)
     // Sr is SPD; lss certifies through its ||RA - I|| < 1 test and throws
-    // vcp::verification_error otherwise (design 4 P4, design 7).
+    // vcp::verification_error otherwise.
     vcp::matrix<T, DP> K;
     if (ni > 0) K = lss(mat.Sr, mat.Br);
 
@@ -564,7 +549,7 @@ void hypercircle_kappa_core(const vcp::bfem::mesh<D, T>& Th, int k,
     // the hypercircle equation (8.17) / (8.24), which chapter 8 attributes to
     // Prager and Synge; kappa_h of (8.21) is the bound it yields.
     //
-    // Design 4 P5 solves the saddle system of section 8.4.3
+    // This step solves the saddle system of section 8.4.3
     //
     //     [ Pd   Nd^T ] [ H ]   [   0  ]
     //     [ Nd    0   ] [ L ] = [ -Md  ]      (nb right hand sides)
@@ -573,7 +558,7 @@ void hypercircle_kappa_core(const vcp::bfem::mesh<D, T>& Th, int k,
     // H = -P^{-1} N^T (N P^{-1} N^T)^{-1} M.  The nonsingularity of
     // N P^{-1} N^T, assumed in the proof of Theorem 8.2, is discharged by the
     // ||RA - I|| < 1 test inside lss; if it fails, vcp::verification_error
-    // propagates.  Layout matches bfem_rt_e2e_tests.cpp L374-387.
+    // propagates.
     const int nr = mat.nr;
     vcp::matrix<T, DP> H;
     {
@@ -595,8 +580,7 @@ void hypercircle_kappa_core(const vcp::bfem::mesh<D, T>& Th, int k,
         vcp::matrix<T, DP> Kt = transpose(K);
         Q = Q + Kt * (mat.Sr * K);
         vcp::matrix<T, DP> C = Kt * (mat.Gr * H);
-        // componentwise Q(i, j) - (C(i, j) + C(i, j)): the same operation
-        // sequence as the CM-1 loop, so the rounding order is unchanged.
+        // componentwise Q(i, j) - (C(i, j) + C(i, j))
         Q = Q - (C + C);
     }
     if (keep_debug) out.q_raw = Q;
@@ -604,10 +588,9 @@ void hypercircle_kappa_core(const vcp::bfem::mesh<D, T>& Th, int k,
     // The exact Q is symmetric, so Q(i, j) and Q(j, i) enclose the same real
     // number; the intersection is the sharper valid enclosure of both.  An
     // empty intersection means the computed enclosure does not contain the
-    // exact value, i.e. the inclusion is broken -- no claim is made
-    // (design 4 P6, design 7).
+    // exact value, i.e. the inclusion is broken -- no claim is made.
     //
-    // vcp::compsym (CM-1R R7) is that operation verbatim: kv's overlap is
+    // vcp::compsym is that operation verbatim: kv's overlap is
     // max(lower) <= min(upper) and its intersect is [max(lower), min(upper)],
     // and a non-overlapping pair raises vcp::verification_error.  It visits the
     // same (i, j), i < j, pairs, so the count below is the number of pairs it
@@ -630,7 +613,7 @@ void hypercircle_kappa_core(const vcp::bfem::mesh<D, T>& Th, int k,
     vcp::matrix<T, DP> E;
     eigsymge(Q, mat.Md, E);
 
-    // diag(E) extracts the diagonal exactly into an nb x 1 column (CM-1R R8),
+    // diag(E) extracts the diagonal exactly into an nb x 1 column,
     // leaving a single scan for the maximum.
     vcp::matrix<T, DP> ev = diag(E);
 
@@ -649,12 +632,9 @@ void hypercircle_kappa_core(const vcp::bfem::mesh<D, T>& Th, int k,
 }
 
 // ---------------------------------------------------------------------------
-// projection_constants_core: the whole pipeline of design 4 (P1-P7), two
-// dimensions.  Since CONST-F the P2-P7 part lives in hypercircle_kappa_core
-// above; what stays here is exactly the two quantities kappa does not carry,
-// in exactly the order they were computed in before the split (the exception
-// contract and the arithmetic are both unchanged; the 2D outputs are
-// bit-identical, gate G-K1).
+// projection_constants_core: the whole pipeline, two
+// dimensions.  The P2-P7 part lives in hypercircle_kappa_core
+// above; what stays here is exactly the two quantities kappa does not carry.
 //
 // keep_debug is forwarded unchanged.
 // ---------------------------------------------------------------------------
@@ -667,7 +647,7 @@ void projection_constants_core(const vcp::bfem::mesh<2, T>& Th, int k,
             "vcp::bfem::constants: k must be >= 1 (got ", k, ")");
 
     // C_0 h first: a degenerate element is reported as invalid_argument
-    // before any space is built (design 5.2).
+    // before any space is built.
     out.c_h0 = l2_projection_error_constant(Th);
 
     hypercircle_kappa_core<2, T, DP, SP>(Th, k, out, keep_debug);
@@ -678,7 +658,7 @@ void projection_constants_core(const vcp::bfem::mesh<2, T>& Th, int k,
     // projection error is not larger and the bound stays VALID, though not
     // sharp.
     //
-    // WHERE THE SLACK IS, AND WHERE IT IS NOT (CM-1T design 3).  Three points,
+    // WHERE THE SLACK IS, AND WHERE IT IS NOT.  Three points,
     // because the first two are the ones easy to get wrong.
     //
     // (a) The O(h) is ESSENTIAL; it is not an artefact of this implementation
@@ -713,15 +693,15 @@ void projection_constants_core(const vcp::bfem::mesh<2, T>& Th, int k,
     //     rather than a gap in the material at hand, so NO claim is made that
     //     it is a matter of substituting a published value later on.
     //
-    // Measured on the book mesh h = 1/4 (96 elements) by
-    // sandbox/probes/cm1t_u3_probe.cpp: kappa_h falls with k as 0.146500307 /
+    // Measured on the book mesh h = 1/4 (96 elements):
+    // kappa_h falls with k as 0.146500307 /
     // 0.060494965 / 0.037385599 for k = 1/2/3, while C_0 h stays at
     // 0.079577472 for every k, so C_h = 0.166718067 / 0.099961066 /
     // 0.087921880 and the share (C_0 h / C_h)^2 that C_0 h contributes rises
     // from 23 to 63 to 82 percent.  From k = 2 on, C_h is C_0 h limited:
     // refining h is what helps, not raising k.
-    // [出典未逐語確認: this reuse of the pi_{0,h} constant for P^{k-1} is the
-    // design's own argument (CM-1T design 3), with no source; C_h therefore
+    // [source not checked verbatim: this reuse of the pi_{0,h} constant for P^{k-1} is the
+    // implementation's own argument, with no source; C_h therefore
     // remains O(h) regardless of k.]
     {
         using std::sqrt;
@@ -732,7 +712,7 @@ void projection_constants_core(const vcp::bfem::mesh<2, T>& Th, int k,
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// ritz_projection_constants_h01 (design 6, CM-1R design 2)
+// ritz_projection_constants_h01
 //
 // The three constants of Theorem 8.3 for the pair (Th, P^k), obtained in ONE
 // pass through the dense path.  hypercircle_kappa_h01_squared and ritz_projection_error_constant_h01
@@ -772,7 +752,7 @@ T hypercircle_kappa_h01_squared(const vcp::bfem::mesh<2, T>& Th, int k) {
 }
 
 // ---------------------------------------------------------------------------
-// hypercircle_kappa_h01_squared, mesh<3, T> (CONST-F design addendum 2): the
+// hypercircle_kappa_h01_squared, mesh<3, T>: the
 // three dimensional twin.  Same quantity, same certification, same squared
 // convention -- lambda_max(Q, M_d) with (Q, M_d) assembled by the SAME
 // dimension generic core the two dimensional entry point above goes through
@@ -783,12 +763,12 @@ T hypercircle_kappa_h01_squared(const vcp::bfem::mesh<2, T>& Th, int k) {
 // ritz_projection_error_constant_h01 BESIDE IT.  Those two carry C_0 h and
 // C_h, and C_0 h is the mesh maximum of the PLANAR C_0^{(1)} closed form
 // (l2_projection_element_bound, three coplanar vertices): it has no three
-// dimensional counterpart, as recorded by CONST-C2 in
+// dimensional counterpart, as recorded in
 // detail/poisson_dict_impl.hpp.  In three dimensions the C_{0,h} side is
 // served by the dictionary instead, so the composition available there is the
 // SQUARED, dictionary served ritz_projection_error_constant_h01_sq of that
 // header -- which is where the three dimensional C_h(k)^2 is completed.
-// CONST-J: the SQUARED set ritz_projection_constants_h01_sq (struct
+// The SQUARED set ritz_projection_constants_h01_sq (struct
 // ritz_projection_constant_set_h01_sq) of that header exists in two and three
 // dimensions under the same name; it carries C_{0,h}^2, not C_0 h.
 //
@@ -810,15 +790,14 @@ T hypercircle_kappa_h01_squared(const vcp::bfem::mesh<3, T>& Th, int k) {
 }
 
 // ---------------------------------------------------------------------------
-// ritz_projection_error_constant_h01 (design 6)
+// ritz_projection_error_constant_h01
 //
 // Returns an enclosure of C_h (Theorem 8.3 / (8.25)) for the pair (Th, P^k).
 // The GUARANTEED UPPER BOUND IS THE RETURN VALUE'S .upper(); the lower end
 // carries NO claim beyond being a valid enclosure end of the computed
 // quantity.  In particular hypercircle_kappa_h01_squared is reduced to the point interval
 // T(kappa2u) built from the largest upper end of the spectrum, so the lower end
-// of the value returned here is NOT a lower bound of C_h (CM-1S U2, kept as is
-// by the owner's decision).
+// of the value returned here is NOT a lower bound of C_h.
 //
 // Exceptions: as for ritz_projection_constants_h01 above.  Note that on a degenerate
 // mesh vcp::bfem::degenerate_element may propagate from the space construction;
@@ -838,17 +817,14 @@ T ritz_projection_error_constant_h01(const vcp::bfem::mesh<2, T>& Th, int k) {
 } // namespace vcp
 
 // ===========================================================================
-// CONST-A additions (everything below this line; the VER-0 moved code above
-// is untouched).  The CR (Crouzeix-Raviart) interpolation error constants,
+// The CR (Crouzeix-Raviart) interpolation error constants,
 // their conversion to a working scalar type, the nonconforming eigenvalue
 // lower bound formula and the Poincare constant bounds derived from it.
 //
-// Authority: sandbox/docs/design/CONST-A_design_v1.0.md.
-//
-// Lexical regime of the addition (owner ruling R16): decimal digits may
+// Lexical regime of this part: decimal digits may
 // appear ONLY inside string literals of the VCP_CONSTANTS_TABLE block below.
 // Bare decimal literals and `double` / `float` tokens stay forbidden in this
-// whole file, comments keep carrying no values (R14: a value written twice is
+// whole file, comments keep carrying no values (a value written twice is
 // a divergence accident waiting to happen), and every other header keeps the
 // traditional regime unchanged.
 // ===========================================================================
@@ -890,7 +866,7 @@ T cr_interpolation_constant() {
 // ---------------------------------------------------------------------------
 // cr_projection_error_constant_sq: C_h^2 = c_D^2 * h^2 for the CR space V,
 // with h^2 = V.max_edge_length_sq() (the exact-for-every-T master API of
-// cr1_space, ruling R4 there).  The SQUARED form is deliberate (ruling R17):
+// cr1_space).  The SQUARED form is deliberate:
 // no square root appears on this path, so an exact rational T goes through
 // exactly, and the lower bound formula below consumes C_h^2 directly.
 //
@@ -898,7 +874,7 @@ T cr_interpolation_constant() {
 // convention of this layer (see the file head) guards functions that ASSUME
 // V_h in H^1_0, and this function is the opposite case -- it exists precisely
 // because the CR space is NONCONFORMING (space_traits h1_conforming == false),
-// so the convention of VER-0 design section two does not apply to it.
+// so that convention does not apply to it.
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SP>
 T cr_projection_error_constant_sq(const vcp::bfem::cr1_space<D, T, P, SP>& V) {
@@ -951,13 +927,11 @@ T poincare_constant_h01_bound(const T& lambda1_lower) {
 // verified lower bounds of the first nev Dirichlet Laplacian eigenvalues in
 // two and three dimensions from ONE call on a mesh, through the sparse
 // verified generalized eigensolver of spmatrix / spimats -- never densified.
-// Nothing above this block is touched.
 //
-// Authority: sandbox/docs/design/CONST-K_design_v1.0.md and the G-0 rulings
-// (sandbox/probes/results/constk/g0_rulings.md).
+// This marker and the matching END marker are marks by which the internal tests of the
+// library find this range.  They are not a description for users.
 //
-// Sources (design chapter 3; the citations were checked against the primary
-// sources by the design side):
+// Sources:
 //   - the lower bound theorem: Liu, Appl. Math. Comput. 267 (2015) 341-355,
 //     Theorem 2.1 -- under its assumptions A1..A4, with the CR space of its
 //     equation (11), the facet-mean interpolation (12) that coincides with
@@ -975,8 +949,7 @@ T poincare_constant_h01_bound(const T& lambda1_lower) {
 //     [elementary] -- the reason why rule 2 below may use the LOWER END of
 //     an enclosure that contains lambda_{h,k}.
 //
-// The three rules of the common function (design chapter 4, section 2; the
-// G-0 reading found no disagreement with spimats, ruling M-3):
+// The three rules of the common function:
 //   rule 1  the eig_result must be converged, carry rank_certified == 1 and
 //           index_lo / index_hi of the same length as the enclosures;
 //           otherwise vcp::verification_error;
@@ -985,12 +958,11 @@ T poincare_constant_h01_bound(const T& lambda1_lower) {
 //           with the LARGEST lower end is used, and the bound is
 //           eigenvalue_lower_bound(T(lower end), C_h^2) (the lower end as a
 //           point: lambda_h appears twice in the formula, and an interval
-//           argument would evaluate the denominator at the upper end --
-//           G-0 supplementary ruling);
+//           argument would evaluate the denominator at the upper end);
 //           the lower end enters the formula as max(lower end, 0): the
 //           formula is monotone on lambda > -1 / C_h^2 only, the eigenvalue
 //           is not negative, and a lower end that is not positive gives the
-//           bound 0 (STK-S1 G-1 ruling; no exception, and the enclosure is
+//           bound 0 (no exception, and the enclosure is
 //           returned uncut);
 //   rule 3  a k covered by no enclosure is vcp::verification_error (no
 //           value without a claim is returned).  The Rayleigh fallback of
@@ -999,18 +971,17 @@ T poincare_constant_h01_bound(const T& lambda1_lower) {
 // 2) is covered by rule 2 as it is: neither an exception nor an automatic
 // extension of nev.
 //
-// Defaults of the policies (ruling M-8): DP = imats<B, mats2<B> > and SP =
+// Defaults of the policies: DP = imats<B, mats2<B> > and SP =
 // spimats<B, spmats<B>, imats<B, mats2<B> > >, B = T::base_type -- the
 // eigenvalue backend guideline of spimats.hpp (the _DP of an eigenvalue use
 // is pidblas / imats<dd, pddblas> / imats<_T, mats2<_T> >; the last one
-// needs no external BLAS).  The point side mats of the older default did not
-// terminate inside the cluster refinement of spimats on the unit square
-// (CONST-K P0, p0_probes/poisson_default_sp.txt).
+// needs no external BLAS).  With the point side mats the cluster refinement of
+// spimats did not terminate on the unit square.
 //
-// Options of the sparse eigensolver (ruling M-8; decided inside the entry,
+// Options of the sparse eigensolver (decided inside the entry,
 // not exposed): target smallest_algebraic, structure symmetric, use_shift
 // true, shift T(0).  With the target alone the point approximation stage of
-// spimats does not converge on these pencils (P0 reading A13): the sparse
+// spimats does not converge on these pencils: the sparse
 // generalized solver needs either a shift-invert or a symmetric hint, and
 // the stiffness is positive definite, so the shift zero lies below the
 // spectrum.  The options steer the APPROXIMATION only; every claim comes
@@ -1018,7 +989,7 @@ T poincare_constant_h01_bound(const T& lambda1_lower) {
 //
 // Lexical regime: that of this file -- no decimal literal (string literals
 // included) and no floating point type keyword in the code of this block;
-// the comments cite section and theorem numbers only, as the CONST-A block
+// the comments cite section and theorem numbers only, as the CR constants block
 // above does, and carry no constant value.
 // ===========================================================================
 
@@ -1035,8 +1006,7 @@ namespace constants {
 // ---------------------------------------------------------------------------
 // eigenvalue_report<T>: the diagnostics of one call of
 // eigenvalue_lower_bounds_h01.  The field names are those of
-// stokes_eigenvalue_report wherever the meaning is the same (design chapter
-// 4, section 3).
+// stokes_eigenvalue_report wherever the meaning is the same.
 //
 //   n_elements        elements of the mesh
 //   n_scalar_dofs     facets = dofs of the scalar CR space
@@ -1048,7 +1018,7 @@ namespace constants {
 //                     enclosure (1-based, ascending numbering of all
 //                     eigenvalues; a cluster repeats its range)
 //   nnz_stiffness /   stored entries of the two sparse matrices handed to the
-//   nnz_mass          eigensolver, after finalize (ruling M-2)
+//   nnz_mass          eigensolver, after finalize
 // ---------------------------------------------------------------------------
 template <typename T>
 struct eigenvalue_report {
@@ -1083,8 +1053,8 @@ struct indexed_eigenvalue_bounds {
 };
 
 // ---------------------------------------------------------------------------
-// indexed_eigenvalue_lower_bounds(r, nev, ch_sq, who): THE common function of
-// design chapter 4, section 2 -- the only place where an index is certified
+// indexed_eigenvalue_lower_bounds(r, nev, ch_sq, who): THE common function
+// -- the only place where an index is certified
 // and a lower bound is taken out of an eig_result.  The Poisson entry below
 // and the Stokes eigenvalue entry point go through it.  Rules 1..3 are
 // stated at the head of this block.  `who` prefixes every exception text
@@ -1105,7 +1075,7 @@ indexed_eigenvalue_bounds<T> indexed_eigenvalue_lower_bounds(
         r.index_lo.size() != m || r.index_hi.size() != m)
         vcp::throw_error<vcp::verification_error>(
             who, ": the eigenvalue enclosures are not certified with their indices "
-            "(rule 1: converged = ", r.converged ? 1 : 0,
+            "(converged = ", r.converged ? 1 : 0,
             ", rank_certified = ", r.rank_certified,
             ", enclosures = ", m, ", index_lo = ", r.index_lo.size(),
             ", index_hi = ", r.index_hi.size(), ")");
@@ -1127,7 +1097,7 @@ indexed_eigenvalue_bounds<T> indexed_eigenvalue_lower_bounds(
         if (best == m)
             vcp::throw_error<vcp::verification_error>(
                 who, ": no certified enclosure covers eigenvalue number ", k,
-                " (rule 3; enclosures returned = ", m, ")");
+                " (enclosures returned = ", m, ")");
         const T& e = r.eigenvalues[best];
         // The bound is taken at max(lower end, 0), not at the lower end as it
         // is.  lambda / (1 + C_h^2 lambda) is increasing in lambda only on
@@ -1176,7 +1146,7 @@ indexed_eigenvalue_bounds<T> indexed_eigenvalue_lower_bounds(
 // boxes).
 //
 // T: a kv interval scalar (T::base_type is required by the defaults).
-// Exceptions (design chapter 4, section 4): vcp::invalid_argument (empty
+// Exceptions: vcp::invalid_argument (empty
 // mesh, nev < 1, nev > dim); vcp::verification_error (rules 1 and 3);
 // vcp::bfem::degenerate_element (flat element, from the space).  Failures of
 // the eigensolver itself (spimats: vcp::state_error when its approximation
@@ -1246,7 +1216,7 @@ std::vector<T> eigenvalue_lower_bounds_h01(const vcp::bfem::mesh<D, T>& Th, int 
 // ===========================================================================
 
 #include <vcp/bfem/constants/detail/poisson_dict_impl.hpp>
-// UMBRELLA (owner ruling 2026-08-20): ONE entry point -- this include also
+// UMBRELLA: ONE entry point -- this include also
 // brings in the Sobolev embedding constants; sobolev_constants.hpp stays
 // includable ON ITS OWN, and it reaches no poisson header (no cycle).
 #include <vcp/bfem/constants/sobolev_constants.hpp>

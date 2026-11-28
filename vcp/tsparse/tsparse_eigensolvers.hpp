@@ -3,20 +3,13 @@
 //
 // VCP Library is licensed under the BSD 3 - clause "New" or "Revised" License
 //
-// EIG-3 T-5 (G-2.2 approved 2026-07-06): the projected Hessenberg QR pair in
-// this header (francis_qr_step / hessenberg_complex_eigenvalues) is a LEGACY
-// EXHIBIT carrying the D-QR/D-4/D-15 defect family.  Production consumers
-// were reduced to zero (old KS/arnoldi drivers replaced by the rebuilt
-// Krylov-Schur driver on the EIG-2 real Schur core); the two functions are
-// retained ONLY to keep the frozen red probe (real_schur_red_probe.cpp,
-// SHA-256 f5bfb6a4...) buildable and as the test subject of the GT1.1
-// certified units (slu_gt1_1_certified_eig_units.cpp) and the q1/q1n
-// reproducer probes.  The complex nonsymmetric dense legacy is a SEPARATE
-// lineage (qr_eig_dense in tsparse_dense_linalg.hpp, tracked by
-// eig_dense_complex_legacy_issue.md) and does not call these functions.
-// ADDING NEW CONSUMERS OF THESE TWO FUNCTIONS IS FORBIDDEN (reviewer-approval
-// matter).  The shared helpers of this header (selection, orthogonalization,
-// tridiagonal utilities) remain in production use by the lanczos family.
+// The projected Hessenberg QR pair in this header (francis_qr_step /
+// hessenberg_complex_eigenvalues) is not used by the library; it is kept
+// for tests only.  The complex nonsymmetric dense path (qr_eig_dense in
+// tsparse_dense_linalg.hpp) does not call these functions.
+// ADDING NEW CONSUMERS OF THESE TWO FUNCTIONS IS FORBIDDEN.  The shared
+// helpers of this header (selection, orthogonalization, tridiagonal
+// utilities) remain in production use by the lanczos family.
 
 #pragma once
 
@@ -213,18 +206,14 @@ namespace vcp {
 			return tsparse_dense_linalg::jacobi_eig_dense(Tm, projected_iter, tol);
 		}
 
-		// (extract_arnoldi_ritz was deleted here: zero consumers after the
-		//  EIG-2 dense driver replacement — EIG-3 T-5 / G-2.2)
-
 		// -----------------------------------------------------------------------
 		// Francis double-shift QR step on upper Hessenberg H[0..n-1][0..n-1]
 		//
-		// LEGACY EXHIBIT (EIG-3 T-5 / G-2.2 c-2): carries the D-QR freeze defect
-		// (silent no-op on negligible bulge column, no exceptional shifts).
-		// Zero production consumers since EIG-3; called only by
-		// hessenberg_complex_eigenvalues below.  DO NOT ADD NEW CONSUMERS
-		// (reviewer-approval matter).  The production replacement is
-		// vcp::tsparse_real_schur::real_schur_decompose (EIG-2 core).
+		// LEGACY: this step has known defects (silent no-op on a negligible bulge
+		// column, no exceptional shifts).  It is not used by the library; it is
+		// called only by hessenberg_complex_eigenvalues below.  DO NOT ADD NEW
+		// CONSUMERS.  The production replacement is
+		// vcp::tsparse_real_schur::real_schur_decompose.
 		// -----------------------------------------------------------------------
 		template <typename T>
 		void francis_qr_step(std::vector<std::vector<T> >& H, const std::size_t n) {
@@ -240,7 +229,7 @@ namespace vcp {
 		for (std::size_t k = 0; k + 1 < n; k++) {
 			const std::size_t len = (k + 2 < n) ? 3 : 2;
 			if (len < 3) z = R(0);
-			// SLU-GT1.1 F-7: square via abs so the sqrt argument is certified
+			// Square via abs so the sqrt argument is certified
 			// non-negative for interval R ([0,a]^2 = [0,a^2]); |x|*|x| is
 			// bit-identical to x*x for double.
 			const R ax = tsparse_scalar::abs_value(x);
@@ -288,17 +277,11 @@ namespace vcp {
 	// Extract all eigenvalues (complex) from an upper Hessenberg matrix.
 	// Never throws; returns complex<R> values.
 	//
-	// LEGACY EXHIBIT (EIG-3 T-5 / G-2.2 c-2): carries the D-QR/D-4/D-15 defect
-	// family (bottom-2-only deflation with a tol^2 absolute floor, cap burning,
-	// silent diagonal fallback).  Zero production consumers since EIG-3;
-	// retained ONLY for (i) the frozen red probe real_schur_red_probe.cpp
-	// (SHA-256 f5bfb6a4..., B-19) whose buildability must be preserved,
-	// (ii) the GT1.1 certified units (slu_gt1_1_certified_eig_units.cpp) whose
-	// test subject is this function's certified three-branch, and (iii) the
-	// q1/q1n reproducer probes.  The complex nonsymmetric dense legacy is a
-	// separate lineage (qr_eig_dense; eig_dense_complex_legacy_issue.md) and
-	// does not call this function.  DO NOT ADD NEW CONSUMERS (reviewer-approval
-	// matter).  Production replacement: vcp::tsparse_real_schur.
+	// LEGACY: this function has known defects (bottom-2-only deflation with a
+	// tol^2 absolute floor, cap burning, silent diagonal fallback).  It is not
+	// used by the library and is kept for tests only.  The complex nonsymmetric
+	// dense path (qr_eig_dense) does not call this function.  DO NOT ADD NEW
+	// CONSUMERS.  Production replacement: vcp::tsparse_real_schur.
 	// -----------------------------------------------------------------------
 	template <typename T>
 	std::vector<std::complex<typename tsparse_scalar::real_type<T>::type> >
@@ -337,9 +320,9 @@ namespace vcp {
 					result.push_back(C(tr / R(2),  s / R(2)));
 					result.push_back(C(tr / R(2), -s / R(2)));
 				} else {
-					// SLU-GT1.1 F-7: disc straddles 0 -- its sign cannot be
+					// disc straddles 0 -- its sign cannot be
 					// certified, so this 2x2 block's eigenvalues cannot be
-					// certified either.  Do not fake convergence (S-D): fail
+					// certified either.  Do not fake convergence: fail
 					// the whole extraction by returning empty; callers
 					// (arnoldi / krylov_schur) report it via failure_reason.
 					// For double, disc >= 0 / disc < 0 cover all cases and
@@ -383,7 +366,7 @@ namespace vcp {
 						result.push_back(C(tr/R(2),  s/R(2)));
 						result.push_back(C(tr/R(2), -s/R(2)));
 					} else {
-						// SLU-GT1.1 F-7: 0-straddling disc (same treatment as
+						// 0-straddling disc (same treatment as
 						// the active == 2 site above; unreachable for double).
 						return std::vector<C>();
 					}

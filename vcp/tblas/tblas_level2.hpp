@@ -47,10 +47,10 @@
 #ifndef TBLAS_TBLAS_LEVEL2_HPP
 #define TBLAS_TBLAS_LEVEL2_HPP
 
-// Level 2 BLAS (template 版)．行列は column-major，index は 0-based．
-// 引数は reference BLAS と同順 (rounding_mode なし)，scalar は const T& 渡し．
-// tgemv / tsymv / tger / tsyr / tsyr2 は演算量が閾値を超えると OpenMP 並列，
-// banded / packed / 三角系は逐次．
+// Level 2 BLAS (template version). Matrices are column-major, indices are 0-based.
+// Arguments are in the same order as reference BLAS (no rounding_mode), scalars are passed as const T&.
+// tgemv / tsymv / tger / tsyr / tsyr2 are parallelized with OpenMP when the operation count exceeds the threshold;
+// the banded / packed / triangular routines are sequential.
 
 #include <algorithm>
 #include <cmath>
@@ -96,8 +96,8 @@ inline void tgemv(
 	const bool par = det::use_parallel(2.0 * m * n);
 
 	if (ntrans) {
-		// y_i (行方向) で並列化し，各 thread が全列 j を走査する
-		{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+		// Parallelize over y_i (the row direction); each thread scans all columns j.
+		{ // capture exceptions thrown inside the OpenMP region
 		std::atomic<bool> omp_caught(false);
 		std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -134,10 +134,10 @@ inline void tgemv(
 			}
 		}
 		if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-		} // OMP-E1
+		} // end of the exception-capturing block
 	}
 	else {
-		{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+		{ // capture exceptions thrown inside the OpenMP region
 		std::atomic<bool> omp_caught(false);
 		std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -165,11 +165,11 @@ inline void tgemv(
 			}
 		}
 		if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-		} // OMP-E1
+		} // end of the exception-capturing block
 	}
 }
 
-// y := alpha*op(A)*x + beta*y, A: band 行列 (kl 下帯域, ku 上帯域, band 格納)
+// y := alpha*op(A)*x + beta*y, A: band matrix (kl lower bandwidth, ku upper bandwidth, band storage)
 template <typename T>
 inline void tgbmv(
 	const char trans, const int m, const int n, const int kl, const int ku,
@@ -223,7 +223,7 @@ inline void tgbmv(
 	}
 }
 
-// y := alpha*A*x + beta*y, A: n x n 対称 (uplo の三角のみ参照)
+// y := alpha*A*x + beta*y, A: n x n symmetric (only the uplo triangle is referenced)
 template <typename T>
 inline void tsymv(
 	const char uplo, const int n,
@@ -254,8 +254,8 @@ inline void tsymv(
 	const int ky = det::vec_start(n, incy);
 	const bool zero_beta = (beta == T(0));
 
-	// 出力行 i ごとの dot 形式 (行ごとに独立なので並列化できる)
-	{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+	// dot form for each output row i (the rows are independent, so this can be parallelized)
+	{ // capture exceptions thrown inside the OpenMP region
 	std::atomic<bool> omp_caught(false);
 	std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -296,10 +296,10 @@ inline void tsymv(
 		}
 	}
 	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-	} // OMP-E1
+	} // end of the exception-capturing block
 }
 
-// y := alpha*A*x + beta*y, A: n x n 対称 band (帯域 k, band 格納)
+// y := alpha*A*x + beta*y, A: n x n symmetric band (bandwidth k, band storage)
 template <typename T>
 inline void tsbmv(
 	const char uplo, const int n, const int k,
@@ -351,7 +351,7 @@ inline void tsbmv(
 	}
 }
 
-// y := alpha*A*x + beta*y, A: n x n 対称 packed 格納
+// y := alpha*A*x + beta*y, A: n x n symmetric, packed storage
 template <typename T>
 inline void tspmv(
 	const char uplo, const int n,
@@ -404,7 +404,7 @@ inline void tspmv(
 	}
 }
 
-// x := op(A)*x, A: n x n 三角行列
+// x := op(A)*x, A: n x n triangular matrix
 template <typename T>
 inline void ttrmv(
 	const char uplo, const char trans, const char diag, const int n,
@@ -494,7 +494,7 @@ inline void ttrmv(
 	}
 }
 
-// op(A)*x = b を解いて x を解で上書き，A: n x n 三角行列
+// Solve op(A)*x = b and overwrite x with the solution, A: n x n triangular matrix
 template <typename T>
 inline void ttrsv(
 	const char uplo, const char trans, const char diag, const int n,
@@ -584,7 +584,7 @@ inline void ttrsv(
 	}
 }
 
-// x := op(A)*x, A: n x n 三角 band 行列 (帯域 k, band 格納)
+// x := op(A)*x, A: n x n triangular band matrix (bandwidth k, band storage)
 template <typename T>
 inline void ttbmv(
 	const char uplo, const char trans, const char diag, const int n, const int k,
@@ -668,7 +668,7 @@ inline void ttbmv(
 	}
 }
 
-// op(A)*x = b を解く，A: n x n 三角 band 行列 (帯域 k, band 格納)
+// Solve op(A)*x = b, A: n x n triangular band matrix (bandwidth k, band storage)
 template <typename T>
 inline void ttbsv(
 	const char uplo, const char trans, const char diag, const int n, const int k,
@@ -752,7 +752,7 @@ inline void ttbsv(
 	}
 }
 
-// x := op(A)*x, A: n x n 三角行列 (packed 格納)
+// x := op(A)*x, A: n x n triangular matrix (packed storage)
 template <typename T>
 inline void ttpmv(
 	const char uplo, const char trans, const char diag, const int n,
@@ -836,7 +836,7 @@ inline void ttpmv(
 	}
 }
 
-// op(A)*x = b を解く，A: n x n 三角行列 (packed 格納)
+// Solve op(A)*x = b, A: n x n triangular matrix (packed storage)
 template <typename T>
 inline void ttpsv(
 	const char uplo, const char trans, const char diag, const int n,
@@ -940,7 +940,7 @@ inline void tger(
 	}
 	const int kx = det::vec_start(m, incx);
 	const int ky = det::vec_start(n, incy);
-	{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+	{ // capture exceptions thrown inside the OpenMP region
 	std::atomic<bool> omp_caught(false);
 	std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -970,10 +970,10 @@ inline void tger(
 		}
 	}
 	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-	} // OMP-E1
+	} // end of the exception-capturing block
 }
 
-// A := alpha*x*x^T + A, A: n x n 対称 (uplo の三角のみ更新)
+// A := alpha*x*x^T + A, A: n x n symmetric (only the uplo triangle is updated)
 template <typename T>
 inline void tsyr(
 	const char uplo, const int n,
@@ -996,7 +996,7 @@ inline void tsyr(
 		return;
 	}
 	const int kx = det::vec_start(n, incx);
-	{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+	{ // capture exceptions thrown inside the OpenMP region
 	std::atomic<bool> omp_caught(false);
 	std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -1026,10 +1026,10 @@ inline void tsyr(
 		}
 	}
 	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-	} // OMP-E1
+	} // end of the exception-capturing block
 }
 
-// A := alpha*x*x^T + A, A: n x n 対称 packed 格納
+// A := alpha*x*x^T + A, A: n x n symmetric, packed storage
 template <typename T>
 inline void tspr(
 	const char uplo, const int n,
@@ -1072,7 +1072,7 @@ inline void tspr(
 	}
 }
 
-// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n 対称 (uplo の三角のみ更新)
+// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n symmetric (only the uplo triangle is updated)
 template <typename T>
 inline void tsyr2(
 	const char uplo, const int n,
@@ -1096,7 +1096,7 @@ inline void tsyr2(
 	}
 	const int kx = det::vec_start(n, incx);
 	const int ky = det::vec_start(n, incy);
-	{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+	{ // capture exceptions thrown inside the OpenMP region
 	std::atomic<bool> omp_caught(false);
 	std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -1129,10 +1129,10 @@ inline void tsyr2(
 		}
 	}
 	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-	} // OMP-E1
+	} // end of the exception-capturing block
 }
 
-// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n 対称 packed 格納
+// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n symmetric, packed storage
 template <typename T>
 inline void tspr2(
 	const char uplo, const int n,

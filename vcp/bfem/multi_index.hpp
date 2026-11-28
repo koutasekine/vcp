@@ -1,15 +1,12 @@
 // vcp/bfem/multi_index.hpp
-// Layer 0: multi_index<D> and index_map<D> (U1: the single index authority).
-//
-// Conforms to: L0 external design v0.3 (sections 3.1, 3.2) and
-//              L0 internal design v0.3 (section 6).
+// Layer 0: multi_index<D> and index_map<D> (the single index authority).
 //
 // Canonical order (normative): descending in alpha_0, ties broken descending
 // in alpha_1, and so on (alpha_D is dependent). Example D=2, n=2:
 //   (2,0,0), (1,1,0), (1,0,1), (0,2,0), (0,1,1), (0,0,2)
 //
 // rank/unrank at runtime touch only an int table baked at construction time
-// (no bigint, no binomial_cache, no allocation): S-L0-1 structural check.
+// (no bigint, no binomial_cache, no allocation).
 
 #ifndef VCP_BFEM_MULTI_INDEX_HPP
 #define VCP_BFEM_MULTI_INDEX_HPP
@@ -103,7 +100,7 @@ public:
     int size() const { return size_; }     // N(D, n)
     int degree() const { return n_; }
 
-    // O(D) table lookups; no allocation, no bigint (S-L0-1)
+    // O(D) table lookups; no allocation, no bigint
     int rank(const multi_index<D>& alpha) const {
         assert(alpha.degree() == n_);
         int rem = n_;

@@ -4,33 +4,31 @@
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 //
 // spmats_fsai_adaptive_impl.hpp
-// Out-of-line policy method definitions for the ADAPTIVE FSAI (FSAI-2;
-// design sandbox/docs/design/fsai_adaptive_design_v0.md), [JFSG15]
+// Out-of-line policy method definitions for the ADAPTIVE FSAI, [JFSG15]
 // Algorithm 3: per-row pattern adaptation driven by the Kaporin-oriented
 // quality psi_k,i = G_k[i,:] A G_k[i,:]^T (eq. (22)), gradient-based
 // candidate selection (eq. (24)), exit test psi_k/psi_0 <= eps (eq. (25)),
 // optional in-iteration drop (eq. (26)), terminal post-filtration, output
-// as the SAME sqrt-free triple as FSAI-1:
+// as the SAME sqrt-free triple as static FSAI:
 //   U (unit upper triangular, = Ghat^T), Dhat (diagonal), perm (new->old)
-// with Dhat_ii := psi_k,i (design SS3.3 -- THIS DESIGN'S derivation; the
-// normalization line of the paper's Algorithm 3 is NOT the normative source,
-// directive invariant 12) and R := P U Dhat^{-1} U^T P^T NEVER materialized.
+// with Dhat_ii := psi_k,i (THIS DESIGN'S derivation; the
+// normalization line of the paper's Algorithm 3 is NOT the normative source)
+// and R := P U Dhat^{-1} U^T P^T NEVER materialized.
 //   policy_fsai_adaptive_with_info (diagonal init)     construction
 //   policy_fsai_adaptive_with_info (U0, perm0 init)    combined strategy
 // Estimate / apply: use the EXISTING policy_fsai_residual_norm_estimate /
 // policy_fsai_apply on the returned triple (identical output contract,
-// F2-D6 -- no new helpers).
+// no new helpers).
 // This file is included inside spmats.hpp AFTER the closing brace of
-// spmats<_T,_Index>, alongside spmats_fsai_impl.hpp.  The FSAI-1 files are
-// READ-ONLY for this track (directive invariant 10): the detail helpers
+// spmats<_T,_Index>, alongside spmats_fsai_impl.hpp.  The static FSAI detail helpers
 // fsai_perm_is_bijection_ / fsai_perm_is_identity_ /
 // fsai_build_permuted_copy_ are reused by call; the dense solve and the
-// post-filtration could NOT be reused as functions (the FSAI-1 solve
-// hard-codes the e_m right-hand side; the FSAI-1 post-filtration is fused
+// post-filtration cannot be reused as functions (the static FSAI solve
+// hard-codes the e_m right-hand side; the static FSAI post-filtration is fused
 // into fsai_process_row_), so minimal replicas live in the detail namespace
-// below (completion report OPEN-A9 / OPEN-A10).
+// below.
 //
-// OpenMP contract (design SS4, F2-D4): rows are fully independent; the
+// OpenMP contract: rows are fully independent; the
 // dynamic per-row fill is handled by CAPPED PRE-ALLOCATED SLICES fixed in a
 // serial pass 1 (cap_i = |P0_i| + k_iter*s + 1), so every row writes only
 // its own slice and per-row diagnostic cells.  The parallel run is
@@ -56,13 +54,15 @@ namespace vcp {
 namespace spmats_fsai_adaptive_detail {
 
 	// -----------------------------------------------------------------------
+	// The fsai2_ names of this namespace: internal use only; not meant to be called by users.
+	//
 	// fsai2_dense_solve_: dense in-place factorization + forward/back
 	// substitution for A_p[Pbar,Pbar] g = b with a GENERAL right-hand side.
-	// Minimal replica of spmats_fsai_detail::fsai_dense_ldl_solve_ (FSAI-1,
-	// read-only -- completion report OPEN-A9): same unit-lower elimination
+	// Minimal replica of spmats_fsai_detail::fsai_dense_ldl_solve_:
+	// same unit-lower elimination
 	// WITHOUT interchanges (Doolittle; sqrt-free LDL^T on a symmetric
 	// block), same sign-preserving pivot lift (|p| <= threshold -> +-lift,
-	// exact zero -> +lift, sign read through real_part).  The FSAI-1 kernel
+	// exact zero -> +lift, sign read through real_part).  The static FSAI kernel
 	// hard-codes the e_m right-hand side (back substitution only), which the
 	// adaptive row system A_p[Pbar,Pbar] g = -A_p[Pbar,i] cannot use, hence
 	// this replica adds the unit-lower FORWARD substitution.
@@ -114,7 +114,7 @@ namespace spmats_fsai_adaptive_detail {
 	}
 
 	// -----------------------------------------------------------------------
-	// fsai2_psi_lift_: sign-preserving lift of psi (design SS3.3: same
+	// fsai2_psi_lift_: sign-preserving lift of psi (same
 	// regime as an elimination pivot; keeps Dhat = psi nonzero).
 	// -----------------------------------------------------------------------
 	template <typename _T, typename _Index>
@@ -134,7 +134,7 @@ namespace spmats_fsai_adaptive_detail {
 
 	// -----------------------------------------------------------------------
 	// fsai2_u0_is_unit_upper_: entry validation of the initial factor U0
-	// (design SS3.6: square/dimension checked by the caller; here each CSC
+	// (square/dimension checked by the caller; here each CSC
 	// column must be upper triangular with an EXPLICIT unit diagonal).
 	// Finalized CSC columns are row-ascending and unique, so the diagonal,
 	// when present, is the last stored entry of its column.
@@ -163,8 +163,8 @@ namespace spmats_fsai_adaptive_detail {
 
 	// -----------------------------------------------------------------------
 	// fsai2_candidate: gradient candidate (|w_j|, j) -- sorted by magnitude
-	// descending with EXACT ties broken by the smaller index (design
-	// OPEN-A3, not in [JFSG15]).  The comparator is a total order, so the
+	// descending with EXACT ties broken by the smaller index
+	// (not in [JFSG15]).  The comparator is a total order, so the
 	// sorted result is independent of the collection order.
 	// -----------------------------------------------------------------------
 	template <typename _T, typename _Index>
@@ -184,8 +184,8 @@ namespace spmats_fsai_adaptive_detail {
 	};
 
 	// -----------------------------------------------------------------------
-	// fsai2_row_workspace: per-thread scratch of the row loop (design SS4:
-	// thread-local; in the parallel build one instance lives inside each
+	// fsai2_row_workspace: per-thread scratch of the row loop
+	// (thread-local; in the parallel build one instance lives inside each
 	// thread's parallel region).  The n-sized arrays (inpat / wmark / w)
 	// obey a CLEAN-ON-EXIT invariant: every row resets exactly the cells it
 	// touched, so no cross-row state survives and the produced numbers
@@ -252,16 +252,16 @@ namespace spmats_fsai_adaptive_detail {
 	// ONLY A_p (CSC + CSR), the optional U0 column and opt; writes ONLY the
 	// row-i slice [slice_off[i], slice_off[i] + cap_i) of u_ind/u_val and
 	// the row-i cells of the per-row diagnostic arrays -- the parallel
-	// bit-identity contract rests on this (design SS4).
+	// bit-identity contract rests on this.
 	//
-	// Loop shape (equivalent reading of directive SSA2 step 2 fixed by the
+	// Loop shape (fixed by the
 	// cap formula cap_i = |P0_i| + k_iter*s + 1): the row STATE (pattern +
 	// values + psi) starts from the initial pattern WITHOUT a solve
 	// (diagonal init: empty Pbar, psi_0 = a_ii; initial-value path: g from
-	// the U0 column, psi_0 recomputed by the SS3.2 inner product -- design
-	// SS3.6, no D0 needed), then runs up to k_iter rounds of
+	// the U0 column, psi_0 recomputed by one inner product;
+	// no D0 needed), then runs up to k_iter rounds of
 	//   exit test (eq. 25) -> inner drop (eq. 26) -> gradient (eq. 24) ->
-	//   add top-s candidates -> re-solve (SS3.1) -> psi (SS3.2),
+	//   add top-s candidates -> re-solve -> psi,
 	// so every candidate addition is followed by a solve and the total
 	// number of additions is bounded by k_iter*s (the cap).
 	// -----------------------------------------------------------------------
@@ -296,7 +296,7 @@ namespace spmats_fsai_adaptive_detail {
 		ws.ensure_n(n);
 		_Index nl = _Index(0);
 
-		// --- initial pattern P0 (design SS3.6): diagonal only (empty Pbar)
+		// --- initial pattern P0: diagonal only (empty Pbar)
 		// or the off-diagonal support/values of U0 column i (already in the
 		// permuted frame -- the factor triple lives in permuted coordinates)
 		ws.pat.clear();
@@ -323,7 +323,7 @@ namespace spmats_fsai_adaptive_detail {
 			}
 		}
 
-		// psi_0 = a_ii + g^T A_p[Pbar, i] (design SS3.2 -- THIS DESIGN'S
+		// psi_0 = a_ii + g^T A_p[Pbar, i] (THIS DESIGN'S
 		// two-line derivation from the normal equations, not stated in
 		// [JFSG15]; single inner product, no extra solve)
 		fsai2_gather_col_i_<_T, _Index>(i, ap, ai, av, ws.pat, ws.ci);
@@ -378,9 +378,9 @@ namespace spmats_fsai_adaptive_detail {
 			// A_p^T g + A_p[:, i] (rows of A_p scattered with the g
 			// coefficients + CSC column i; for symmetric A_p this is the
 			// eq. (24) quantity, and NONSYMMETRIC input evaluates the same
-			// expression as-is -- design OPEN-A7, quality policed
+			// expression as-is; quality policed
 			// downstream).  The paper's factor 2 is rank-invariant and
-			// omitted (directive SSA2 note).
+			// omitted.
 			for (std::size_t t = 0; t < ws.pat.size(); ++t) {
 				const std::size_t r = static_cast<std::size_t>(ws.pat[t]);
 				const _T coeff = ws.gt[t];
@@ -406,7 +406,7 @@ namespace spmats_fsai_adaptive_detail {
 			// candidates: j < i, outside the current pattern, with a
 			// NONZERO gradient magnitude (an exactly zero component carries
 			// no first-order descent information and is skipped --
-			// implementation decision, completion report OPEN-A11)
+			// implementation decision)
 			ws.cand.clear();
 			for (std::size_t t = 0; t < ws.touched.size(); ++t) {
 				const _Index j = ws.touched[t];
@@ -438,9 +438,9 @@ namespace spmats_fsai_adaptive_detail {
 			const std::size_t nadd =
 			    (ws.cand.size() < opt.entries_per_step) ? ws.cand.size()
 			                                            : opt.entries_per_step;
-			// (f) add the top-s candidates and re-solve (design SS3.1):
+			// (f) add the top-s candidates and re-solve:
 			// A_p[Pbar,Pbar] g = -A_p[Pbar,i], full-block gather as in
-			// FSAI-1 (both triangles as stored, F-D3)
+			// static FSAI (both triangles as stored)
 			for (std::size_t t = 0; t < nadd; ++t) {
 				ws.pat.push_back(ws.cand[t].j);
 				ws.inpat[static_cast<std::size_t>(ws.cand[t].j)] = char(1);
@@ -471,7 +471,7 @@ namespace spmats_fsai_adaptive_detail {
 			fsai2_dense_solve_<_T, _Index>(ws.M, m, opt.pivot_small_threshold,
 			                               opt.pivot_lift_value, ws.b, nl);
 			ws.gt.assign(ws.b.begin(), ws.b.end());
-			// psi = a_ii + g^T A_p[Pbar, i] (design SS3.2, one inner product)
+			// psi = a_ii + g^T A_p[Pbar, i] (one inner product)
 			psi = aii;
 			for (std::size_t t = 0; t < m; ++t) {
 				psi += ws.gt[t] * ws.ci[t];
@@ -482,15 +482,15 @@ namespace spmats_fsai_adaptive_detail {
 		if (converged) row_converged[i] = _Index(1);
 		if (!done)     row_capped[i]    = _Index(1);   // full k_iter budget used
 
-		// --- terminal post-filtration, applied ONCE (design SS3.5).
-		// Minimal replica of the FSAI-1 dual threshold + Dhat-scale
-		// restoration fused inside fsai_process_row_ (read-only, completion
-		// report OPEN-A10).  The first threshold is evaluated in the SQUARED
+		// --- terminal post-filtration, applied ONCE.
+		// Minimal replica of the static FSAI dual threshold + Dhat-scale
+		// restoration fused inside fsai_process_row_.
+		// The first threshold is evaluated in the SQUARED
 		// comparison form |u_t|^2 < tau_post^2 * ||u||_2^2 -- mathematically
-		// equivalent to the FSAI-1 |u_t| < tau_post * ||u||_2 for
-		// nonnegative operands and sqrt-free (directive invariant 11; same
-		// rewrite precedent as the FSAI-1 prefilter, design OPEN-F2).
-		_T dh = psi;   // Dhat_ii := psi_k,i (design SS3.3, F2-D6)
+		// equivalent to the static FSAI |u_t| < tau_post * ||u||_2 for
+		// nonnegative operands and sqrt-free (same
+		// rewrite as the static FSAI prefilter).
+		_T dh = psi;   // Dhat_ii := psi_k,i
 		_Index dropped = _Index(0);
 		_Index skipped = _Index(0);
 		const std::size_t m = ws.pat.size() + 1u;   // + unit diagonal
@@ -516,7 +516,7 @@ namespace spmats_fsai_adaptive_detail {
 			// mmax top-magnitude selection over the survivors (diagonal not
 			// counted, never dropped); equal magnitudes keep the earlier
 			// (= lower column index) candidate -- stable sort on insertion
-			// order, FSAI-1 / AINV tie rule
+			// order, static FSAI / AINV tie rule
 			if (opt.postfilter_max_nnz_per_row > 0u) {
 				ws.sel.clear();
 				for (std::size_t t = 0; t < m - 1u; ++t) {
@@ -539,8 +539,8 @@ namespace spmats_fsai_adaptive_detail {
 			}
 			// dropped set eps_i (ascending) and the sqrt-free scale
 			// restoration: Dhat_ii <- Dhat_ii * (1 + (u[E]^T A_p[E,E] u[E])
-			// / psi) -- the FSAI-1 form 1 + d * quad with d = 1/Dhat
-			// written for Dhat = psi (design SS3.5; psi is lifted nonzero)
+			// / psi) -- the static FSAI form 1 + d * quad with d = 1/Dhat
+			// written for Dhat = psi (psi is lifted nonzero)
 			ws.eloc.clear();
 			ws.eglob.clear();
 			for (std::size_t t = 0; t < m - 1u; ++t) {
@@ -572,7 +572,7 @@ namespace spmats_fsai_adaptive_detail {
 				}
 				const _T cfac = _T(1) + squad / psi;
 				// restoration only when the sign test holds (success-side
-				// gate; NaN falls to the skip side) -- FSAI-1 regime
+				// gate; NaN falls to the skip side) -- static FSAI regime
 				if (vcp::tsparse_scalar::real_part(cfac) > R(0)) {
 					dh = dh * cfac;
 				} else {
@@ -583,7 +583,7 @@ namespace spmats_fsai_adaptive_detail {
 
 		// --- slice write: kept entries ascending (pattern < i, then the
 		// diagonal); exact zeros have no stored representation (spmats
-		// invariant, same rule as FSAI-1)
+		// invariant, same rule as static FSAI)
 		const std::size_t base = slice_off[i];
 		std::size_t cnt = 0;
 		for (std::size_t t = 0; t < m; ++t) {
@@ -629,7 +629,7 @@ namespace spmats_fsai_adaptive_detail {
 		const _Index n = A.rowsize();
 		const std::size_t un = static_cast<std::size_t>(n);
 
-		// A_p = P^T A P, explicit (FSAI-1 helper reused; identity keeps A)
+		// A_p = P^T A P, explicit (static FSAI helper reused; identity keeps A)
 		spmats<_T, _Index> Ap_store;
 		const bool ident = spmats_fsai_detail::fsai_perm_is_identity_<_Index>(perm);
 		if (!ident) {
@@ -646,7 +646,7 @@ namespace spmats_fsai_adaptive_detail {
 		const std::vector<_Index>* u0i = has_u0 ? &U0c_store.inner_index() : 0;
 		const std::vector<_T>*     u0v = has_u0 ? &U0c_store.values()      : 0;
 
-		// --- pass 1 (serial): capped slice offsets (design SS4; F2-D4).
+		// --- pass 1 (serial): capped slice offsets.
 		// |P0_i| counts the stored entries of the initial column INCLUDING
 		// its unit diagonal (1 for the diagonal init), so the cap has one
 		// spare cell over the reachable maximum -- writes stay disjoint by
@@ -682,13 +682,13 @@ namespace spmats_fsai_adaptive_detail {
 			const std::vector<_T>&     rv = Apr.values();
 			const long long n_ll = static_cast<long long>(un);
 #if VCP_SPMATS_USE_OPENMP
-			// design SS4: rows are fully independent; each thread owns one
+			// Rows are fully independent; each thread owns one
 			// workspace (declared inside the parallel region) and writes
 			// only its rows' own cap slices, so the parallel run is
 			// bit-identical to the serial one regardless of thread count
 			// and schedule.  Small problems stay serial (n >= 1024
-			// threshold inherited from FSAI-1, provisional OPEN-F7).
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			// threshold inherited from static FSAI, provisional).
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 			#pragma omp parallel if(n_ll >= 1024)
@@ -711,7 +711,7 @@ namespace spmats_fsai_adaptive_detail {
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 #else
 			fsai2_row_workspace<_T, _Index> ws;
 			for (long long i = 0; i < n_ll; ++i) {
@@ -744,7 +744,7 @@ namespace spmats_fsai_adaptive_detail {
 		}
 		U.assign_csc(n, n, ucp, uri, uva);
 
-		// Dhat: diagonal store, exact zeros unstored (FSAI-1 / AINV
+		// Dhat: diagonal store, exact zeros unstored (static FSAI / AINV
 		// precedent -- possible only through overflow / underflow, since
 		// psi itself is lifted nonzero)
 		{
@@ -809,7 +809,7 @@ namespace spmats_fsai_adaptive_detail {
 
 	// -----------------------------------------------------------------------
 	// fsai2_reject_invalid_: shared invalid_input rejection (outputs
-	// cleared, non-throwing -- FSAI-1 outer regime)
+	// cleared, non-throwing -- static FSAI outer regime)
 	// -----------------------------------------------------------------------
 	template <typename _T, typename _Index>
 	inline fsai_adaptive_result<_T, _Index> fsai2_reject_invalid_(
@@ -829,7 +829,7 @@ namespace spmats_fsai_adaptive_detail {
 // ---------------------------------------------------------------------------
 // policy_fsai_adaptive_with_info (diagonal init): NVI outer (non-virtual).
 // Finalize guarantee + squareness entry check -- NON-throwing (invalid_input,
-// FSAI-1 outer regime).  Must never be overridden -- override
+// static FSAI outer regime).  Must never be overridden -- override
 // policy_fsai_adaptive_with_info_impl instead.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
@@ -848,14 +848,14 @@ fsai_adaptive_result<_T, _Index> spmats<_T, _Index>::policy_fsai_adaptive_with_i
 }
 
 // ---------------------------------------------------------------------------
-// policy_fsai_adaptive_with_info (initial-value overload, F2-D3): NVI outer.
-// U0 is a unit upper triangular factor (FSAI-1 / FSAI-2 output) in the SAME
+// policy_fsai_adaptive_with_info (initial-value overload): NVI outer.
+// U0 is a unit upper triangular factor (static or adaptive FSAI output) in the SAME
 // permuted frame as perm0; opt.ordering is IGNORED and perm = perm0 is
-// returned as-is (design SS3.6 -- perm consistency is the CALLER'S
+// returned as-is (perm consistency is the CALLER'S
 // responsibility).  Entry validation (all invalid_input, non-throwing):
 // A square, U0 square of the same dimension, perm0 a bijection, U0 upper
 // triangular with an explicit unit diagonal.  No D0 is taken: psi_0 is
-// recomputed from the U0 values (design SS3.3 consequence, OPEN-A5).
+// recomputed from the U0 values.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 fsai_adaptive_result<_T, _Index> spmats<_T, _Index>::policy_fsai_adaptive_with_info(
@@ -887,10 +887,10 @@ fsai_adaptive_result<_T, _Index> spmats<_T, _Index>::policy_fsai_adaptive_with_i
 
 // ---------------------------------------------------------------------------
 // policy_fsai_adaptive_with_info_impl (diagonal init): virtual algorithm
-// body.  Ordering resolution and the bijection firewall follow the FSAI-1
-// impl verbatim (auto_select -> natural, OPEN-F13 convention; unknown enum
+// body.  Ordering resolution and the bijection firewall follow the static FSAI
+// impl verbatim (auto_select -> natural; unknown enum
 // -> invalid_input; firewall failure -> internal_error).  Numerical events
-// are lifted silently and never a failure status (F-D3/F-D4 inherited).
+// are lifted silently and never a failure status.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 fsai_adaptive_result<_T, _Index> spmats<_T, _Index>::policy_fsai_adaptive_with_info_impl(
@@ -915,7 +915,7 @@ fsai_adaptive_result<_T, _Index> spmats<_T, _Index>::policy_fsai_adaptive_with_i
 		perm.resize(un);
 		for (std::size_t k = 0; k < un; ++k) perm[k] = static_cast<_Index>(k);
 		if (ord != sparse_chol_ordering::natural) {
-			// [SLU-HK1 STOP-4 ruling] SFINAE-split ordering resolution shared
+			// SFINAE-split ordering resolution shared
 			// with the static FSAI (spmats_fsai_detail::fsai_ordering_perm_):
 			// identical calls in identical order for signed Index; false =
 			// unknown enum value -> invalid_input (unchanged).
@@ -946,8 +946,8 @@ fsai_adaptive_result<_T, _Index> spmats<_T, _Index>::policy_fsai_adaptive_with_i
 
 // ---------------------------------------------------------------------------
 // policy_fsai_adaptive_with_info_impl (initial-value overload): virtual
-// algorithm body.  perm0 is reused verbatim (opt.ordering ignored, design
-// SS3.6); all structural validation already ran in the outer.
+// algorithm body.  perm0 is reused verbatim (opt.ordering ignored);
+// all structural validation already ran in the outer.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 fsai_adaptive_result<_T, _Index> spmats<_T, _Index>::policy_fsai_adaptive_with_info_impl(

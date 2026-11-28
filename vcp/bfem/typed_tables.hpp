@@ -2,9 +2,6 @@
 // Layer 0: T stage of the two stage cache. Holds the image of the rational
 // tables converted to T exactly once via convert_traits<T> (enclose-once).
 //
-// Conforms to: L0 external design v0.3 (section 5) and
-//              L0 internal design v0.3 (section 7.2).
-//
 // Layout mirrors the rational stage with rational replaced by T; accessor
 // names are identical.
 
@@ -223,7 +220,7 @@ public:
     }
 
 private:
-    // L4: shared detail::table_cache vessel (one mutex per D x T, unchanged)
+    // shared detail::table_cache vessel (one mutex per D x T)
     struct maps {
         detail::table_cache<int, T> integrals;
         detail::table_cache<std::pair<int, int>, typed_mass_table<D, T> > mass;

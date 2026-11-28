@@ -58,7 +58,7 @@
 #include <exception>
 
 namespace vcp{
-	typedef std::ptrdiff_t index_t;   // MATS-N64: 64-bit element index / element count type
+	typedef std::ptrdiff_t index_t;   // 64-bit element index / element count type
 
 	template <typename _T> class mats {
 	public:
@@ -90,7 +90,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -108,7 +108,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -119,7 +119,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -137,7 +137,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -148,7 +148,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -166,7 +166,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -185,7 +185,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -203,7 +203,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -217,7 +217,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -235,7 +235,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -246,7 +246,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -264,7 +264,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -275,7 +275,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -293,7 +293,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -304,7 +304,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -322,7 +322,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -397,7 +397,7 @@ namespace vcp{
 				for (vcp::index_t i = 0; i < c.n; i++) {
 					c.v[i] = _T(0);
 				}
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -419,7 +419,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 			else {
@@ -485,7 +485,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -503,7 +503,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -514,7 +514,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -532,7 +532,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -544,7 +544,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -562,7 +562,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -573,7 +573,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -591,7 +591,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -669,7 +669,7 @@ namespace vcp{
 			}
 			else {
 				using std::pow;
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -687,7 +687,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -703,7 +703,7 @@ namespace vcp{
 			}
 			else {
 				using std::pow;
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -721,7 +721,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -733,7 +733,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -752,11 +752,11 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
-		// A = pow(A,a) with an int exponent (RES-1): the exponent stays int so
+		// A = pow(A,a) with an int exponent: the exponent stays int so
 		// that the scalar type's pow(x, int) is used -- kv::interval / dd /
 		// mpfr / affine / complex all provide an exact repeated-multiplication
 		// pow(x, int), whereas _T(a) would select pow(x, _T) = exp(a log x)
@@ -770,7 +770,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -789,7 +789,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -801,7 +801,7 @@ namespace vcp{
 				return;
 			}
 			else {
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -820,7 +820,7 @@ namespace vcp{
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -828,7 +828,7 @@ namespace vcp{
 		// A = abs(A)
 		void abs() {
 			using std::abs;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -846,12 +846,12 @@ namespace vcp{
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 		// A = sqrt(A)
 		void sqrt() {
 			using std::sqrt;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -869,12 +869,12 @@ namespace vcp{
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 		// A = sin(A)
 		void sin() {
 			using std::sin;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -892,12 +892,12 @@ namespace vcp{
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 		// A = cos(A)
 		void cos() {
 			using std::cos;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -915,12 +915,12 @@ namespace vcp{
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 		// A = exp(A)
 		void exp() {
 			using std::exp;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -938,12 +938,12 @@ namespace vcp{
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 		// A = log(A)
 		void log() {
 			using std::log;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -961,7 +961,7 @@ namespace vcp{
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 
 		void diag(mats< _T >& B)const {
@@ -1483,7 +1483,6 @@ namespace vcp{
 				return;
 			}
 			else if (type == 'M') {
-				_T B;
 				using std::sqrt;
 				using std::max;
 				mats< _T > A;
@@ -1492,7 +1491,8 @@ namespace vcp{
 				A.clear();
 				this->eigsym();
 				
-				for (int i = 0; i < this->row; i++) {
+				_T B = this->v[0];
+				for (int i = 1; i < this->row; i++) {
 					B = max(B, this->v[i + row*i]);
 				}
 				B = sqrt(B);
@@ -2655,7 +2655,7 @@ namespace vcp{
 			v.resize(n);
 			_T a1 = _T(1);
 			_T a0 = _T(0);
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -2680,7 +2680,7 @@ namespace vcp{
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 		void ones(const int i) {
 			row = i;
@@ -2693,7 +2693,7 @@ namespace vcp{
 				type = 'M';
 			}
 			v.resize(n);
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -2711,7 +2711,7 @@ namespace vcp{
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 		void ones(const int r, const int c) {
 			_T a0 = _T(1);
@@ -2731,7 +2731,7 @@ namespace vcp{
 				type = 'M';
 			}
 			v.resize(n);
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -2751,7 +2751,7 @@ namespace vcp{
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 		void zeros(const int i) {
 			row = i;
@@ -2764,7 +2764,7 @@ namespace vcp{
 				type = 'M';
 			}
 			v.resize(n);
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -2782,7 +2782,7 @@ namespace vcp{
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 		void zeros(const int r, const int c) {
 			_T a0 = _T(0);
@@ -2802,7 +2802,7 @@ namespace vcp{
 				type = 'M';
 			}
 			v.resize(n);
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -2822,7 +2822,7 @@ namespace vcp{
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 		void rand(const int i) {
 #ifdef rand_debug

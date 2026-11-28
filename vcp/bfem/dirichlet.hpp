@@ -1,12 +1,9 @@
 // vcp/bfem/dirichlet.hpp
-// Layer 3: homogeneous Dirichlet reduction (H10, X3) -- fully independent of
+// Layer 3: homogeneous Dirichlet reduction (H10) -- fully independent of
 // the assembly: matrices/vectors + boundary dof list in, reduced system out.
 //
-// Conforms to: L3 external design v0.2 (section 6) and
-//              L3 internal design v0.2 (section 8).
-//
-// reduce(A) uses the MAIN plan of the reconciliation (component enumeration
-// via spm_adapter::for_each_entry; see fe_space.hpp header note): rows and
+// reduce(A) uses component enumeration via spm_adapter::for_each_entry
+// (see fe_space.hpp header note): rows and
 // columns of constrained dofs are removed (homogeneous condition, symmetry
 // preserved), no right-hand-side lifting occurs.
 
@@ -33,7 +30,7 @@ public:
     typedef vcp::spmatrix<T, SP> spmatrix_t;
 
     // bdofs: constrained global dofs; duplicates or out-of-range entries are
-    // an error (duplicates are NOT silently removed -- external design 8)
+    // an error (duplicates are NOT silently removed)
     dirichlet_reduction(int full_size, std::vector<int> bdofs)
         : full_(full_size), to_reduced_(), to_full_() {
         if (full_size < 0)
@@ -104,15 +101,13 @@ public:
         return out;
     }
 
-    // ---- additive extension (phase 5d / SV cross review A-2) ----
+    // ---- one-sided reductions ----
     // One-sided reductions for RECTANGULAR systems: the Stokes/NS B matrix
     // (pressure rows x velocity columns) needs its rows and columns reduced
     // by DIFFERENT reductions, so the symmetric reduce(A) does not apply.
     // reduce_rows keeps the unconstrained rows (any column count),
     // reduce_cols the unconstrained columns (any row count); both are pure
-    // filters (no arithmetic on T at all). These methods are ADDITIVE: the
-    // pre-existing members above are untouched (bit invariance is a phase 5d
-    // gate condition, S-SV-4). Acceptance identity for square A:
+    // filters (no arithmetic on T at all). Identity for square A:
     // reduce(A) == reduce_rows(reduce_cols(A)) exactly.
     spmatrix_t reduce_rows(const spmatrix_t& A) const {
         if (A.rowsize() != full_)
@@ -151,7 +146,7 @@ private:
         }
     };
 
-    // phase 5d additive extension (A-2): one-sided collectors
+    // one-sided collectors
     struct row_collector {
         const dirichlet_reduction* self;
         detail::coo_buffer<T>* buf;

@@ -1,17 +1,14 @@
 // vcp/bfem/cr1/cr1_dofmap.hpp
-// CR1-1 (P1 Crouzeix-Raviart nonconforming element, D = 2, 3): the global
+// P1 Crouzeix-Raviart nonconforming element (D = 2, 3): the global
 // numbering layer -- one degree of freedom per facet (D = 2: edge,
 // D = 3: face).
 //
-// Conforms to: CR1-1 design v1.0 (sections 2, 3.1) and
-//              CR1-1 implementation directive v1.0 (phase P1).
-//
-// Numbering (normative): the facet id IS the id the frozen topology layer
+// Numbering (normative): the facet id IS the id the topology layer
 // assigns -- detail::mesh_topology2::edges (vcp/bfem/dofmap.hpp) for D = 2 and
 // detail::mesh_topology3::faces (vcp/bfem/d3/topology3.hpp) for D = 3.  Both
 // tables store the facet as its ASCENDING global vertex tuple and order the
-// facets lexicographically by that tuple, which is exactly the convention the
-// CR1 design prescribes (design 2, "vertex pair small -> large, lexicographic
+// facets lexicographically by that tuple, which is exactly the CR1
+// convention ("vertex pair small -> large, lexicographic
 // order").  No second enumeration exists here; the rt/ headers are NOT
 // included (the convention is shared, the code is not).
 //
@@ -21,15 +18,15 @@
 // edge opposite local vertex k; mesh_topology3::tet_face[e][k] is the face
 // opposite local vertex k), so l2g is a table lookup with no re-derivation.
 //
-// Family tag (design 2, "orientation"): the CR1 degree of freedom is the
+// Family tag (orientation): the CR1 degree of freedom is the
 // AVERAGE of a scalar over a facet.  An average is invariant under any
 // re-parameterization of the facet, so the two elements sharing a facet see
 // one and the same functional and the local-to-global weight is identically
-// +1.  The dofmap therefore declares detail::pn_family_tag and the frozen Y2
+// +1.  The dofmap therefore declares detail::pn_family_tag and the
 // identity scatter/gather kernels of vcp/bfem/dofmap.hpp apply verbatim
 // (they multiply by no sign at all).
 //
-// Boundary degrees of freedom (design 2, "boundary condition"): the facets
+// Boundary degrees of freedom (boundary condition): the facets
 // carried by exactly one element, i.e. the boundary_edges / boundary_faces
 // list of the topology, already ascending and duplicate free.
 
@@ -51,7 +48,7 @@ namespace detail {
 
 // ---------------------------------------------------------------------------
 // cr1_topology<D>: the ONLY dimension dispatch of the CR1 numbering layer.
-// It renames the facet surface of the two frozen topology structs; it holds
+// It renames the facet surface of the two topology structs; it holds
 // no state and derives nothing.
 // ---------------------------------------------------------------------------
 template <int D>
@@ -91,10 +88,10 @@ struct cr1_topology<3> {
 // ---------------------------------------------------------------------------
 // cr1_dofmap<D>: ndof / l2g / boundary_dofs.
 //
-// The Y2 kernel contract of vcp/bfem/dofmap.hpp asks a dofmap for
-// global_dof(e, r), dof_sign(e, r) and local_size(); the CR1 design names the
+// The kernel contract of vcp/bfem/dofmap.hpp asks a dofmap for
+// global_dof(e, r), dof_sign(e, r) and local_size(); the CR1 layer names the
 // map l2g(e, i).  Both names are published and global_dof forwards to l2g, so
-// there is one implementation and the frozen kernels bind without an adapter.
+// there is one implementation and the kernels bind without an adapter.
 // ---------------------------------------------------------------------------
 template <int D>
 class cr1_dofmap {
@@ -137,7 +134,7 @@ public:
         return l2g_[static_cast<std::size_t>(e) * static_cast<std::size_t>(D + 1)
                     + static_cast<std::size_t>(i)];
     }
-    // Y2 kernel contract (identical to l2g; see the note above)
+    // kernel contract of dofmap.hpp (identical to l2g; see the note above)
     int global_dof(int e, int i) const { return l2g(e, i); }
     int dof_sign(int e, int i) const {               // identically +1
         assert(e >= 0 && e < nt_);

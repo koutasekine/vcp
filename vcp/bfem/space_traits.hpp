@@ -1,15 +1,12 @@
 // vcp/bfem/space_traits.hpp
-// CR1-1 (ruling R2): the centrally placed trait that records, per finite
+// The centrally placed trait that records, per finite
 // element space, whether the space is CONFORMING in H^1.
 //
-// Conforms to: CR1-1 design v1.0 (sections 0 R2, 3.4) and
-//              CR1-1 implementation directive v1.0 (phase P4).
-//
-// Placement rationale (R2).  The property belongs to the space, but writing it
-// into each space header would mean editing five frozen headers for a purely
+// Placement rationale.  The property belongs to the space, but writing it
+// into each space header would mean editing five headers for a purely
 // declarative fact.  This header therefore FORWARD DECLARES the five class
 // templates and specializes space_traits for them.  It includes none of them
-// and modifies none of them; bfem stays a pure addition.  Default template
+// and modifies none of them.  Default template
 // arguments are deliberately absent from the forward declarations -- they live
 // on the definitions, and repeating them here would be an error.
 //
@@ -17,8 +14,8 @@
 // space that has not been classified is a compile error rather than a silent
 // default.
 //
-// Convention for later tracks (the assert is NOT planted here -- R2 defers it
-// to the constants track): a function whose correctness rests on
+// Convention (the assert is NOT planted here): a function whose
+// correctness rests on
 // V_h subset of H^1_0 -- a projection error constant, a conforming-space
 // eigenvalue upper bound, anything that integrates a global gradient rather
 // than a broken one -- should open with

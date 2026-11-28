@@ -1,27 +1,27 @@
 // vcp/bfem/meshgen_io.hpp
-// MG-3 (B): exact, machine-independent binary mesh IO (design v1.4, sec. 5).
+// Exact, machine-independent binary mesh IO.
 //
-// File format (5.1): little-endian u32/u64 built by arithmetic shifts (no
+// File format: little-endian u32/u64 built by arithmetic shifts (no
 // memory-image dumps), FNV-1a 64 checksum over everything before the
-// checksum field (P2), optional meshgen_status section (P3).
+// checksum field, optional meshgen_status section.
 //
 // Value records dispatch through meshgen_io_traits<T>; the primary template
 // below is the type-generic base-2 path ("b2fp"): sign i8 + exp i64 +
 // nbits u32 + mantissa bits in u32 chunks (bit i of the mantissa, i = 0 at
 // the leading 1, sits at bit (i mod 32) of chunk (i div 32)). The
-// decomposition is the F8 detail of meshgen_convert.hpp; the
+// decomposition is the base-2 decomposition of meshgen_convert.hpp; the
 // reconstruction is its verbatim inverse walk -- every intermediate equals
 // a value that existed in T during decomposition, and the exponent is
-// applied ONE halving/doubling at a time (rule 4: never build 2^|e|).
-// rational / kv::interval specializations live in meshgen_io_tags.hpp
-// (Phase 4), which also carries the type-name tags.
+// applied ONE halving/doubling at a time (never build 2^|e|).
+// rational / kv::interval specializations live in meshgen_io_tags.hpp,
+// which also carries the type-name tags.
 //
 // meshgen_status<D> is only forward-declared here: the two-argument
-// overloads never touch it, so this header works mesh-alone without any
-// MG-1 header; the status-taking overloads are instantiated only from TUs
+// overloads never touch it, so this header works mesh-alone without
+// vcp/bfem/meshgen.hpp; the status-taking overloads are instantiated only from TUs
 // that obtained a status (i.e. that include vcp/bfem/meshgen.hpp).
 //
-// Lexical policy (design 5.4): no decimal literals, no floating point type
+// Lexical policy: no decimal literals, no floating point type
 // tokens, no sqrt/abs/min/max, integer literals only.
 
 #ifndef VCP_BFEM_MESHGEN_IO_HPP
@@ -44,7 +44,7 @@ namespace vcp {
 namespace bfem {
 
 template <int D>
-struct meshgen_status;   // full definition: vcp/bfem/meshgen.hpp (MG-1)
+struct meshgen_status;   // full definition: vcp/bfem/meshgen.hpp
 
 namespace meshgen_io_detail {
 
@@ -166,7 +166,7 @@ struct meshgen_io_traits {
     static std::string tag() { return std::string("b2fp"); }
 
     static void write_value(meshgen_io_detail::owriter& w, const T& x) {
-        // NaN / non-finiteness rejection (design 5.3)
+        // NaN / non-finiteness rejection
         if (!(x == x))
             vcp::throw_error<vcp::bfem::meshgen_io_error>("vcp::bfem::meshgen_io: NaN rejected");
         if (!(x - x == T(0)))
@@ -219,9 +219,9 @@ struct meshgen_io_traits {
 
         if (d.sign == 0) return T(0);
 
-        // verbatim inverse of the decomposition walk (F8): fold the bits
+        // verbatim inverse of the decomposition walk: fold the bits
         // from the last one back to the leading one, then apply the
-        // exponent one halving/doubling at a time (rule 4). Every
+        // exponent one halving/doubling at a time. Every
         // intermediate below equals a value that existed in T while the
         // record was being produced (for a matching T).
         const T one = T(1);
@@ -236,7 +236,7 @@ struct meshgen_io_traits {
         if (d.sign < 0) y = T(0) - y;
 
         if (verify_roundtrip) {
-            // re-decomposition self-check (design 5.2): catches a T whose
+            // re-decomposition self-check: catches a T whose
             // precision cannot carry the record (e.g. mpfr<N> mismatch)
             meshgen_convert_detail::fp_decomp v;
             try {
@@ -343,7 +343,7 @@ inline void verify_checksum(ireader& r) {
 
 } // namespace meshgen_io_detail
 
-// ---- save: without status (works mesh-alone, no MG-1 header needed) -------
+// ---- save: without status (works mesh-alone, meshgen.hpp not needed) ------
 template <int D, typename T>
 void save_mesh(std::ostream& os, const mesh<D, T>& m) {
     meshgen_io_detail::owriter w(os);
@@ -352,7 +352,7 @@ void save_mesh(std::ostream& os, const mesh<D, T>& m) {
     w.raw_u64_unsummed(w.sum.h);
 }
 
-// ---- save: with optional status (P3). Instantiating this overload needs
+// ---- save: with optional status. Instantiating this overload needs
 // the full meshgen_status<D> from vcp/bfem/meshgen.hpp in the calling TU.
 template <int D, typename T>
 void save_mesh(std::ostream& os, const mesh<D, T>& m,
@@ -439,7 +439,7 @@ mesh<D, T> load_mesh(std::istream& is, meshgen_status<D>* status,
     return m;
 }
 
-// ---- file-path convenience (design section 3) -----------------------------
+// ---- file-path convenience ------------------------------------------------
 template <int D, typename T>
 void save_mesh(const std::string& path, const mesh<D, T>& m) {
     std::ofstream ofs(path.c_str(), std::ios::out | std::ios::binary);

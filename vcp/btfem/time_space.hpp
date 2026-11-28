@@ -1,11 +1,8 @@
 // vcp/btfem/time_space.hpp
-// btfem T2/T3: time_space<T> -- the continuous piecewise Bernstein spaces
+// time_space<T> -- the continuous piecewise Bernstein spaces
 // Vbar_k^q (time_bc_none) and V_k^q (time_bc_zero_left) on a time_mesh, their
 // global dof numbering, the global time matrices and the physicalized local
 // tables used by pg_space.
-//
-// Conforms to: BT-1 external design v1.1 (sections 4.1, 4.2) and
-//              BT-1 internal design v1.0 (sections 3, 4.2, 4.3).
 //
 // Division count: zero (the reference tables are shared T-stage tables of
 // detail/time_tables.hpp; physicalization multiplies by k or 1/k of the mesh).
@@ -38,7 +35,7 @@ public:
           local_mass_(), local_stiffness_(), wm_cache_() {
         if (q < 1)
             vcp::throw_error<vcp::invalid_argument>("btfem::time_space: q < 1");
-        // l2g_t (internal 3.1)
+        // l2g_t
         l2g_.assign(static_cast<std::size_t>(m_) * static_cast<std::size_t>(q + 1), -1);
         for (int l = 1; l <= m_; ++l) {
             for (int r = 0; r <= q; ++r) {
@@ -49,7 +46,7 @@ public:
             }
         }
         ndof_ = (bc == time_bc_none) ? m_ * q + 1 : m_ * q;
-        // physicalized local tables (internal 4.2): k * Mref, (1/k) * Sref
+        // physicalized local tables: k * Mref, (1/k) * Sref
         const table_type& M = detail::time_tables_typed<T>::mass_ref(q, q);
         const table_type& S = detail::time_tables_typed<T>::stiffness_ref(q);
         local_mass_.zeros(q + 1, q + 1);
@@ -89,7 +86,7 @@ public:
         y(global_dof(m_, q_), 0) = T(1);
         return y;
     }
-    // rows = this space, cols = other (same time_mesh required; D-9)
+    // rows = this space, cols = other (same time_mesh required)
     template <typename P> vcp::matrix<T, P> mixed_mass(const time_space& other) const {
         require_same_mesh(other, "mixed_mass");
         const table_type& M = detail::time_tables_typed<T>::mass_ref(q_, other.q_);

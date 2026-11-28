@@ -39,7 +39,7 @@
 //                                  u   = 0     on d Omega
 //
 // Omega is the L-shaped COLUMN: the 2D L-shaped cross-section extruded along
-// z (re-entrant EDGE, not a corner; the Fichera corner is the MG-4 track).
+// z (re-entrant EDGE, not a corner).
 //
 // Discretization:
 //   mesh      generate_mesh(extruded_domain, h)  then  alfeld_refine
@@ -157,7 +157,7 @@ struct NAVIERSTOKES3DSV : public vcp::SpNewton< _T, _PM, _SP > {
         return Vh->function_from_coeffs(m, U_full);
     }
 
-    // p_h expanded back to the full broken space (GRF-2): undo the two
+    // p_h expanded back to the full broken space: undo the two
     // pressure reductions in reverse order (pin, then the SV constraint
     // rows -- expand is exact, see linear_reduction.hpp header note)
     pressure_function current_pressure() {
@@ -368,7 +368,7 @@ int main(void) {
     std::cout << "Convergence           : " << (N.is_convergence() ? "true" : "false") << std::endl;
     std::cout << "max | uh |            : " << max(abs(N.U_full))(0) << std::endl;
 
-    // graphics output (GRF-2): velocity (x,y,z,ux,uy,uz) and pressure
+    // graphics output: velocity (x,y,z,ux,uy,uz) and pressure
     // (x,y,z,p) samples on the SAME Alfeld mesh + tetrahedron connectivity
     // (0-based; MATLAB tetramesh needs cells + 1).  The pressure is
     // discontinuous P^(m-1): shared faces appear once per element ON

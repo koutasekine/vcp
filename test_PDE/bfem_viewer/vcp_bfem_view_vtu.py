@@ -1,7 +1,7 @@
 #!/usr/bin/env pvpython
 # test_PDE/vcp_bfem_view_vtu.py
 #
-# GRF-3: display a .vtu written by vcp_bfem_dat_to_vtu.py in ParaView.
+# Display a .vtu written by vcp_bfem_dat_to_vtu.py in ParaView.
 #
 # MUST be run with pvpython (or pasted into ParaView's Python Shell), because
 # it needs paraview.simple:

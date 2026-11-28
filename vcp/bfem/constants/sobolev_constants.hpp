@@ -7,8 +7,8 @@
 // by two independent routes, plus their min selection.  Common ground layer
 // for the Poisson (2D/3D) and Stokes (componentwise) consumers.
 //
-// Primary source (CONST-D design section zero; every formula below was
-// checked verbatim against the paper before implementation):
+// Primary source (every formula below was checked verbatim against the
+// paper before implementation):
 //
 //     K. Tanaka, K. Sekine, M. Mizuguchi, S. Oishi, "Sharp numerical
 //     inclusion of the best constant for embedding H^1_0(Omega) -> L^p(Omega)
@@ -28,36 +28,33 @@
 //            of the inner product (grad., grad.) + sigma (., .): C_p is
 //            monotone decreasing in rho, so evaluating at a lower bound
 //            yields an upper bound.  This is the FIRST entry point of the
-//            layer honouring the sigma-weighted inner product (R12).
+//            layer honouring the sigma-weighted inner product.
 //
 // Both are valid upper bounds, so their min is one as well; sigma > 0 leaves
 // (A.2) valid because the sigma-weighted norm dominates || grad u ||, but
-// only (A.3) benefits from sigma (design section one).
+// only (A.3) benefits from sigma.
 //
-// BC ledger (owner ruling R23: the BC assumption is part of the NAME, the
+// BC ledger (the BC assumption is part of the NAME, the
 // tag sits right after the concept name and before the form suffixes):
 // every entry point below assumes the homogeneous Dirichlet space H^1_0 and
 // carries _h01, except aubin_talenti_constant (a constant of the whole-space
 // inequality on W^{1,q}(R^n) -- no boundary condition to tag) and
 // domain_measure (pure geometry, BC-free).  H^1(Omega) general (Neumann
-// type) embeddings are OUT of scope of this header (future track).
+// type) embeddings are OUT of scope of this header.
 //
-// Return value convention: C_p ITSELF is returned, not its square.  R17
-// (prefer squared forms) is deliberately NOT applied here: a fractional pow
-// is essential in every route, so avoiding the square root buys nothing
-// (design section two states this exemption).
+// Return value convention: C_p ITSELF is returned, not its square.  The
+// preference for squared forms is deliberately NOT applied here: a fractional
+// pow is essential in every route, so avoiding the square root buys nothing.
 //
 // The GUARANTEED UPPER BOUND IS THE RETURN VALUE'S .upper(); the lower end
 // carries no claim beyond being a valid enclosure end of the computed
 // expression evaluated at the supplied arguments.
 //
 // Lexical policy (traditional regime): no decimal literals, bare or in
-// string, no double / float tokens; values never appear in comments (R14).
+// string, no double / float tokens; values never appear in comments.
 // sqrt, kv::constants<T>::pi(), kv::gamma and pow(interval, interval) are
 // the transcendental vocabulary.  Exponents are composed as exact long long
 // fractions FIRST and only then converted through vcp::bfem::rational_to.
-//
-// Authority: sandbox/docs/design/CONST-D_design_v1.2.md.
 #ifndef VCP_BFEM_CONSTANTS_SOBOLEV_CONSTANTS_HPP
 #define VCP_BFEM_CONSTANTS_SOBOLEV_CONSTANTS_HPP
 
@@ -180,7 +177,7 @@ T aubin_talenti_constant(long long pnum, long long pden) {
 // vanishes exactly and the factor is skipped (C_p = T_p, measure free).
 // NO spectral information enters this route, and sigma does not either: the
 // sigma-weighted H^1_0 norm dominates || grad u ||, so the bound stays valid
-// under every sigma >= 0 (design section one; gate G-F5 checks it).
+// under every sigma >= 0.
 // ---------------------------------------------------------------------------
 template <int D, typename T>
 T sobolev_embedding_constant_h01_measure(long long pnum, long long pden,
@@ -230,7 +227,7 @@ T sobolev_embedding_constant_h01_measure(long long pnum, long long pden,
 // minimal spectral point rho of -Delta on H^1_0(Omega) endowed with the
 // inner product (grad., grad.) + sigma (., .): C_p is monotone decreasing
 // in rho, so the value at rho_lb is an upper bound for the value at rho.
-// The supply of rho_lb is the existing Poincare path (CR1 + CONST-A lower
+// The supply of rho_lb is the existing Poincare path (CR1 + lower
 // bound formula) -- this header only receives the value (layer separation).
 // rho_lb is a SCALAR Dirichlet lower bound ONLY -- the proof of Plum (2008)
 // Lemma 2 (Jahresber. DMV 110, 1-31; its chain ending in (104)) goes through
@@ -242,15 +239,14 @@ T sobolev_embedding_constant_h01_measure(long long pnum, long long pden,
 //               (rho + (p/2) sigma)^{-1/p}
 //         (the bracketed product is EMPTY = one when nu = 1; at p = 2 the
 //         power-of-one-half exponent vanishes and C_2 = (rho+sigma)^{-1/2},
-//         the sigma-weighted Poincare constant -- gate G-F4 crosses it
-//         against poincare_constant_h01_sq_bound)
+//         the sigma-weighted Poincare constant)
 //     (b) n >= 3, p in [2, 2n/(n-2)], s = n(1/p - 1/2 + 1/n) in [0, 1]:
 //         C_p = ((n-1)/(sqrt(n)(n-2)))^{1-s} (s/(s rho + sigma))^{s/2}
 //         (at s = 0, i.e. the critical exponent, the spectral factor
 //         degenerates to one and C_p is the coefficient alone; at s = 1,
 //         i.e. p = 2, the coefficient factor degenerates to one -- both
 //         endpoints are taken EXACTLY, no pow with a zero exponent is
-//         evaluated: gate G-F8)
+//         evaluated)
 //
 // Throws vcp::invalid_argument on: p out of [2, .) resp. [2, 2n/(n-2)],
 // sigma not certainly nonnegative, rho_lb and sigma both not certainly
@@ -371,9 +367,8 @@ T sobolev_embedding_constant_h01(long long pnum, long long pden, const T& mea,
 
 // ---------------------------------------------------------------------------
 // domain_measure<D, T>(Th): |Omega| as the sum of the element measures,
-// through element_geometry (P0 reconnaissance: measure() is |det|/D!, the
-// existing per-element API; this is the one-line composition the design
-// left to implementation discretion).  BC-free, pure geometry.  Throws
+// through element_geometry (measure() is |det|/D!, the existing
+// per-element API).  BC-free, pure geometry.  Throws
 // vcp::invalid_argument on an empty mesh; a degenerate element throws from
 // geometry_traits<T>::sign inside element_geometry.
 // ---------------------------------------------------------------------------

@@ -1,12 +1,10 @@
 // vcp/bfem/graphics.hpp
-// GRF-1: lattice sampling of finite element functions for graphics output.
-//
-// Conforms to: GRF-1 external design v1.0.
+// Lattice sampling of finite element functions for graphics output.
 //
 // One free-function family output_uh_for_graphics(space, u [, elems], div)
 // covering the five plottable spaces (fe_space<2>/<3>, c1_space<2>,
-// vfe_space, broken_space; rt_space is intentionally NOT covered -- GRF-1
-// design section 2). Each call returns a graphics_output package:
+// vfe_space, broken_space; rt_space is intentionally NOT covered).
+// Each call returns a graphics_output package:
 //
 //   points : (nsel * npt) x (D + ncomp)   rows = sample points, columns =
 //            physical coordinates then value components
@@ -15,11 +13,11 @@
 // npt = C(div + D, D) lattice points per element, ncell1 = div^D sub-cells
 // per element. Points shared by neighbouring elements are emitted once per
 // incident element ON PURPOSE (discontinuous fields keep their jumps; the
-// consumer may merge with a tolerance -- design section 6).
+// consumer may merge with a tolerance).
 //
 // Interval scalars: every emitted interval encloses the corresponding exact
-// value (plain interval arithmetic; verified against the exact rational run
-// in the GRF-1 gate). A row (x-box, u-box) encloses the sample AT ITS
+// value (plain interval arithmetic).
+// A row (x-box, u-box) encloses the sample AT ITS
 // LATTICE POINT; it is NOT a claim about all points inside the x-box.
 
 #ifndef VCP_BFEM_GRAPHICS_HPP
@@ -71,8 +69,7 @@ namespace detail {
 //   octahedron (|alpha| = div-2): 6 vertices alpha+ei+ej split by the
 //       diagonal (alpha+e0+e1, alpha+e2+e3) into 4 tetrahedra
 //   inverted (|alpha| = div-3): alpha + {f0, f1, f2, f3}, fi = 1 - ei
-// [出典未逐語確認] -- accepted through the machine audit in the GRF-1 gate
-// (exact rational volume identity + face incidence), not through a citation.
+// [source not checked verbatim]
 
 inline void lattice_cells(const index_map<2>& im, int div,
                           std::vector<std::array<int, 3> >& out) {
@@ -333,7 +330,7 @@ output_uh_for_graphics(const broken_space<D, T, P, SP>& Qh,
 // ---- vfe_space<D> (SV velocity, vector, ncomp = D) ----
 // Components are copy-extracted once per call (vfe_space::component), then
 // evaluated through the wrapped scalar space; shares the referee's thread
-// contract (B-4).
+// contract.
 template <int D, typename T, typename P, class SP>
 graphics_output<D, T, P>
 output_uh_for_graphics(vfe_space<D, T, P, SP>& Vh,

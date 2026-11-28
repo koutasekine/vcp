@@ -1,11 +1,11 @@
 // vcp/bfem/meshgen_delaunay.hpp
-// MG-1 Phase B: Lawson flips on the coarse (pre-refinement) mesh, provided
-// through generate_mesh_delaunay (design section 5.3, rulings Q6/Q7).
+// Lawson flips on the coarse (pre-refinement) mesh, provided
+// through generate_mesh_delaunay.
 //
 // One-way dependency: this header includes meshgen.hpp; meshgen.hpp does not
 // know about this header.
 //
-// Guarantees (design 5.3): only edges with a *certain* incircle violation
+// Guarantees: only edges with a *certain* incircle violation
 // are flipped; boundary edges and bridge-origin edges are never flipped;
 // termination is enforced by a flip-count cap of 8 x (internal edge count),
 // reported through meshgen_status::delaunay_complete (never an exception).
@@ -162,10 +162,10 @@ delaunay_coarse<T> delaunay_flip_coarse(const polygon_domain<T>& dom,
 } // namespace meshgen_detail
 
 // ---------------------------------------------------------------------------
-// public entry point, Phase B (design section 6):
-// ear clipping -> Lawson flips on the coarse mesh -> the Phase A refinement
-// and boundary-output path. The final (refined) mesh's CDT property is not
-// claimed (Q6); status.delaunay_complete reports flip termination.
+// public entry point:
+// ear clipping -> Lawson flips on the coarse mesh -> the refinement
+// and boundary-output path of meshgen.hpp. The final (refined) mesh's CDT property is not
+// claimed; status.delaunay_complete reports flip termination.
 // ---------------------------------------------------------------------------
 template <typename T>
 mesh<2, T> generate_mesh_delaunay(const polygon_domain<T>& dom, const T& h,

@@ -136,7 +136,7 @@ namespace vcp {
 					i = 1;
 				}
 				else {
-					std::cout << "Ahhhhhhhhhhh" << std::endl;
+					std::cout << "legendre_integral: Krawczyk test failed (K(y) is not a proper subset of y)" << std::endl;
 					std::cout << "y= " << y << std::endl;
 					std::cout << "Ky= " << Ky << std::endl;
 				}
@@ -169,7 +169,7 @@ namespace vcp {
 			for (int i = 0; i < n - 1; i++) {
 				for (int j = i + 1; j < n; j++) {
 					if (overlap(Point[i], Point[j])) {
-						std::cout << "Ahhhhhhhhhhhhhhh" << std::endl;
+						std::cout << "legendre_integral: enclosures of two Gauss-Legendre points overlap" << std::endl;
 					}
 				}
 			}

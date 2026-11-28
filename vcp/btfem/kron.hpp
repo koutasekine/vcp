@@ -1,17 +1,14 @@
 // vcp/btfem/kron.hpp
-// btfem T5 / T11: Kronecker factors kron_term<T,P,SP>, the expansion helpers
+// Kronecker factors kron_term<T,P,SP>, the expansion helpers
 // kron_expand (single term / sum of terms), the matrix-free action kron_apply,
 // the block-wise Dirichlet reduction block_reduce / block_expand, and the time
 // initial-condition reduction initial_reduction<T,P>.
 //
-// Conforms to: BT-1 external design v1.1 (sections 7.1, 7.2, 7.3) and
-//              BT-1 internal design v1.0 (sections 7.1-7.4).
-//
 // spmatrix is used for data holding and as a return type only; all component
 // access goes through bfem detail::spm_adapter::for_each_entry and all
-// accumulation through detail::coo_buffer::combine (D-1, D-10). Time-block
-// major indexing: row a n_x + i, column b n_x' + j (R12).
-// Accumulation order (external 7.1): term order -> time (a, b) row major ->
+// accumulation through detail::coo_buffer::combine. Time-block
+// major indexing: row a n_x + i, column b n_x' + j.
+// Accumulation order: term order -> time (a, b) row major ->
 // space enumeration order; duplicates combined by the deterministic
 // coo_buffer::combine. Exact zeros of the time factor (tv == T(0); for
 // interval T only the degenerate zero) are skipped.
@@ -127,7 +124,7 @@ std::size_t kron_nnz_estimate(const kron_term<T, P, SP>& t) {
 
 // ---------------------------------------------------------------------------
 // kron_expand: time-block major expansion to a (rows_t n_x) x (cols_t n_x')
-// spmatrix (triplets inserted, finalize not called -- bfem X5)
+// spmatrix (triplets inserted, finalize not called)
 // ---------------------------------------------------------------------------
 template <typename T, typename P, class SP>
 vcp::spmatrix<T, SP> kron_expand(const std::vector<kron_term<T, P, SP> >& terms) {
@@ -151,7 +148,7 @@ vcp::spmatrix<T, SP> kron_expand(const kron_term<T, P, SP>& t) {
 
 // ---------------------------------------------------------------------------
 // kron_apply: y = sum_t scale_t (time_t (x) space_t) x without expansion.
-// Order: term -> time column b -> space enumeration -> time row a (internal 7.2).
+// Order: term -> time column b -> space enumeration -> time row a.
 // ---------------------------------------------------------------------------
 namespace detail {
 template <typename T>
@@ -198,7 +195,7 @@ vcp::matrix<T, P> kron_apply(const std::vector<kron_term<T, P, SP> >& terms,
 }
 
 // ---------------------------------------------------------------------------
-// block-wise spatial Dirichlet reduction (external 7.2)
+// block-wise spatial Dirichlet reduction
 // ---------------------------------------------------------------------------
 template <typename T, typename P, class SP>
 vcp::matrix<T, P> block_reduce(const bfem::dirichlet_reduction<T, P, SP>& R, int nblocks,
@@ -260,7 +257,7 @@ vcp::spmatrix<T, SP> block_reduce(const bfem::dirichlet_reduction<T, P, SP>& R, 
 }
 
 // ---------------------------------------------------------------------------
-// initial_reduction<T, P> (T11): Vbar^q_k (bc_none, m q + 1 time dofs) <->
+// initial_reduction<T, P>: Vbar^q_k (bc_none, m q + 1 time dofs) <->
 // V^q_k (bc_zero_left, m q time dofs) on the same mesh; the left-end block
 // (time dof 0, n_x components) is removed / reinserted from u_init.
 // ---------------------------------------------------------------------------

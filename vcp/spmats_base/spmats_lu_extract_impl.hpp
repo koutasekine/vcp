@@ -5,8 +5,8 @@
 //
 // spmats_lu_extract_impl.hpp
 // Out-of-line policy method definitions for the LU factor extraction
-// (LUX-1; design lux_design_v0 SS2) and the factor consuming layer
-// (LUX-2; design SS2a: policy_lu_solve_with_info /
+// and the factor consuming layer
+// (policy_lu_solve_with_info /
 // policy_lu_inverse_row_with_info).  This file is included inside
 // spmats.hpp AFTER the closing brace of spmats<_T,_Index>, alongside
 // spmats_ldl_impl.hpp.  The types live in spmats_base/spmats_lu_extract.hpp
@@ -32,7 +32,7 @@ namespace spmats_lu_extract_detail {
 	// exactly like the SLU dispatch (throws vcp::state_error).
 	// -----------------------------------------------------------------------
 
-	// signed Index path: P-5 equilibration entry check ->
+	// signed Index path: equilibration entry check ->
 	// sparse_lu_factorize_with_info -> sparse_lu_extract_factors ->
 	// L / U spmats construction (assign_csc: extraction output is
 	// column-sorted with exact zeros already dropped) + p / q.
@@ -56,7 +56,7 @@ namespace spmats_lu_extract_detail {
 		p.clear();
 		q.clear();
 
-		// P-5: the SSC convention has no scaling; reject equilibration at
+		// The P A Q = L U convention has no scaling; reject equilibration at
 		// the entry WITHOUT running the factorization.
 		if (opt.slu.equilibration) {
 			out.status = sparse_lu_extract_status::unsupported_options;
@@ -101,7 +101,7 @@ lu_extract_result<_T, _Index> spmats<_T, _Index>::policy_lu_with_info(
 	std::vector<_Index>& q,
 	const lu_extract_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	if (!A.is_finalized()) A.finalize();
 	if (A.rowsize() != A.columnsize())
 		vcp::throw_error<vcp::dimension_error>(
@@ -114,9 +114,9 @@ lu_extract_result<_T, _Index> spmats<_T, _Index>::policy_lu_with_info(
 // guard -> equilibration entry check -> SLU factorization -> factor
 // extraction -> L/U/p/q assembly).  Runtime failure is a status; misuse
 // (vcp::error) keeps its throwing contract; the final std::exception net
-// maps to internal_error (same P3 pattern as the LDL policy).  This virtual
+// maps to internal_error (same pattern as the LDL policy).  This virtual
 // is the designated replacement point for external-backend policies
-// (spumar / UMFPACK delegation, design SS2).
+// (spumar / UMFPACK delegation).
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 lu_extract_result<_T, _Index> spmats<_T, _Index>::policy_lu_with_info_impl(
@@ -126,7 +126,7 @@ lu_extract_result<_T, _Index> spmats<_T, _Index>::policy_lu_with_info_impl(
 	std::vector<_Index>& q,
 	const lu_extract_options<_T>& opt) const
 {
-	const spmats<_T, _Index>& A = *this;   // WFIX-2: subject is *this
+	const spmats<_T, _Index>& A = *this;   // subject is *this
 	try {
 		return spmats_lu_extract_detail::dispatch_sparse_lu_extract_<_T, _Index>(
 		    A, L, U, p, q, opt);
@@ -141,12 +141,12 @@ lu_extract_result<_T, _Index> spmats<_T, _Index>::policy_lu_with_info_impl(
 }
 
 // ===========================================================================
-// factor consuming layer (LUX-2, design lux_design_v0 SS2a)
+// factor consuming layer
 // ===========================================================================
 
 namespace spmats_lu_extract_detail {
 
-	// certified three-branch division gate (P-9; LDL SS3.1 standard form
+	// certified three-branch division gate (LDL standard form
 	// with tol = 0): certified nonzero -> success (divide) / certified
 	// zero -> singular_factor / undecidable -> inconclusive_division.
 	// For totally ordered scalars the third branch is unreachable.
@@ -175,7 +175,7 @@ namespace spmats_lu_extract_detail {
 		return true;
 	}
 
-	// L structural contract (P-9): CSC, every column has an explicit unit
+	// L structural contract: CSC, every column has an explicit unit
 	// diagonal (value exactly T(1)) and no upper (row < col) entry.
 	// Column-internal order is not assumed.
 	template <typename _T, typename _Index>
@@ -221,17 +221,17 @@ namespace spmats_lu_extract_detail {
 	}
 
 	// -----------------------------------------------------------------------
-	// SPOMP-2 (design §4.2, D-3/D-9): prepared LU factor bundle for repeated
-	// inverse-row extraction.  Two-phase discipline (D-9):
+	// Prepared LU factor bundle for repeated
+	// inverse-row extraction.  Two-phase discipline:
 	//   build phase = sequential, outside any parallel region, once
 	//     (CSC conversion x1 + structural validation x1 + qinv build O(n));
 	//   use phase   = const reads only (thread-safe to share across a
 	//     parallel row loop; the row core below touches nothing but the
 	//     const arrays of this bundle, its local y vector and the output).
 	// Invariant: CONSTRUCTION SUCCESS == VALIDATED (a prepared_lu_factors_
-	// that prepare_lu_factors_ returned success for satisfies the P-9
+	// that prepare_lu_factors_ returned success for satisfies the
 	// structural contract).  No mutable members, no lazy caches, no
-	// diagnostic counters (D-9).
+	// diagnostic counters.
 	// -----------------------------------------------------------------------
 	template <typename _T, typename _Index>
 	struct prepared_lu_factors_ {
@@ -277,14 +277,11 @@ namespace spmats_lu_extract_detail {
 	}
 
 	// lu_inverse_row_core_: use phase.  The transposed triangular solves
-	// are the LEXICAL MOVE of the former policy_lu_inverse_row_with_info_impl
-	// body (P-8: row_i(A^{-1})^T = P^T L^{-T} U^{-T} Q^T e_i) -- the
-	// floating-point operation sequence is unchanged, statement for
-	// statement.  The only non-FP change: the O(n) linear search for k0
-	// (q[k0] = i) is replaced by the O(1) integer lookup qinv[i].
+	// compute row_i(A^{-1})^T = P^T L^{-T} U^{-T} Q^T e_i; k0 (q[k0] = i)
+	// is found by the O(1) integer lookup qinv[i].
 	// Reads only the const arrays of F plus the local y vector; writes only
 	// row.  No spmats member function that can mutate (finalize/sort_coo
-	// type) is reachable from here (SPOMP-2 P0-5 enumeration).
+	// type) is reachable from here.
 	// row is a valid output only when the returned status is success
 	// (callers that need the empty-on-failure contract clear it themselves,
 	// as the thin impl below does).
@@ -297,7 +294,7 @@ namespace spmats_lu_extract_detail {
 		const _Index n = F.n;
 		const std::size_t un = static_cast<std::size_t>(n);
 
-		// seed: w = Q^T e_i = e_{k0},  q[k0] = i  (O(1) via qinv -- SPOMP-2)
+		// seed: w = Q^T e_i = e_{k0},  q[k0] = i  (O(1) via qinv)
 		const _Index k0 = F.qinv[static_cast<std::size_t>(i)];
 
 		const std::vector<_Index>& up = F.Ucsc.outer_index();
@@ -360,7 +357,7 @@ namespace spmats_lu_extract_detail {
 
 // ---------------------------------------------------------------------------
 // policy_lu_solve_with_info: NVI outer (non-virtual).  Finalize guarantee on
-// the factor arguments + ALL dimension checks (P-7: dimension checking is
+// the factor arguments + ALL dimension checks (dimension checking is
 // the outer's responsibility; reported as dimension_mismatch, non-throwing).
 // Must never be overridden -- override policy_lu_solve_with_info_impl.
 // ---------------------------------------------------------------------------
@@ -390,11 +387,11 @@ lu_apply_result spmats<_T, _Index>::policy_lu_solve_with_info(
 
 // ---------------------------------------------------------------------------
 // policy_lu_solve_with_info_impl: virtual algorithm body (default).
-// P-8:  x = Q U^{-1} L^{-1} P b  under the SSC convention P A Q = L U:
+// x = Q U^{-1} L^{-1} P b  under the convention P A Q = L U:
 //   y[k] = b[p[k]]  ->  L forward (explicit unit diagonal, skipped)
-//   ->  U backward (certified division gate per column, P-9)
+//   ->  U backward (certified division gate per column)
 //   ->  x[q[k]] = z[k].
-// Consumes ONLY the argument factors (P-7: no policy state is read), so any
+// Consumes ONLY the argument factors (no policy state is read), so any
 // derived policy -- spumar included -- inherits this implementation
 // unchanged; a derived policy may override it to change the computation.
 // x is a valid output only when the returned status is success (empty
@@ -416,7 +413,7 @@ lu_apply_result spmats<_T, _Index>::policy_lu_solve_with_info_impl(
 		const _Index n = L.rowsize();
 		const std::size_t un = static_cast<std::size_t>(n);
 
-		// structural contracts (P-9; index-level + the L unit-diagonal read)
+		// structural contracts (index-level + the L unit-diagonal read)
 		const spmats<_T, _Index>* Lp; spmats<_T, _Index> Lc_storage;
 		if (L.is_finalized() && L.format() == vcp::sparse_csc) { Lp = &L; }
 		else { Lc_storage = L.as_csc(); Lp = &Lc_storage; }
@@ -510,7 +507,7 @@ lu_apply_result spmats<_T, _Index>::policy_lu_solve_with_info_impl(
 
 // ---------------------------------------------------------------------------
 // policy_lu_inverse_row_with_info: NVI outer (dimension + index-range
-// checks; P-7).  Must never be overridden -- override the _impl.
+// checks).  Must never be overridden -- override the _impl.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 lu_apply_result spmats<_T, _Index>::policy_lu_inverse_row_with_info(
@@ -538,14 +535,14 @@ lu_apply_result spmats<_T, _Index>::policy_lu_inverse_row_with_info(
 
 // ---------------------------------------------------------------------------
 // policy_lu_inverse_row_with_info_impl: virtual algorithm body (default).
-// P-8:  row_i(A^{-1})^T = (A^{-1})^T e_i = P^T L^{-T} U^{-T} Q^T e_i.
+// row_i(A^{-1})^T = (A^{-1})^T e_i = P^T L^{-T} U^{-T} Q^T e_i.
 // The transposed triangular solves read the CSC arrays row-wise (column j
 // of U is row j of U^T; same for L) -- no transpose is materialized:
 //   w = Q^T e_i = e_{k0} with q[k0] = i
 //   U^T y = w   (lower triangular, explicit diagonal; certified gate)
 //   L^T z = y   (upper triangular, unit diagonal; no division)
 //   row[p[k]] = z[k].
-// Consumes only the argument factors (P-7).  row is a valid output only on
+// Consumes only the argument factors.  row is a valid output only on
 // success (empty otherwise).
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
@@ -561,12 +558,10 @@ lu_apply_result spmats<_T, _Index>::policy_lu_inverse_row_with_info_impl(
 		lu_apply_result out;
 		row.clear();
 
-		// SPOMP-2 (design §4.2-3): thin form -- build the prepared factor
-		// bundle (CSC conversion + validation + qinv, formerly done inline
-		// here on every call) and delegate the transposed triangular solves
-		// to the lexically-moved row core.  Signature, external behaviour
-		// and the status mapping (invalid_input / singular_factor /
-		// certified division gate) are unchanged; row stays empty on any
+		// Thin form -- build the prepared factor
+		// bundle (CSC conversion + validation + qinv)
+		// and delegate the transposed triangular solves
+		// to the row core.  row stays empty on any
 		// non-success status (cleared above, the core writes it only on
 		// success).
 		spmats_lu_extract_detail::prepared_lu_factors_<_T, _Index> F;

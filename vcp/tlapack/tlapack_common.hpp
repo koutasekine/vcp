@@ -48,16 +48,16 @@
 #ifndef TLAPACK_TLAPACK_COMMON_HPP
 #define TLAPACK_TLAPACK_COMMON_HPP
 
-// tlapack (template LAPACK) の共通基盤．vlapack/rdlapack (reference LAPACK 3.12.1
-// 由来) を，BLAS 呼び出しを tblas に置き換えながら template 化したもの．
+// Common foundation of tlapack (template LAPACK). This is vlapack/rdlapack (derived from reference LAPACK 3.12.1)
+// turned into templates with the BLAS calls replaced by tblas.
 //
-// - 丸めモードは扱わない (丸めモード指定が必要な場合は vlapack/rdlapack を使う)
-// - 要素型 T の要件は docs/kernels/tlapack.md (tblas の R1-R4 に加えて
-//   R5: std::numeric_limits<T> の特殊化，R6: NaN との == が false)
-// - 行列は column-major，index (ipiv 等) の 0-based / 1-based 規約は rdlapack と同一
-// - LAPACK の INFO は返り値 (int)．INFO < 0 に相当する引数 error は
-//   vcp::invalid_argument を投げる (例外無効時は abort)
-// - LAPACK の WORK/LWORK 引数は持たず，作業領域は内部で std::vector<T> により確保する
+// - Rounding modes are not handled (use vlapack/rdlapack when a specified rounding mode is needed)
+// - The requirements on the element type T are in docs/kernels/tlapack.md (in addition to R1-R4 of tblas,
+//   R5: a specialization of std::numeric_limits<T>, R6: == with NaN is false)
+// - Matrices are column-major, and the 0-based / 1-based conventions for indices (ipiv etc.) are the same as rdlapack
+// - The LAPACK INFO is the return value (int). Argument errors corresponding to INFO < 0
+//   throw vcp::invalid_argument (abort when exceptions are disabled)
+// - There are no LAPACK WORK/LWORK arguments; workspace is allocated internally with std::vector<T>
 
 #include <algorithm>
 #include <cmath>
@@ -78,7 +78,7 @@ inline void tlapack_error(const char* message) {
 	tblas_detail::tblas_error(message);
 }
 
-// abs / sqrt を ADL で解決する (組み込み型は std::，kv 型は namespace kv の関数)
+// Resolve abs / sqrt through ADL (std:: for built-in types, functions in namespace kv for kv types)
 template <typename T>
 inline T tabs(const T& x) {
 	using std::abs;
@@ -91,10 +91,10 @@ inline T tsqrt(const T& x) {
 	return sqrt(x);
 }
 
-// NaN 判定 (要件 R6)．組み込み型は std::isnan，それ以外は既定で !(x == x)
-// (NaN との == が false を返す型で機能する．kv::dd / kv::mpfr は満たす)．
-// 個別の型でより適切な判定が必要なら，この overload より優先される
-// 非 template の overload を tlapack_detail に追加すればよい．
+// NaN test (requirement R6). std::isnan for built-in types, otherwise !(x == x) by default
+// (works for types where == with NaN returns false; kv::dd / kv::mpfr satisfy this).
+// If a more appropriate test is needed for a particular type, add a non-template overload,
+// which takes precedence over this overload, to tlapack_detail.
 inline bool tisnan(const float x) { return std::isnan(x); }
 inline bool tisnan(const double x) { return std::isnan(x); }
 inline bool tisnan(const long double x) { return std::isnan(x); }
@@ -104,16 +104,16 @@ inline bool tisnan(const T& x) {
 	return !(x == x);
 }
 
-// Fortran の SIGN(a, b): b の符号を |a| に付ける．
-// rdlapack の f_sign (std::signbit) と異なり b = -0.0 を正と扱うが (要件 R7)，
-// 使用箇所 (Householder の符号選択等) では結果の正しさに影響しない．
+// Fortran SIGN(a, b): attach the sign of b to |a|.
+// Unlike f_sign of rdlapack (std::signbit), b = -0.0 is treated as positive (requirement R7), but
+// this does not affect the correctness of the results where it is used (sign selection in Householder etc.).
 template <typename T>
 inline T f_sign(const T& a, const T& b) {
 	return (b < T(0)) ? -tabs(a) : tabs(a);
 }
 
-// 2^e を 2 進冪乗で構成する (O(log|e|) 回の乗算，T の演算のみ)．
-// kv::mpfr のように指数 range が極端に広い型でも使えるよう long long を取る．
+// Construct 2^e by binary powering (O(log|e|) multiplications, operations of T only).
+// Takes long long so that it can be used for types with an extremely wide exponent range such as kv::mpfr.
 template <typename T>
 inline T pow2i(const long long e) {
 	T r = T(1);
@@ -132,9 +132,9 @@ inline T pow2i(const long long e) {
 	return r;
 }
 
-// LAPACK の ILAENV 相当 (実数 routine のみ，reference LAPACK 3.12.1 の既定値)．
-// name は精度文字を除いた大文字名 ("GETRF" など)．
-// ispec = 1: block size NB, 2: 最小 block size NBMIN, 3: crossover point NX
+// Equivalent of LAPACK ILAENV (real routines only, default values of reference LAPACK 3.12.1).
+// name is the upper-case name without the precision letter ("GETRF" and so on).
+// ispec = 1: block size NB, 2: minimum block size NBMIN, 3: crossover point NX
 inline int ilaenv(const int ispec, const char* name, const int n1, const int n2, const int n3, const int n4) {
 	(void)n1;
 	(void)n3;
@@ -560,11 +560,11 @@ struct double_route<double> {
 
 namespace vcp {
 
-// LAPACK の DLAMCH の template 版: machine parameter を std::numeric_limits<T> から
-// 構成して返す (要件 R5)．
-//   'E' eps (丸め単位 = epsilon()/2)，'S' safe minimum (1/sfmin が overflow しない
-//   最小の正数)，'B' base，'P' eps*base = epsilon()，'N' 仮数部 bit 数，
-//   'R' rounding (1)，'M' emin，'U' underflow threshold，'L' emax，
+// Template version of LAPACK DLAMCH: constructs the machine parameters from std::numeric_limits<T>
+// and returns them (requirement R5).
+//   'E' eps (unit roundoff = epsilon()/2), 'S' safe minimum (the smallest positive number such that
+//   1/sfmin does not overflow), 'B' base, 'P' eps*base = epsilon(), 'N' number of mantissa bits,
+//   'R' rounding (1), 'M' emin, 'U' underflow threshold, 'L' emax,
 //   'O' overflow threshold
 template <typename T>
 inline T tlamch(const char cmach) {
@@ -577,7 +577,7 @@ inline T tlamch(const char cmach) {
 		return lim::epsilon() / T(2);
 	}
 	if (option_is(cmach, 'S')) {
-		// reference DLAMCH と同じ: 1/max() >= min() なら (1 + eps)/max() を返す
+		// Same as reference DLAMCH: if 1/max() >= min(), return (1 + eps)/max()
 		T sfmin = lim::min();
 		const T small_ = T(1) / lim::max();
 		if (small_ >= sfmin) {
@@ -585,7 +585,7 @@ inline T tlamch(const char cmach) {
 		}
 		return sfmin;
 	}
-	// VCP-C1 C1-1: the unary plus turns the static constexpr integer members into
+	// The unary plus turns the static constexpr integer members into
 	// prvalues, so a T constructor taking a const reference (kv::dd / kv::mpfr<N>)
 	// does not odr-use them (no out-of-class definition exists in kv; -O0 link error).
 	if (option_is(cmach, 'B')) {

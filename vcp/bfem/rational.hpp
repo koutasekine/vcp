@@ -2,10 +2,7 @@
 // Layer 0: exact rational arithmetic (detail::bigint / detail::rational)
 // and the binomial coefficient cache (detail::binomial_cache).
 //
-// Conforms to: L0 external design v0.3 (section 3.3) and
-//              L0 internal design v0.3 (sections 2, 3, 4).
-//
-// No floating point type appears anywhere in this header (requirement 12).
+// No floating point type appears anywhere in this header.
 // Dependencies: C++11 standard library only.
 
 #ifndef VCP_BFEM_RATIONAL_HPP
@@ -29,7 +26,7 @@ namespace detail {
 // bigint: arbitrary precision signed integer.
 //   representation: base 2^32 limbs, little endian, no leading zero limbs,
 //   sign flag (zero is normalized to neg_ == false).
-//   All operations give the strong exception guarantee (internal design 2.3).
+//   All operations give the strong exception guarantee.
 // ---------------------------------------------------------------------------
 class bigint {
 public:
@@ -56,7 +53,7 @@ public:
     bool is_even() const { return limb_.empty() || (limb_[0] & 1u) == 0u; }
 
     // true iff |x| fits in a signed 64-bit value (used by index_map's
-    // bigint -> int table baking, internal design section 6)
+    // bigint -> int table baking)
     bool fits_int64() const {
         if (limb_.size() > 2) return false;
         if (limb_.size() == 2 && (limb_[1] & 0x80000000u) != 0u) return false;
@@ -120,7 +117,7 @@ public:
     }
 
     // truncated division: q = trunc(a/b), r = a - q*b (sign of r = sign of a).
-    // identity q*b + r == a is the I1 test invariant.
+    // identity: q*b + r == a.
     static void divmod(const bigint& a, const bigint& b, bigint& q, bigint& r) {
         if (b.is_zero()) vcp::throw_error<vcp::domain_error>("bfem::bigint: division by zero");
         divmod_abs(a.limb_, b.limb_, q.limb_, r.limb_);
@@ -340,10 +337,10 @@ private:
 
 // ---------------------------------------------------------------------------
 // rational: exact rational number.
-//   invariants (internal design 3.1): den > 0, gcd(|num|, den) == 1, zero is 0/1.
-//   Publicly the L0 external design exposes read-only observers; the full
+//   invariants: den > 0, gcd(|num|, den) == 1, zero is 0/1.
+//   Publicly only the read-only observers are exposed; the full
 //   arithmetic lives here in detail so that rational satisfies the T type
-//   requirements of L1 (external design section 10 + total order, C-4) and can
+//   requirements of bpoly (plus a total order) and can
 //   be used as the exact test scalar (bpoly<D, rational> instantiation).
 // ---------------------------------------------------------------------------
 class rational {
@@ -355,13 +352,13 @@ public:
     rational(bigint num, bigint den)
         : num_(std::move(num)), den_(std::move(den)) { normalize(); }
 
-    // ---- observers (the public L0 API surface) ----
+    // ---- observers (the public API surface) ----
     const bigint& num() const { return num_; }   // normalized: gcd == 1
     const bigint& den() const { return den_; }   // normalized: den > 0
     bool is_zero() const { return num_.is_zero(); }
     std::string to_string() const { return num_.to_string() + "/" + den_.to_string(); }
 
-    // ---- arithmetic (detail; T requirements of L1 section 10 + C-4) ----
+    // ---- arithmetic (detail; T requirements of bpoly) ----
     rational& operator+=(const rational& o) {
         num_ = num_ * o.den_ + o.num_ * den_;
         den_ = den_ * o.den_;
@@ -435,7 +432,7 @@ private:
 // ---------------------------------------------------------------------------
 // binomial_cache: Pascal triangle of bigint, grown row by row on demand.
 //   Storage: deque<vector<bigint>> (row append never invalidates references),
-//   growth protected by a dedicated mutex (C-1).
+//   growth protected by a dedicated mutex.
 //   Access is restricted by design to table generation (under the registry
 //   lock) and index_map construction; runtime rank/unrank paths never touch it.
 // ---------------------------------------------------------------------------
@@ -462,7 +459,7 @@ public:
         return s.rows[static_cast<std::size_t>(n)][static_cast<std::size_t>(k)];
     }
 
-    // number of rows currently cached (test hook, I3)
+    // number of rows currently cached (test hook)
     static int cached_rows() {
         state& s = st();
         std::lock_guard<std::mutex> lk(s.mtx);
@@ -481,7 +478,7 @@ private:
 };
 
 // multinomial coefficient C(n, alpha) = n! / prod alpha_i!, constructed as a
-// product of binomials (internal design section 4; factorials are never built):
+// product of binomials (factorials are never built):
 //   C(n, alpha) = prod_{i=1..D} C(alpha_0 + ... + alpha_i, alpha_i)
 // alpha is passed as a pointer range to stay independent of multi_index<D>.
 inline bigint multinomial(int n, const int* alpha, int count) {
@@ -499,8 +496,7 @@ inline bigint multinomial(int n, const int* alpha, int count) {
 } // namespace detail
 
 // Public exposure of the exact rational type (read-only usage is the
-// documented contract for upper layers; see gate report for the recorded
-// supplementation regarding operator visibility).
+// documented contract for upper layers).
 typedef detail::rational rational;
 
 } // namespace bfem

@@ -75,7 +75,7 @@ using common::set_rounding_mode;
 using common::get_rounding_mode;
 using common::reset_rounding_mode;
 
-// blocking 決定は rmatmul_common.hpp の共通実装に委譲する
+// The blocking decision is delegated to the common implementation in rmatmul_common.hpp.
 inline Blocking select_blocking(const int m, const int n, const int k) {
 	return common::select_blocking<MR, NR>(m, n, k);
 }
@@ -227,7 +227,7 @@ inline void kernel_mrx4_masked(
 	}
 }
 
-// packed micro-panel 用 kernel: A は stride MR, B は stride NR の完全連続アクセス
+// kernel for packed micro-panels: fully contiguous access, A with stride MR and B with stride NR
 template<int ROUNDING>
 inline void kernel_packed_mrx4(
 	const int pb,
@@ -268,9 +268,9 @@ inline void kernel_packed_mrx4(
 	}
 }
 
-// 端 tile 用: A の端数行と B の端数列は pack 時に 0 詰め済みなので
-// load は常に full 幅で行い，CU の load/store だけ部分アクセスにする．
-// fma の 0 オペランドは結果を変えない (正確に恒等) ため計算結果は不変．
+// For edge tiles: the leftover rows of A and the leftover columns of B are already zero-padded at pack time, so
+// the loads are always done at full width and only the load/store of CU is a partial access.
+// A zero operand of fma does not change the result (it is exactly the identity), so the computed result is unchanged.
 template<int ROUNDING>
 inline void kernel_packed_mrx4_masked(
 	const int pb,
@@ -320,7 +320,7 @@ inline void kernel_packed_mrx4_masked(
 	}
 }
 
-// micro-panel packing は rmatmul_common.hpp の共通実装に委譲する
+// The micro-panel packing is delegated to the common implementation in rmatmul_common.hpp.
 inline void pack_a_micro(const int m, const int mb, const int pb, const double* A, double* packed) {
 	common::pack_a_micro<MR>(m, mb, pb, A, packed);
 }
@@ -464,9 +464,9 @@ inline void rmatmul_blocked_m_only_neon(
 	const int max_pb = std::min(blocking.kc, n);
 	std::vector<double> packed_b;
 	packed_b.reserve(static_cast<std::size_t>(max_pb) * round_up_to(std::min(blocking.nc_group, k), NR));
-	// VBL-1: 各 thread の packed A は並列領域の前でまとめて確保する(領域内の確保失敗は
-	// std::terminate になるため。ここで失敗すれば std::bad_alloc が呼び出し元へ出る)．
-	// 区画は 8 要素(64 byte)単位に揃え、0 埋めは各 thread が自分の区画に行う(first touch と初期値は従来どおり)．
+	// Allocate the packed A of every thread at once before the parallel region (an allocation failure inside
+	// the region would lead to std::terminate; if it fails here, std::bad_alloc goes out to the caller).
+	// Each block is aligned to a multiple of 8 elements (64 bytes), and each thread zero-fills its own block (first touch and the initial values are as before).
 	const std::size_t packed_a_stride = (static_cast<std::size_t>(max_mb_padded) * max_pb + 7) / 8 * 8;
 	std::unique_ptr<double[]> packed_a_all(new double[packed_a_stride * static_cast<std::size_t>(blocking.threads)]);
 
@@ -520,9 +520,9 @@ inline void rmatmul_blocked_2d_neon(
 	const int max_pb = std::min(blocking.kc, n);
 	std::vector<double> packed_b;
 	packed_b.reserve(static_cast<std::size_t>(max_pb) * round_up_to(std::min(blocking.nc_group, k), NR));
-	// VBL-1: 各 thread の packed A は並列領域の前でまとめて確保する(領域内の確保失敗は
-	// std::terminate になるため。ここで失敗すれば std::bad_alloc が呼び出し元へ出る)．
-	// 区画は 8 要素(64 byte)単位に揃え、0 埋めは各 thread が自分の区画に行う(first touch と初期値は従来どおり)．
+	// Allocate the packed A of every thread at once before the parallel region (an allocation failure inside
+	// the region would lead to std::terminate; if it fails here, std::bad_alloc goes out to the caller).
+	// Each block is aligned to a multiple of 8 elements (64 bytes), and each thread zero-fills its own block (first touch and the initial values are as before).
 	const std::size_t packed_a_stride = (static_cast<std::size_t>(max_mb_padded) * max_pb + 7) / 8 * 8;
 	std::unique_ptr<double[]> packed_a_all(new double[packed_a_stride * static_cast<std::size_t>(blocking.threads)]);
 

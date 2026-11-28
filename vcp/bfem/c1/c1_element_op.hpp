@@ -1,11 +1,8 @@
 // vcp/bfem/c1/c1_element_op.hpp
-// Phase 6 (2D C1 Argyris family): local element kernels -- the M_T sandwich
+// 2D C1 Argyris family: local element kernels -- the M_T sandwich
 // around the rational-stage contracted reference tables.
 //
-// Conforms to: C1 external design v0.2 (sections 3, 4, 5) and
-//              C1 internal design v0.2 (section 4).
-//
-// Kernel structure (internal design 4):
+// Kernel structure:
 //   local matrix = P^T (metric-weighted contracted reference table) P
 //     stiffness:        sum_{i<=j} w'_{ij} S^{(ij)} fold   (w' as in P^n L2)
 //     laplacian:        |T| sum_{p<=q} c_p c_q R2^{(p)(q)} fold,
@@ -19,7 +16,7 @@
 //                       derivative_map twice, broken P_{k-2}
 //
 // Division count: ZERO in every kernel and in the P / P^{-1} applications
-// (S-C1-2: the per-element division happened in element_geometry, the
+// (the per-element division happened in element_geometry, the
 // per-edge division in the c1_geometry edge cache).
 //
 // Thread model: one instance is NOT thread safe (owned buffers), the shared
@@ -209,7 +206,7 @@ public:
     // ---- local weighted mass (w Phi_b, Phi_a) ----
     void local_weighted_mass(const bpoly<2, T>& w, int k, vcp::matrix<T, P>& out) {
         require_geometry();
-        // Bernstein-level J via the moment-vector method (the L2 V4 recipe)
+        // Bernstein-level J via the moment-vector method (the Layer 2 recipe)
         const typed_mass_table<2, T>& M2 =
             typed_registry<2, T>::mass(2 * k, w.degree());
         grow(mom_, M2.rows());

@@ -1,12 +1,12 @@
 // vcp/bfem/convert_traits_kv.hpp
-// Layer 0: opt-in helper header for kv types (external design v0.3, 6.3).
+// Layer 0: opt-in helper header for kv types.
 //
 // Layer 0 itself never includes kv; users who want kv-specific behaviour of
 // convert_traits include this header explicitly.
 //
-// NOTE (recorded design decision, L0 gate report):
+// NOTE:
 //   The primary template convert_traits<T> already fulfils the mandatory
-//   enclosure contract of external design 5.1 for kv::interval<F>:
+//   enclosure contract for kv::interval<F>:
 //   horner_limbs performs integer construction steps that are exact in any
 //   binary interval format wide enough for 16 bit chunks, and the single
 //   final division is outward rounded by kv. For numerators/denominators

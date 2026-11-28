@@ -1,7 +1,6 @@
 // vcp/bfem/sv/sv_singular.hpp
-// Phase 5d (Scott-Vogelius parts): exact detection of singular vertices (2D)
-// and singular edges (3D) with deterministic fan-component decomposition
-// (V2 detection half; external design section 4.1, internal design section 2).
+// Scott-Vogelius parts: exact detection of singular vertices (2D)
+// and singular edges (3D) with deterministic fan-component decomposition.
 //
 // Normative rules:
 //  - 2D vertex v is SINGULAR (within one fan component) iff the direction
@@ -10,20 +9,20 @@
 //  - 3D edge e is SINGULAR (within one fan component) iff the planes of the
 //    faces meeting at e fall into <= 2 +-collinear normal classes (exact
 //    cross products);
-//  - fan components (v0.2, B-1): the incident elements are decomposed into
+//  - fan components: the incident elements are decomposed into
 //    connected components by edge (2D) / face (3D) adjacency THROUGH the
 //    entity before anything else; pinch configurations are handled one
 //    component at a time. The walk is deterministic: a chain starts at its
 //    smallest-id endpoint element; a cycle starts at its smallest-id element
 //    and proceeds toward the smaller-id neighbor.
-//  - SV-4: when a sign needed by the collinearity decisions cannot be
+//  - when a sign needed by the collinearity decisions cannot be
 //    certified (interval coordinates straddling zero without being the exact
 //    point zero), sv_indeterminate_singularity is thrown (fail-fast; the
 //    space itself cannot be defined). Exact and point types always decide.
 //  - detection depends on the geometry ONLY (never on the degree n); the
 //    number of constraint rows is the only n-dependent quantity (sv_rows).
 //
-// No division operator appears in this file (G-SV-1).
+// No division operator appears in this file.
 
 #ifndef VCP_BFEM_SV_SV_SINGULAR_HPP
 #define VCP_BFEM_SV_SV_SINGULAR_HPP

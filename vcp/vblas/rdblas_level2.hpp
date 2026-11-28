@@ -47,10 +47,10 @@
 #ifndef VBLAS_RDBLAS_LEVEL2_HPP
 #define VBLAS_RDBLAS_LEVEL2_HPP
 
-// Level 2 BLAS (丸めモード指定付き)．行列は column-major，index は 0-based．
-// 引数は reference BLAS と同順 + 末尾に rounding_mode (1 上向き / -1 下向き / 0 最近点)．
-// gemv / ger / symv / syr / syr2 は OpenMP 並列 (各 worker thread が丸めモードを
-// 保存・変更・復元)，banded / packed / 三角系は逐次 (O(N^2) 以下で律速にならない)．
+// Level 2 BLAS (with a specified rounding mode). Matrices are column-major, indices are 0-based.
+// Arguments are in the same order as reference BLAS + rounding_mode at the end (1 upward / -1 downward / 0 to nearest).
+// gemv / ger / symv / syr / syr2 are parallelized with OpenMP (each worker thread saves, changes and
+// restores the rounding mode); the banded / packed / triangular routines are sequential (at most O(N^2), so they are not the bottleneck).
 
 #include <algorithm>
 #include <cmath>
@@ -64,7 +64,7 @@
 
 namespace vblas_rdblas_detail {
 
-// y(leny, incy 付き) := beta*y (beta==0 は exact 0 埋め)
+// y(leny, with incy) := beta*y (beta==0 is an exact zero fill)
 inline void scale_vector(const int leny, const double beta, double* y, const int incy, const int fe_mode) {
 	if (leny <= 0 || beta == 1.0) {
 		return;
@@ -84,8 +84,8 @@ inline void scale_vector(const int leny, const double beta, double* y, const int
 	}
 }
 
-// packed 格納の列先頭 offset (upper: 列 j は AP[j(j+1)/2] から，
-// lower: 列 j は AP[jn - j(j-1)/2] から)
+// Offset of the beginning of a column in packed storage (upper: column j starts at AP[j(j+1)/2],
+// lower: column j starts at AP[jn - j(j-1)/2])
 inline std::size_t packed_offset_upper(const int j) {
 	return static_cast<std::size_t>(j) * (j + 1) / 2;
 }
@@ -129,7 +129,7 @@ inline void rdgemv(
 	const int threads = det::threads_for_flops(2.0 * m * n);
 
 	if (ntrans) {
-		// y_i (行方向) で並列化し，各 thread が全列 j を走査する
+		// Parallelize over y_i (the row direction); each thread scans all columns j.
 #if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel num_threads(threads)
 #endif
@@ -187,7 +187,7 @@ inline void rdgemv(
 	}
 }
 
-// y := alpha*op(A)*x + beta*y, A: band 行列 (kl 下帯域, ku 上帯域, band 格納)
+// y := alpha*op(A)*x + beta*y, A: band matrix (kl lower bandwidth, ku upper bandwidth, band storage)
 inline void rdgbmv(
 	const char trans, const int m, const int n, const int kl, const int ku,
 	const double alpha, const double* A, const int lda,
@@ -239,7 +239,7 @@ inline void rdgbmv(
 	}
 }
 
-// y := alpha*A*x + beta*y, A: n x n 対称 (uplo の三角のみ参照)
+// y := alpha*A*x + beta*y, A: n x n symmetric (only the uplo triangle is referenced)
 inline void rdsymv(
 	const char uplo, const int n,
 	const double alpha, const double* A, const int lda,
@@ -267,7 +267,7 @@ inline void rdsymv(
 	const int ky = det::vec_start(n, incy);
 	const int threads = det::threads_for_flops(2.0 * n * n);
 
-	// 出力行 i ごとの dot 形式 (行ごとに独立なので並列化できる)
+	// dot form for each output row i (the rows are independent, so this can be parallelized)
 #if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel num_threads(threads)
 #endif
@@ -307,7 +307,7 @@ inline void rdsymv(
 	}
 }
 
-// y := alpha*A*x + beta*y, A: n x n 対称 band (帯域 k, band 格納)
+// y := alpha*A*x + beta*y, A: n x n symmetric band (bandwidth k, band storage)
 inline void rdsbmv(
 	const char uplo, const int n, const int k,
 	const double alpha, const double* A, const int lda,
@@ -357,7 +357,7 @@ inline void rdsbmv(
 	}
 }
 
-// y := alpha*A*x + beta*y, A: n x n 対称 packed 格納
+// y := alpha*A*x + beta*y, A: n x n symmetric, packed storage
 inline void rdspmv(
 	const char uplo, const int n,
 	const double alpha, const double* AP,
@@ -408,7 +408,7 @@ inline void rdspmv(
 	}
 }
 
-// x := op(A)*x, A: n x n 三角行列
+// x := op(A)*x, A: n x n triangular matrix
 inline void rdtrmv(
 	const char uplo, const char trans, const char diag, const int n,
 	const double* A, const int lda, double* x, const int incx,
@@ -495,7 +495,7 @@ inline void rdtrmv(
 	}
 }
 
-// op(A)*x = b を解いて x := A^{-1} 形の解で上書き，A: n x n 三角行列
+// Solve op(A)*x = b and overwrite with the solution of the form x := A^{-1}, A: n x n triangular matrix
 inline void rdtrsv(
 	const char uplo, const char trans, const char diag, const int n,
 	const double* A, const int lda, double* x, const int incx,
@@ -582,7 +582,7 @@ inline void rdtrsv(
 	}
 }
 
-// x := op(A)*x, A: n x n 三角 band 行列 (帯域 k, band 格納)
+// x := op(A)*x, A: n x n triangular band matrix (bandwidth k, band storage)
 inline void rdtbmv(
 	const char uplo, const char trans, const char diag, const int n, const int k,
 	const double* A, const int lda, double* x, const int incx,
@@ -663,7 +663,7 @@ inline void rdtbmv(
 	}
 }
 
-// op(A)*x = b を解く，A: n x n 三角 band 行列 (帯域 k, band 格納)
+// Solve op(A)*x = b, A: n x n triangular band matrix (bandwidth k, band storage)
 inline void rdtbsv(
 	const char uplo, const char trans, const char diag, const int n, const int k,
 	const double* A, const int lda, double* x, const int incx,
@@ -744,7 +744,7 @@ inline void rdtbsv(
 	}
 }
 
-// x := op(A)*x, A: n x n 三角行列 (packed 格納)
+// x := op(A)*x, A: n x n triangular matrix (packed storage)
 inline void rdtpmv(
 	const char uplo, const char trans, const char diag, const int n,
 	const double* AP, double* x, const int incx,
@@ -825,7 +825,7 @@ inline void rdtpmv(
 	}
 }
 
-// op(A)*x = b を解く，A: n x n 三角行列 (packed 格納)
+// Solve op(A)*x = b, A: n x n triangular matrix (packed storage)
 inline void rdtpsv(
 	const char uplo, const char trans, const char diag, const int n,
 	const double* AP, double* x, const int incx,
@@ -952,7 +952,7 @@ inline void rdger(
 	}
 }
 
-// A := alpha*x*x^T + A, A: n x n 対称 (uplo の三角のみ更新)
+// A := alpha*x*x^T + A, A: n x n symmetric (only the uplo triangle is updated)
 inline void rdsyr(
 	const char uplo, const int n,
 	const double alpha, const double* x, const int incx,
@@ -1001,7 +1001,7 @@ inline void rdsyr(
 	}
 }
 
-// A := alpha*x*x^T + A, A: n x n 対称 packed 格納
+// A := alpha*x*x^T + A, A: n x n symmetric, packed storage
 inline void rdspr(
 	const char uplo, const int n,
 	const double alpha, const double* x, const int incx,
@@ -1041,7 +1041,7 @@ inline void rdspr(
 	}
 }
 
-// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n 対称 (uplo の三角のみ更新)
+// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n symmetric (only the uplo triangle is updated)
 inline void rdsyr2(
 	const char uplo, const int n,
 	const double alpha, const double* x, const int incx,
@@ -1094,7 +1094,7 @@ inline void rdsyr2(
 	}
 }
 
-// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n 対称 packed 格納
+// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n symmetric, packed storage
 inline void rdspr2(
 	const char uplo, const int n,
 	const double alpha, const double* x, const int incx,

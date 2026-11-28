@@ -2,10 +2,7 @@
 // Layer 2: element geometry (G1) -- element_geometry<D,T>, geometry_traits<T>,
 // degenerate_element.
 //
-// Conforms to: L2 external design v0.3 (section 3) and
-//              L2 internal design v0.3 (section 2).
-//
-// Division-once contract (V6): the single T division of the whole layer is
+// Division-once contract: the single T division of the whole layer is
 // step 3 of the construction below (inv_det = 1/det). The sign decision
 // (step 2) precedes it, so a degenerate or sign-indefinite det never reaches
 // the division (no exploded intervals are ever created).
@@ -25,7 +22,7 @@ namespace vcp {
 namespace bfem {
 
 // ---------------------------------------------------------------------------
-// geometry_traits<T> (V2): decide the sign of det or throw.
+// geometry_traits<T>: decide the sign of det or throw.
 // Default: works for point types and also for kv::interval (whose operator<
 // is a certain comparison); the kv specialization in geometry_traits_kv.hpp
 // makes the interval intent explicit (opt-in).
@@ -44,10 +41,7 @@ namespace detail {
 
 struct geometry_access;   // element_op plumbing (empty construction, cof)
 
-// det and adjugate, closed forms for D = 2, 3 (internal design 2.1).
-// NOTE: D == 3 is implemented per internal design 10.4 (recommended option:
-// write it now); its tests are deferred to the 3D enablement phase and it is
-// NOT covered by the current gate (documented in the L2 gate report).
+// det and adjugate, closed forms for D = 2, 3.
 template <int D, typename T>
 struct geom_kernel;
 
@@ -95,18 +89,18 @@ template <> struct factorial_of<3> { static const long long value = 6; };
 
 // ---------------------------------------------------------------------------
 // element_geometry<D, T> (G1). Value type; coordinates are received in T
-// (conversion/enclosure of raw input is the caller's responsibility, V1).
+// (conversion/enclosure of raw input is the caller's responsibility).
 // ---------------------------------------------------------------------------
 template <int D, typename T>
 class element_geometry {
     static_assert(D == 2 || D == 3,
                   "bfem::element_geometry: only D == 2 or D == 3");
 public:
-    // Construction order (internal design 2.2; the numbered steps):
-    //  0. keep vertices and the edge matrix B (Y6)
+    // Construction order (the numbered steps):
+    //  0. keep vertices and the edge matrix B
     //  1. det (multiplications/additions only)
     //  2. sign via geometry_traits (throws on degeneracy -- BEFORE dividing)
-    //  3. inv_det = 1/det                       <- the only division (V6)
+    //  3. inv_det = 1/det                       <- the only division
     //  4-6. inv_absdet, |T| = |det|/D!
     //  7-8. grad_lambda (adjugate x inv_det), grad_lambda_0 = -sum
     static element_geometry from_vertices(
@@ -130,8 +124,8 @@ public:
             T s0(0);
             T c0(0);
             for (int i = 1; i <= D; ++i) {
-                // cof_i = det * grad_lambda_i (kept for the stiffness path,
-                // internal design 3); grad_lambda_i = adj row (i-1) * inv_det
+                // cof_i = det * grad_lambda_i (kept for the stiffness path);
+                // grad_lambda_i = adj row (i-1) * inv_det
                 const T& a = adj[static_cast<std::size_t>(i - 1)][static_cast<std::size_t>(d)];
                 g.cof_[static_cast<std::size_t>(i)][static_cast<std::size_t>(d)] = a;
                 g.grad_[static_cast<std::size_t>(i)][static_cast<std::size_t>(d)] =
@@ -154,7 +148,7 @@ public:
         return grad_[static_cast<std::size_t>(i)][static_cast<std::size_t>(d)];
     }
 
-    // ---- v0.3 additions (Y6): receptacle for the future Piola transform ----
+    // ---- receptacle for the Piola transform ----
     const T& edge_matrix(int r, int c) const {           // B = [v_1-v_0, ..., v_D-v_0]
         assert(r >= 0 && r < D && c >= 0 && c < D);
         return B_[static_cast<std::size_t>(r)][static_cast<std::size_t>(c)];
@@ -167,7 +161,7 @@ private:
 
     // 1/D! through convert_traits (enclose-once). Magic static per (D, T):
     // its internal division belongs to the L0 conversion budget, not to the
-    // per-element division count (internal design 2.2, step 6 note).
+    // per-element division count.
     static const T& dfact_inv() {
         static const T c = rational_to<T>(1, detail::factorial_of<D>::value);
         return c;

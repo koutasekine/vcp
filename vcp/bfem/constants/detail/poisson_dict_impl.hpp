@@ -1,12 +1,12 @@
 // vcp/bfem/constants/detail/poisson_dict_impl.hpp
 //
-// CONST-C1: mesh-level consumers of the dictionary resolve layer -- the
+// Mesh-level consumers of the dictionary resolve layer -- the
 // k dependent squared L^2 projection error constant C_{0,h}(d)^2 of a
 // whole mesh, its per-element bulk form, and the squared Ritz projection
 // error constant C_h(k)^2 composed from the UNCHANGED hypercircle kappa^2
 // of poisson_constants.hpp.
 //
-// This is a DETAIL header (owner ruling on CONST-C1 STOP-1, point two):
+// This is a DETAIL header:
 // the one and only user entry point is
 // vcp/bfem/constants/poisson_constants.hpp, whose last line includes this
 // file.  Including this file directly is refused below, so the public
@@ -14,7 +14,7 @@
 // was, and every translation unit that includes poisson_constants.hpp sees
 // the whole API regardless of what else it includes and in which order.
 //
-// DEGREE ARGUMENT CONVENTION (CONST-C1 design section one, restated on
+// DEGREE ARGUMENT CONVENTION (restated on
 // every function below): d is the degree of the PROJECTION TARGET space
 // P^d, i.e. || v - pi_h v || <= C_{0,h}(d) |v|_1 projects onto P^d.  In
 // the conforming P^k hypercircle context the degree served is d = k - 1,
@@ -28,7 +28,7 @@
 // dict/resolve.hpp reaches back to poisson_constants.hpp through
 // dict/dict_entry.hpp -> element_projection.hpp, so when a translation
 // unit enters the constants cluster through one of THOSE headers instead
-// of poisson_constants.hpp (the constb1 / constb2a / constb2b suites do),
+// of poisson_constants.hpp,
 // this file is parsed at a moment where the body of the entry header is
 // still incomplete.  Three measures make this file well formed in EVERY
 // include order:
@@ -51,19 +51,14 @@
 // The API is thus parsed and visible in EVERY translation unit that
 // includes poisson_constants.hpp; no entity of this file appears or
 // disappears with the include order.  One residual constraint, stated
-// honestly: a translation unit that (unusually) enters the cluster
+// here: a translation unit that (unusually) enters the cluster
 // through element_projection.hpp or dict/dict_entry.hpp AND then calls
 // the mesh-level API must also include a header that defines the resolve
 // layer (poisson first, or dict/resolve.hpp) -- otherwise the
 // instantiation fails on the still-incomplete forward declarations.  A
 // unit following the documented single entry point never sees this.
 //
-// Authority: sandbox/docs/design/CONST-C1_design_v1.0.md (with the STOP-1
-// owner ruling: detail-header placement, this file), and
-// sandbox/docs/plans/CONST-C1_implementation_directive_v1.0.md.
-//
-// Lexical regime: traditional (no decimal literal, bare or in string; the
-// self-check lives in sandbox/tests/constc1_tests.cpp, consta-style).
+// Lexical regime: traditional (no decimal literal, bare or in string).
 
 #ifndef VCP_BFEM_CONSTANTS_DETAIL_POISSON_DICT_IMPL_HPP
 #define VCP_BFEM_CONSTANTS_DETAIL_POISSON_DICT_IMPL_HPP
@@ -101,8 +96,8 @@ l2_projection_resolution<D, T>
 resolve_l2_projection_constant_sq(const T vertices[D + 1][D], int d);
 
 // ---------------------------------------------------------------------------
-// mesh_resolution_report (design section one): where the served constants
-// came from, reported honestly.  Filled by the _sq entry points below.
+// mesh_resolution_report: where the served constants
+// came from.  Filled by the _sq entry points below.
 //
 //   n_elements       elements visited (== the mesh's element count)
 //   count_*          elements per resolution source; their sum equals
@@ -143,11 +138,11 @@ struct mesh_resolution_report {
 };
 
 // ---------------------------------------------------------------------------
-// l2_projection_element_constants_sq (design section one): the per-element
+// l2_projection_element_constants_sq: the per-element
 // vector of squared constants, entry e an upper bound of C_d(K_e)^2
 // obtained as resolve(K_e, d).cd_sq_over_h_sq * h^2(K_e), in element
 // order (the element-wise residual indicator form).  Entry e equals that
-// direct per-element resolve composition bit for bit (gate G-E8).
+// direct per-element resolve composition bit for bit.
 //
 // d is the PROJECTION TARGET degree (P^d; in the conforming P^k
 // hypercircle context d = k - 1 -- that conversion lives inside
@@ -160,7 +155,7 @@ struct mesh_resolution_report {
 // element on the closed-form path) propagate unchanged.
 //
 // The report, when asked for, carries the full census; the maximum rule
-// is the file-wide one of poisson_constants.hpp (design 5.2 there): the
+// is the file-wide one of poisson_constants.hpp: the
 // LARGEST upper end wins, the comparison is made on the upper ends, ties
 // keep the earlier element.
 //
@@ -223,13 +218,13 @@ std::vector<T> l2_projection_element_constants_sq(
 }
 
 // ---------------------------------------------------------------------------
-// l2_projection_error_constant_sq (design section one):
+// l2_projection_error_constant_sq:
 //
 //     C_{0,h}(d)^2 = max_K [ resolve(K, d).cd_sq_over_h_sq * h^2(K) ]
 //
 // the mesh-level squared L^2 projection error constant onto P^d, served by
 // the dictionary (registry -> coverage cell -> degree envelope -> P^0
-// closed form).  SQUARED deliberately (ruling R17): no square root on this
+// closed form).  SQUARED deliberately: no square root on this
 // path, so an exact fraction scalar T closes end to end (the resolve
 // strings parse exactly, h^2 is exact, the maximum is a total-order
 // comparison on such a T).
@@ -254,8 +249,8 @@ T l2_projection_error_constant_sq(const vcp::bfem::mesh<2, T>& Th, int d,
 }
 
 // ---------------------------------------------------------------------------
-// l2_projection_element_constants_sq, mesh<3, T> (CONST-C2 design section
-// two): the three dimensional twin of the pair above.  Same semantics, same
+// l2_projection_element_constants_sq, mesh<3, T>:
+// the three dimensional twin of the pair above.  Same semantics, same
 // report, same maximum rule; the ONLY structural difference is the
 // resolution order the dictionary can offer in three dimensions.
 //
@@ -263,9 +258,8 @@ T l2_projection_error_constant_sq(const vcp::bfem::mesh<2, T>& Th, int d,
 // coverage_cell and (4) p0_closed_form are BOTH guarded on D == 2 -- the
 // coverage grid is a two dimensional (a, b^2) normal form, and the P^0
 // closed form l2_projection_element_bound of poisson_constants.hpp takes
-// three PLANAR vertices and has no three dimensional counterpart
-// (CONST-C2 P0 reconnaissance; design section two's read-through, owner
-// approved 2026-08-20).  So the 3D order is
+// three PLANAR vertices and has no three dimensional counterpart.
+// So the 3D order is
 //
 //     registry_exact -> degree_envelope -> none
 //
@@ -278,7 +272,7 @@ T l2_projection_error_constant_sq(const vcp::bfem::mesh<2, T>& Th, int d,
 // for dict/ondemand_3d.hpp.
 //
 // GENERATION TIME ENVELOPE against RUNTIME ENVELOPE -- do not confuse the
-// two (owner condition on the CONST-C2 census ruling, 2026-08-20).  The
+// two.  The
 // generated registry_3d.hpp ships every one of its 51 classes at
 // d = 0 .. 8; the entries for d = 3 .. 8 carry a value that was INHERITED
 // from d' = 2 when the table was generated (their provenance comment
@@ -355,7 +349,7 @@ std::vector<T> l2_projection_element_constants_sq(
 }
 
 // ---------------------------------------------------------------------------
-// l2_projection_error_constant_sq, mesh<3, T> (CONST-C2 design section two):
+// l2_projection_error_constant_sq, mesh<3, T>:
 //
 //     C_{0,h}(d)^2 = max_K [ resolve(K, d).cd_sq_over_h_sq * h^2(K) ]
 //
@@ -363,18 +357,14 @@ std::vector<T> l2_projection_element_constants_sq(
 // (registry -> degree envelope; see the comment above for why the coverage
 // and P^0 layers do not participate, and for the generation time against
 // runtime envelope distinction).  Squared for the same reason as the 2D
-// twin (ruling R17): no square root on this path, so an exact fraction
+// twin: no square root on this path, so an exact fraction
 // scalar T closes end to end.  Maximum rule unchanged: the largest upper
 // end wins, the comparison is on the upper ends, ties keep the earlier
 // element, and the selected interval is returned unchanged.
 //
-// CONST-C2 recorded here that there was deliberately NO 3D
-// ritz_projection_error_constant_h01_sq, because the hypercircle kappa_h it
-// composes with was mesh<2, T> only.  That independent track is CONST-F, and
-// it has since supplied the mesh<3, T> kappa
-// (hypercircle_kappa_h01_squared of poisson_constants.hpp), so the three
-// dimensional composition now exists -- it is the last function of this
-// header.
+// The three dimensional composition with the mesh<3, T> kappa
+// (hypercircle_kappa_h01_squared of poisson_constants.hpp) is
+// ritz_projection_error_constant_h01_sq, mesh<3, T>, below.
 // ---------------------------------------------------------------------------
 template <typename T>
 T l2_projection_error_constant_sq(const vcp::bfem::mesh<3, T>& Th, int d,
@@ -386,7 +376,7 @@ T l2_projection_error_constant_sq(const vcp::bfem::mesh<3, T>& Th, int d,
 }
 
 // ---------------------------------------------------------------------------
-// ritz_projection_error_constant_h01_sq (design section one):
+// ritz_projection_error_constant_h01_sq:
 //
 //     C_h(k)^2 = hypercircle_kappa_h01_squared(Th, k) + C_{0,h}(k - 1)^2
 //
@@ -395,7 +385,7 @@ T l2_projection_error_constant_sq(const vcp::bfem::mesh<3, T>& Th, int d,
 // projection the hypercircle argument applies is served at degree
 // d = k - 1 instead of degree zero, closing the slack (c) of the k >= 2
 // discussion in poisson_constants.hpp.  THIS ADDITION IS THE ONLY k -> d
-// CONVERSION POINT of the layer (gate G-E4 pins it).
+// CONVERSION POINT of the layer.
 //
 // Same argument list as ritz_projection_error_constant_h01 of
 // poisson_constants.hpp plus the optional report (filled from the C_{0,h}
@@ -416,18 +406,16 @@ T ritz_projection_error_constant_h01_sq(const vcp::bfem::mesh<2, T>& Th, int k,
 }
 
 // ---------------------------------------------------------------------------
-// ritz_projection_error_constant_h01_sq, mesh<3, T> (CONST-F design
-// addendum 2, item three):
+// ritz_projection_error_constant_h01_sq, mesh<3, T>:
 //
 //     C_h(k)^2 = hypercircle_kappa_h01_squared(Th, k) + C_{0,h}(k - 1)^2
 //
 // the three dimensional twin of the composition above, and the completion of
 // the three dimensional C_h.  Written as the SAME expression in the same
-// order, over the mesh<3, T> overloads of both ingredients: the CONST-F
-// kappa of poisson_constants.hpp and the CONST-C2 dictionary served C_{0,h}
+// order, over the mesh<3, T> overloads of both ingredients: the
+// kappa of poisson_constants.hpp and the dictionary served C_{0,h}
 // of this header.  It is the ONLY k -> d conversion point of the three
-// dimensional path, as its two dimensional twin is of the planar one (gate
-// G-E4 pins the 2D one, G-K3 pins this one).
+// dimensional path, as its two dimensional twin is of the planar one.
 //
 // WHAT IS AND IS NOT DIMENSION SPECIFIC HERE.  The composition itself is not:
 // it is a Pythagorean identity of the hypercircle argument and carries no
@@ -448,7 +436,7 @@ T ritz_projection_error_constant_h01_sq(const vcp::bfem::mesh<2, T>& Th, int k,
 // dimensional counterpart; the squared, dictionary served form above is the
 // three dimensional path in full.
 //
-// CONST-J: the SQUARED constant set does exist in three dimensions, under the
+// The SQUARED constant set does exist in three dimensions, under the
 // same name and with the same struct in two and three dimensions --
 // ritz_projection_constants_h01_sq returning
 // ritz_projection_constant_set_h01_sq, below.  It carries the dictionary
@@ -467,7 +455,7 @@ T ritz_projection_error_constant_h01_sq(const vcp::bfem::mesh<3, T>& Th, int k,
 }
 
 // ===========================================================================
-// CONST-J: the explicit C_{0,h}^2 composition and the squared constant set,
+// The explicit C_{0,h}^2 composition and the squared constant set,
 // two and three dimensions under the same names (the Stokes side carries the
 // same two forms in stokes_constants.hpp).  Nothing below adds a formula: each
 // function calls the same ingredients as the dictionary composition above, in
@@ -509,7 +497,7 @@ T ritz_projection_error_constant_h01_sq(const vcp::bfem::mesh<3, T>& Th, int k,
 }
 
 // ---------------------------------------------------------------------------
-// ritz_projection_constant_set_h01_sq<T> (CONST-J): the squared constant set
+// ritz_projection_constant_set_h01_sq<T>: the squared constant set
 // of one hypercircle pass, the same struct in two and three dimensions.
 //
 //   kappa2             kappa_h^2 (the point interval of the largest upper end

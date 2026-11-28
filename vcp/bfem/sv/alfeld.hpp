@@ -1,11 +1,8 @@
 // vcp/bfem/sv/alfeld.hpp
-// Phase 5d (Scott-Vogelius parts): alfeld_refine (V4, SV-ii / SV-5) --
+// Scott-Vogelius parts: alfeld_refine --
 // barycentric (Alfeld) split of every element into D + 1 children.
 //
-// Conforms to: SV external design v0.2 (section 6) and
-//              SV internal design v0.2 (section 7).
-//
-// Normative conventions (SV-5):
+// Normative conventions:
 //  - barycenter b_e = sum_i v_i * rational_to<T>(1, D+1): multiplications and
 //    additions only, so interval T yields a rigorous enclosure of the exact
 //    barycenter (the enclose-once constant carries the single division of the
@@ -20,13 +17,11 @@
 //    barycenters are appended as one trailing block in element order
 //    (barycenter of parent e = old_num_vertices + e).
 //
-// Normative note (v0.2, A-3): the interior entities created by an Alfeld
+// Normative note: the interior entities created by an Alfeld
 // split are NOT singular in the SV sense -- a 2D barycenter has 3 edge
 // direction lines, and a 3D interior edge (barycenter, vertex) has 3 face
 // planes. The stabilization mechanism of the Alfeld split is not the creation
-// of singular entities. (Checked by RSV-1 on the detection side.)
-//
-// This header is new phase-5d code; no frozen file is touched.
+// of singular entities.
 
 #ifndef VCP_BFEM_SV_ALFELD_HPP
 #define VCP_BFEM_SV_ALFELD_HPP

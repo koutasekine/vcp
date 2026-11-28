@@ -1,22 +1,20 @@
 // vcp/bfem/detail/scalar_traits.hpp
-// L4 seam alignment (design L4_concept_design_v0.1 section 10, item 3):
-// mechanization of the C-1 scalar contract as a static_assert battery.
+// Mechanization of the scalar contract as a static_assert battery.
 //
-// C-1 requires of a space scalar T:
+// The scalar contract requires of a space scalar T:
 //  - ring operations +, -, * (and unary -), plus / inside the declared
-//    division budget (C-3.1);
+//    division budget;
 //  - construction of small exact constants (T(int), default T());
 //  - convert_traits<T>: the enclose-once rational -> T conversion entry
 //    point exists with the from_rational(bigint, bigint) -> T signature;
 //  - operation counting must remain possible: the battery below checks
-//    EXACTLY the countable operation set (the test counting_scalar
-//    implements precisely these operators), so any T passing this battery
-//    keeps the counting acceptance path (C-3.1) available.
+//    EXACTLY the countable operation set, so any T passing this battery
+//    keeps operation counting possible.
 //
 // bfem_scalar_traits<T>::require() is called at every space construction
 // point (fe_space / rt_space / broken_space / vfe_space / c1_space). It is
-// an ADDITIVE compile-time check only: no code is generated, no behavior
-// changes, and every scalar type accepted before L4 passes the battery.
+// a compile-time check only: no code is generated and no behavior
+// changes.
 
 #ifndef VCP_BFEM_DETAIL_SCALAR_TRAITS_HPP
 #define VCP_BFEM_DETAIL_SCALAR_TRAITS_HPP
@@ -74,7 +72,7 @@ struct sc_has_neg<T, typename sc_void<decltype(
     : std::is_convertible<decltype(-std::declval<const T&>()), T> {};
 
 // convert_traits<T>::from_rational(bigint, bigint) is declared with a
-// T-valued result (the enclose-once entry point; C-1). Unevaluated-context
+// T-valued result (the enclose-once entry point). Unevaluated-context
 // check: specializations replacing the primary template must keep the
 // signature.
 template <typename T, typename = void>
@@ -91,30 +89,30 @@ struct sc_has_convert<T, typename sc_void<decltype(
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// bfem_scalar_traits<T>: instantiate (via require()) to check the C-1
+// bfem_scalar_traits<T>: instantiate (via require()) to check the scalar
 // contract; each violated clause fails with its own named message.
 // ---------------------------------------------------------------------------
 template <typename T>
 struct bfem_scalar_traits {
     static_assert(std::is_default_constructible<T>::value,
-                  "bfem_scalar_traits<T>: C-1 requires a default constructor T()");
+                  "bfem_scalar_traits<T>: the scalar contract requires a default constructor T()");
     static_assert(std::is_constructible<T, int>::value,
-                  "bfem_scalar_traits<T>: C-1 requires construction from int (T(int))");
+                  "bfem_scalar_traits<T>: the scalar contract requires construction from int (T(int))");
     static_assert(detail::sc_has_add<T>::value,
-                  "bfem_scalar_traits<T>: C-1 requires the ring operator + (const T& + const T& -> T)");
+                  "bfem_scalar_traits<T>: the scalar contract requires the ring operator + (const T& + const T& -> T)");
     static_assert(detail::sc_has_sub<T>::value,
-                  "bfem_scalar_traits<T>: C-1 requires the ring operator - (const T& - const T& -> T)");
+                  "bfem_scalar_traits<T>: the scalar contract requires the ring operator - (const T& - const T& -> T)");
     static_assert(detail::sc_has_mul<T>::value,
-                  "bfem_scalar_traits<T>: C-1 requires the ring operator * (const T& * const T& -> T)");
+                  "bfem_scalar_traits<T>: the scalar contract requires the ring operator * (const T& * const T& -> T)");
     static_assert(detail::sc_has_neg<T>::value,
-                  "bfem_scalar_traits<T>: C-1 requires the unary operator - (-const T& -> T)");
+                  "bfem_scalar_traits<T>: the scalar contract requires the unary operator - (-const T& -> T)");
     static_assert(detail::sc_has_div<T>::value,
-                  "bfem_scalar_traits<T>: C-1 requires operator / (division inside the declared budget, C-3-1)");
+                  "bfem_scalar_traits<T>: the scalar contract requires operator / (division inside the declared budget)");
     static_assert(detail::sc_has_convert<T>::value,
-                  "bfem_scalar_traits<T>: C-1 requires convert_traits<T>::from_rational(bigint, bigint) -> T (enclose-once)");
+                  "bfem_scalar_traits<T>: the scalar contract requires convert_traits<T>::from_rational(bigint, bigint) -> T (enclose-once)");
 
-    // C-1 counting clause: the battery above is exactly the countable
-    // operation set (counting_scalar implements precisely these operators),
+    // Counting clause of the scalar contract: the battery above is exactly
+    // the countable operation set,
     // so a passing T keeps operation counting possible by construction.
     static const bool counting_declared = true;
 

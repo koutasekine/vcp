@@ -3,9 +3,9 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-8R.5: §18.2 storage-native supernodal solve -- internal implementation.
+// Storage-native supernodal solve -- internal implementation.
 //
-// ALGORITHM (§18.2 solve order):
+// ALGORITHM (solve order):
 //   Step 1: rhs1 = Dr * b                           (row scaling)
 //   Step 2: rhs2[new_i] = rhs1[row_perm[new_i]]    (row permutation)
 //   Step 3: z1 = L^{-1} * rhs2                     (supernodal L forward solve)
@@ -31,10 +31,6 @@
 //   dense kernel adapter (sparse_lu_dense_kernel<T>) used for ALL dense ops.
 //   No direct vcp::tblas / vcp::tlapack calls.
 //   No getrf / getrs (U diagonal is pre-factored in panel_values).
-//   Gate 6: PENDING (baseline CSC still numeric source-of-truth for §17.2).
-//   Solve parity guaranteed only for matrices where §17.2(A) is a no-op.
-//   SLU-8 full conformance: NOT claimed.
-//   issue_SLU8_contract_violation.md: OPEN.
 //
 // supernodal_storage_solve_stats is defined in tsparse_sparse_lu.hpp
 // (in namespace sparse_lu_detail, before sparse_lu_factorization class body).
@@ -52,10 +48,6 @@
 //
 // Do NOT include this file directly.  Include:
 //   <vcp/tsparse/tsparse_sparse_lu.hpp>
-//
-// Gate status after SLU-8R.5:
-//   Gate 1: PASS  Gate 2: PARTIAL  Gate 3: PENDING-REQUIRED
-//   Gate 4: PASS  Gate 5: PENDING-REQUIRED  Gate 6: PENDING
 
 #ifndef VCP_TSPARSE_SPARSE_LU_SUPERNODAL_SOLVE_IMPL_HPP
 #define VCP_TSPARSE_SPARSE_LU_SUPERNODAL_SOLVE_IMPL_HPP
@@ -72,24 +64,23 @@ namespace sparse_lu_detail {
 // ---------------------------------------------------------------------------
 // can_use_supernodal_storage_solve
 //
-// Returns true iff storage-native §18.2 solve can be used.
+// Returns true iff the storage-native solve can be used.
 //
 // Eligibility is based on the accepted A_eff-origin supernodal storage contract:
 //   1. storage.valid == true
 //   2. storage.source_of_truth_storage == true
 //   3. storage.true_numeric_source == true
-//      SLU-8R.5 contract: production transitional storage (bootstrapped from
-//      CSC, §17.2(A)/(B) not fully replacing values) has true_numeric_source==false.
+//      Transitional storage (bootstrapped from
+//      CSC, panel update / within-panel factorization not fully replacing values) has true_numeric_source==false.
 //      Using native solve on transitional storage risks false-pass or false-fail.
 //      Production path falls back to CSC while true_numeric_source == false.
-//      SLU-8R.5.5 (Numeric Source Switch) sets true_numeric_source == true when
+//      true_numeric_source is set to true when
 //      the A_eff-origin factorization is accepted by the residual gate.
-//      Gate 6 is tied to true_numeric_source, not merely to supernodal_solve_native.
 //   4. !storage.supernodes.empty()
 //
-// NOTE (B2+ Option A): info_.within_panel_status is NOT a parameter and is NOT
+// NOTE: info_.within_panel_status is NOT a parameter and is NOT
 // consulted here.  That status may describe the TRANSITIONAL CSC-bootstrapped
-// §17.2(B) run; it must not gate native solve once storage.true_numeric_source
+// within-panel factorization run; it must not gate native solve once storage.true_numeric_source
 // has been accepted.  A_eff-origin pivot failure is already reflected in
 // storage.true_numeric_source == false (condition 3 above).
 // ---------------------------------------------------------------------------
@@ -108,8 +99,8 @@ bool can_use_supernodal_storage_solve(
     }
     if (!storage.true_numeric_source) {
         if (reason_out) *reason_out =
-            "true_numeric_source_false: transitional storage; "
-            "R.5.5 Numeric Source Switch required for production native solve";
+            "true_numeric_source_false: the supernodal storage was filled from the CSC factors, not by the supernodal factorization; "
+            "the native supernodal solve is not used";
         return false;
     }
     if (storage.supernodes.empty()) {
@@ -164,7 +155,7 @@ void supernodal_l_solve_single_rhs(
             work_block[r] = work[static_cast<std::size_t>(desc.row_indices[r])];
         }
 
-        // L diagonal block trsm (unit-lower, w×w), lda=ld, ldb=R >= w
+        // L diagonal block trsm (unit-lower, wxw), lda=ld, ldb=R >= w
         sparse_lu_dense_kernel<T>::trsm('L', 'L', 'N', 'U',
             w, 1, one, panel, ld, work_block.data(), R);
         ++stats.trsm_count;
@@ -173,7 +164,7 @@ void supernodal_l_solve_single_rhs(
         // Off-diagonal L update: rows w..R-1
         if (R > w) {
             const std::size_t m = R - w;
-            // L_offdiag: m×w at panel+w (column-major, lda=ld)
+            // L_offdiag: mxw at panel+w (column-major, lda=ld)
             sparse_lu_dense_kernel<T>::gemv(m, w, mone, panel + w, ld,
                 work_block.data(), one, work_block.data() + w);
             ++stats.gemv_count;
@@ -238,7 +229,7 @@ void supernodal_u_solve_single_rhs(
             work_block[c] = work[static_cast<std::size_t>(desc.row_indices[c])];
         }
 
-        // U diagonal block backward solve (non-unit upper, w×w), lda=ld, ldb=w
+        // U diagonal block backward solve (non-unit upper, wxw), lda=ld, ldb=w
         sparse_lu_dense_kernel<T>::trsm('L', 'U', 'N', 'N',
             w, 1, one, panel, ld, work_block.data(), w);
         ++stats.trsm_count;
@@ -275,7 +266,7 @@ void supernodal_u_solve_single_rhs(
 // ---------------------------------------------------------------------------
 // supernodal_storage_solve_single_rhs
 //
-// §18.2 full solve pipeline for one RHS.
+// Full storage-native solve pipeline for one RHS.
 // Reads directly from supernodal_lu_storage (not CSC baseline L/U).
 //
 // Permutation convention matches solve_baseline_storage exactly:
@@ -356,11 +347,11 @@ supernodal_storage_solve_single_rhs(
 // ===========================================================================
 // sparse_lu_make_supernodal_factor_for_testing
 //
-// SLU-8R.5 testing hook: constructs a factor from manually provided
+// Testing hook: constructs a factor from manually provided
 // supernodal_lu_storage.  NOT a numeric factorization; use only in tests.
 //
 // Allows injecting synthetic L/U values in panel_values with explicit
-// permutations and scaling to test the native §18.2 solve path.
+// permutations and scaling to test the native solve path.
 //
 // The returned factor:
 //   - has_supernodal_storage() == true
@@ -405,7 +396,7 @@ sparse_lu_make_supernodal_factor_for_testing(
 // ===========================================================================
 // sparse_lu_supernodal_storage_solve
 //
-// SLU-8R.5 free function: explicitly invokes §18.2 storage-native solve.
+// Free function: explicitly invokes the storage-native solve.
 // Bypasses the solve() dispatch; directly calls the native pipeline.
 //
 // Useful in tests to:
@@ -418,7 +409,7 @@ sparse_lu_make_supernodal_factor_for_testing(
 //   - can_use_supernodal_storage_solve() returns false
 //   - b.size() != fac.info().n
 //
-// Gate 6 PENDING: correctness depends on panel_values being valid L/U.
+// Correctness depends on panel_values being valid L/U.
 // For diagonal matrices (empty U_segments), result matches baseline CSC.
 // ===========================================================================
 template <class T, class Index>
@@ -469,7 +460,7 @@ sparse_lu_supernodal_storage_solve(
 // ===========================================================================
 // sparse_lu_supernodal_storage_solve_all_rhs
 //
-// SLU-8R.5.1 multi-RHS free function: invokes §18.2 storage-native solve
+// Multi-RHS free function: invokes the storage-native solve
 // for every column in B (vector of column vectors).
 //
 // Design:
@@ -480,11 +471,7 @@ sparse_lu_supernodal_storage_solve(
 //
 // Returns vector of solution columns X: X[j] = A^{-1} * B[j].
 //
-// This is the true multi-RHS entry point for R.5 testing.
-// Sequential single-RHS calls to sparse_lu_supernodal_storage_solve are NOT
-// a substitute for this function as multi-RHS evidence.
-//
-// Gate 6 PENDING: correctness depends on panel_values being valid L/U.
+// Correctness depends on panel_values being valid L/U.
 // ===========================================================================
 template <class T, class Index>
 std::vector<std::vector<T>>

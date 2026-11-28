@@ -40,7 +40,7 @@
 | `identity_interval(n, IB)` | 対角が [1, 1] の単位行列を作る | [IB] = {I} |
 | `convert_interval_matrix(IA, IB)` | 区間の型を変える(`vcp::convert` の外側丸め) | [IA] ⊆ [IB] |
 
-ベクトル版もあります。保証に使う中点と半径は `midrad_split` で作ります。
+ベクトルを取る関数もあります。保証に使う中点と半径は `midrad_split` で作ります。
 `mid` と `rad` を別々に呼んで作ると、計算した中点の丸めの分だけ包含が
 壊れるので使いません。値が厳密に零になった要素(中点が 0 の要素など)は
 格納しません。
@@ -124,7 +124,7 @@ A_ji の端点が一致するときだけ `true` を返します。固有値と 
 
 ## 固有値の包含
 
-`eigs` / `eigs_with_info` と一般化の版(`policy_eigs_with_info_impl`、
+`eigs` / `eigs_with_info` と一般化固有値問題の関数(`policy_eigs_with_info_impl`、
 `policy_generalized_eigs_with_info_impl`)は、対称な (A, B)(B は正定値)の
 固有値の包含を返します。固有ベクトルは返しません。標準の問題は B = I と
 して同じ手順で扱います(B が厳密に単位行列かどうかは、構造と端点で判定

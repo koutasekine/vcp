@@ -1,6 +1,6 @@
 // vcp/bfem/constants/element_projection.hpp
 //
-// CONST-B1: guaranteed upper bound of the squared polynomial L^2 projection
+// Guaranteed upper bound of the squared polynomial L^2 projection
 // error constant C_d(K)^2 of one simplex element K (D = 2 triangle,
 // D = 3 tetrahedron), Liu 2020 model problem 2 restricted to one element:
 //
@@ -9,20 +9,20 @@
 // with P_d the L^2(K)-orthogonal projection onto P^d(K).  C_d(K)^2 = 1/lambda_1
 // of the eigenproblem (grad u, grad v) = lambda ((I-P_d)u, (I-P_d)v).
 //
-// Method (design 1.2-1.4).  The constraint defining the quotient-transversal
+// Method.  The constraint defining the quotient-transversal
 // subspace V^h is (Q): the UNWEIGHTED sum of the boundary-facet parameter
 // means vanishes -- rational coefficients, preserved by the CR interpolation
-// (the quotient space argument; machine-checked by gate G-B4).  On the level-L
+// (the quotient space argument).  On the level-L
 // uniform red refinement of K the CR1 space with (Q) eliminated gives the
 // INVERTED pencil N_h x = mu A_h x (A_h positive definite after the
 // reduction, N_h positive semi-definite); with an upper bound U of mu_max and
-// C_h = c_D h_L from the CONST-A CR constants,
+// C_h = c_D h_L from the CR constants,
 //
 //     C_d(K)^2 <= U + (c_D h_L)^2                                  ... (star)
 //
-// No square root appears anywhere on this path (ruling R17).
+// No square root appears anywhere on this path.
 //
-// Exactness split (design 1.4).  Everything up to and including A_h and
+// Exactness split.  Everything up to and including A_h and
 // N_h = Z^T (M_mass - B^T A_p^{-1} B) Z is assembled in EXACT rational
 // arithmetic: the sub-simplex integrals of monomials against the CR basis are
 // evaluated by the barycentric factorial formula, and A_p^{-1} B goes through
@@ -32,19 +32,16 @@
 // the interval scalar T, and the single verified computation is the
 // generalized eigenvalue enclosure of the inverted pencil.
 //
-// Rational linear algebra dependency (owner-approved P0-3 option A): the
+// Rational linear algebra dependency: the
 // shared seam vcp/bfem/detail/rational_la.hpp is consumed read-only, exactly
 // as the c1/ and sv/ layers already do.  The rt/rational_la.hpp twin is a
 // byte-identical leftover copy and is deliberately NOT the include path.
 //
 // Constants policy: this header introduces NO numeric constant of its own.
 // c_D enters exclusively through cr_interpolation_constant /
-// cr_projection_error_constant_sq (the CONST-A string table); every other
+// cr_projection_error_constant_sq (the string table); every other
 // number in this file is an exact small-integer combinatorial quantity.
 // Lexical regime: traditional (no decimal literal, bare or in string).
-//
-// Authority: sandbox/docs/design/CONST-B1_design_v1.0.md and
-// sandbox/docs/plans/CONST-B1_implementation_directive_v1.0.md.
 
 #ifndef VCP_BFEM_CONSTANTS_ELEMENT_PROJECTION_HPP
 #define VCP_BFEM_CONSTANTS_ELEMENT_PROJECTION_HPP
@@ -67,15 +64,15 @@ namespace bfem {
 namespace constants {
 
 // ---------------------------------------------------------------------------
-// element_projection_result (design 2): the (star) bound and its diagnostics.
+// element_projection_result: the (star) bound and its diagnostics.
 // The GUARANTEED UPPER BOUND is cd_sq_upper.upper(); the lower ends carry no
-// claim (same reading as ritz_projection_error_constant_h01, CM-1S U2).
+// claim (same reading as ritz_projection_error_constant_h01).
 // ---------------------------------------------------------------------------
 template <int D, typename T>
 struct element_projection_result {
     T cd_sq_upper;        // (star): C_d(K)^2 <= cd_sq_upper.upper()
     T mu_upper;           // U, upper bound of mu_max of the inverted pencil
-    T ch_sq;              // (c_D h_L)^2 through the CONST-A entry point
+    T ch_sq;              // (c_D h_L)^2 through the CR entry point
     int kernel_dim;       // exact rational kernel dimension of the reduced N_h
     int level;            // refinement level L actually used
     long long n_reduced;  // degrees of freedom after the (Q) elimination
@@ -89,7 +86,7 @@ namespace detail {
 
 // The frozen exact-arithmetic layer, root-qualified once.  (The nested
 // namespace constants::detail SHADOWS vcp::bfem::detail for qualified lookup,
-// so every consumed name is pulled in explicitly here -- the CONST-A trap.)
+// so every consumed name is pulled in explicitly here.)
 typedef ::vcp::bfem::detail::bigint    ep_bigint;
 typedef ::vcp::bfem::detail::rational  ep_rational;
 typedef ::vcp::bfem::detail::rmat      ep_rmat;
@@ -99,8 +96,8 @@ using ::vcp::bfem::detail::mul;
 using ::vcp::bfem::detail::transpose;
 
 // ---------------------------------------------------------------------------
-// exact rationalization of one point-interval coordinate (design 2, second
-// bullet): the two endpoints must COINCIDE, and the point value must be a
+// exact rationalization of one point-interval coordinate:
+// the two endpoints must COINCIDE, and the point value must be a
 // finite binary fraction of the base type (every representable floating point
 // value is).  A genuine interval, or a value that fails to terminate within
 // the bit cap, is rejected -- the exact pipeline has no way to carry it.
@@ -423,9 +420,7 @@ struct element_monomial_powers {
 };
 
 // ---------------------------------------------------------------------------
-// element_projection_core: every exact rational object of the pipeline, kept
-// for the gates (G-B1 compares N_h against an independent construction; G-B4
-// re-reduces the UNREDUCED pair with the measure-weighted constraint).
+// element_projection_core: every exact rational object of the pipeline.
 // ---------------------------------------------------------------------------
 template <int D>
 struct element_projection_core {
@@ -520,8 +515,7 @@ void build_element_projection_core(
 
     // ---- exact CR broken stiffness and mass (the same frozen local blocks
     //      cr1_space assembles; the sparse vessel is bypassed because the
-    //      spmats solver stack does not compile on an exact rational scalar,
-    //      which is precisely why the CR1 tests carry the ratx wrapper) ----
+    //      spmats solver stack does not compile on an exact rational scalar) ----
     typedef ::vcp::bfem::detail::cr1_element_op<D, ep_rational> element_op_type;
     typename element_op_type::local_matrix_type loc;
     out.stiffness_full = ep_rmat(n, n);
@@ -605,7 +599,7 @@ void build_element_projection_core(
     }
 
     // ---- N = M - B^T (A_p^{-1} B), exact (the Gram ill conditioning is
-    //      neutralized by the exact solve; design 1.4) ----
+    //      neutralized by the exact solve) ----
     {
         const ep_rmat X = solve_exact(out.monomial_gram, out.monomial_cr_mixed);
         out.complement_full = rmat_difference(
@@ -652,7 +646,7 @@ void build_element_projection_core(
 
 // ---------------------------------------------------------------------------
 // enclose-once conversion of the exact rational matrices to the interval
-// scalar T (design 1.4: "assemble rational, then convert").
+// scalar T ("assemble rational, then convert").
 // ---------------------------------------------------------------------------
 template <typename T>
 T interval_of_exact_rational(const ep_rational& q) {
@@ -670,7 +664,7 @@ void interval_matrix_of_rmat(const ep_rmat& r, vcp::matrix<T, DP>& out) {
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// l2_projection_element_sq_bound (design 2): vertex coordinates (D + 1
+// l2_projection_element_sq_bound: vertex coordinates (D + 1
 // point-interval points), projection degree d, refinement level L
 // -> the (star) bound C_d(K)^2 <= U + (c_D h_L)^2 with diagnostics.
 //
@@ -678,13 +672,12 @@ void interval_matrix_of_rmat(const ep_rmat& r, vcp::matrix<T, DP>& out) {
 // cannot carry the verified eigenvalue step and is rejected at compile time
 // by the same contract the other entry points of this layer use).  DP / SP
 // follow the dense/sparse policy convention of this header's older entry
-// points; the design signature <D, T> stays callable through the defaults.
+// points; the signature <D, T> stays callable through the defaults.
 //
 // The verified chain: mu_max enclosure of the INVERTED pencil
 // N_h x = mu A_h x through eigsymge (A side N_h semi-definite is admissible;
 // the certification ||Y B X - I|| < 1 sits on the A_h side, which is positive
-// definite after the (Q) elimination -- the same shape as the CM-1 P7 call
-// eigsymge(Q, Md, E) above).  U is the largest upper end of the returned
+// definite after the (Q) elimination).  U is the largest upper end of the returned
 // enclosures; the kernel of N_h maps to mu = 0 and cannot disturb it.
 //
 // Exceptions: vcp::invalid_argument (d < 0 / degree cap / negative level /
@@ -707,7 +700,7 @@ l2_projection_element_sq_bound(const T vertices[D + 1][D], int d, int level) {
     detail::interval_scalar_contract<T>::require();
     typedef typename T::base_type B;
 
-    // ---- exact rational pipeline (P1) ----
+    // ---- exact rational pipeline ----
     std::array<std::array<detail::ep_rational, D>, D + 1> rational_vertices;
     for (int i = 0; i <= D; ++i)
         for (int c = 0; c < D; ++c)
@@ -739,7 +732,7 @@ l2_projection_element_sq_bound(const T vertices[D + 1][D], int d, int level) {
             "enclosure is certainly negative although N_h is positive "
             "semi-definite; the inclusion is not usable");
 
-    // ---- (c_D h_L)^2 through the CONST-A entry point on the refined mesh ----
+    // ---- (c_D h_L)^2 through the CR entry point on the refined mesh ----
     element_projection_result<D, T> result;
     {
         std::vector<std::array<T, D> > vi;

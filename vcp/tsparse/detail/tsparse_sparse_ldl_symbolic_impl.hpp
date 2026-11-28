@@ -3,7 +3,7 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLDL-SP SP-0 -- symbolic phase of the sparse LDL^T factorization.
+// Symbolic phase of the sparse LDL^T factorization.
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER the
 // sparse_ldl_* type skeleton (enums / options / result) and the SLU header
@@ -13,8 +13,8 @@
 // Do NOT include this file directly.  Include:
 //   <vcp/tsparse/tsparse_sparse_ldl.hpp>
 //
-// Role (SLDL-SP design v1 SS3.1): the symbolic phase is T-INDEPENDENT and
-// self-contained (B2 boundary requirement 1).  From the lower triangle of the
+// Role: the symbolic phase is T-INDEPENDENT and
+// self-contained.  From the lower triangle of the
 // input pattern it computes, in the ordering-permuted labels:
 //   - the pre-permutation perm0 (new->old) and its inverse,
 //   - the symmetric lower pattern (diagonal always present),
@@ -37,7 +37,7 @@
 // Analysis level: baseline_dynamic performs dynamic symmetric exchanges, so
 // the static structure is meaningless for it and computing it would cost
 // O(nnz_L) time and memory for nothing.  sparse_ldl_symbolic_level::
-// ordering_only therefore stops after perm0; the frozen baseline path uses
+// ordering_only therefore stops after perm0; the baseline path uses
 // exactly that level and is unaffected by everything below it.
 
 #ifndef VCP_TSPARSE_SPARSE_LDL_SYMBOLIC_IMPL_HPP
@@ -66,22 +66,20 @@ enum class sparse_ldl_symbolic_status {
 struct sparse_ldl_symbolic_options {
     sparse_ldl_ordering      ordering;
     sparse_ldl_symbolic_level level;
-    // SLDL-AM: relaxed amalgamation of the supernode partition (design v1.1
-    // SS2).  Same semantics and defaults as the sparse_ldl_options fields of
+    // Relaxed amalgamation of the supernode partition.
+    // Same semantics and defaults as the sparse_ldl_options fields of
     // the same name; effective only at level == full.  When off (default) the
-    // merge pass is never entered and every output field is bit-identical to
-    // the pre-SLDL-AM analysis.
+    // merge pass is never entered.
     sparse_ldl_amalgamation  amalgamation;
     int amalg_n0, amalg_n1, amalg_n2;   // stage widths
     int amalg_z0, amalg_z1, amalg_z2;   // integer percentages
-    // ORD-1: parameters of ordering = nested_dissection_ml, read ONLY on
-    // that ordering.  Negative = library default (sparse_order_ndml_params,
-    // the single OR-2 calibration source).
+    // Parameters of ordering = nested_dissection_ml, read ONLY on
+    // that ordering.  Negative = library default (sparse_order_ndml_params).
     long long ndml_coarsen_stop;
     int       ndml_fm_passes;
     int       ndml_balance_pct;
     long long ndml_leaf_size;
-    // F2-b G-2 (ruling H-2): caller-supplied pre-permutation (new -> old).
+    // Caller-supplied pre-permutation (new -> old).
     // When non-empty the ordering call is bypassed and this vector is adopted
     // as perm0; it is validated by the same size / bijection checks as any
     // ordering output.  Stored as long long (this struct is not templated on
@@ -100,7 +98,7 @@ struct sparse_ldl_symbolic_options {
 };
 
 // ---------------------------------------------------------------------------
-// Symbolic result.  Integer-only (P4); every field is filled by
+// Symbolic result.  Integer-only; every field is filled by
 // sparse_ldl_symbolic_analyze and never modified afterwards.
 // ---------------------------------------------------------------------------
 template <class Index>
@@ -144,9 +142,9 @@ struct sparse_ldl_symbolic_result {
     Index max_panel_rows;        // max over s of (width + |R_s|)
     Index max_update_rows;       // max over s of |R_s| (update source height)
 
-    // ---- SLDL-AM (design v2 SS2.0, AM-0b): the postorder RELABELLING map
-    // applied under relaxed amalgamation, exposed as a verification hook
-    // (acceptance 2 maps the off pattern through it; not a permanent API).
+    // ---- The postorder RELABELLING map
+    // applied under relaxed amalgamation (a verification hook;
+    // not a permanent API).
     // Empty when no relabelling was applied (off, or level != full).
     // relabel_postorder[k] = the BASE-ordering column label (the label the
     // off analysis uses) of the column that the relaxed analysis calls k;
@@ -154,7 +152,7 @@ struct sparse_ldl_symbolic_result {
     // perm0_on[k] == perm0_off[relabel_postorder[k]].
     std::vector<Index> relabel_postorder;
 
-    // ---- SLDL-AM (design v1.1 SS2.1): partition diagnostics, valid at level
+    // ---- Partition diagnostics, valid at level
     // full.  The flop pairs are 128-bit values split into (hi,lo) 64-bit
     // halves; see the sparse_ldl_result comment for the exact formula.
     sparse_ldl_amalgamation amalgamation_used;
@@ -209,39 +207,36 @@ bool sparse_ldl_validate_pattern_(
     return true;
 }
 
-// auto_select resolution for the ordering, in ONE place (design v1 SS4).
-// Contract (ldl_design_v2 SS0.1 decision 1): the library chooses, and the
+// auto_select resolution for the ordering, in ONE place.
+// Contract: the library chooses, and the
 // choice is always reported in ordering_used.
-// D-4 裁定 2026-08-01: auto_select は nested_dissection_ml に解決(4 機実測
-// 3D ldl 3.1-3.4x / chol 8.5-10.1x / lu 2.9-3.5x、fill・メモリ半減。2D
-// one-shot は順序コストで劣後するが主用途(handle 経由 σ 走査)では setup
-// 償却で全次元純益)。sparse_ldl_factorize_with_info の記録側 switch と
-// 常に一致させること(不一致は internal_error ゲートで検出される)。
+// auto_select resolves to nested_dissection_ml (measured:
+// 3D ldl 3.1-3.4x / chol 8.5-10.1x / lu 2.9-3.5x, fill and memory halved. 2D
+// one-shot loses because of the ordering cost, but in the main use (sigma scan through a handle) the setup
+// is amortized and it is a net gain in all dimensions). Always keep this consistent with the recording-side
+// switch of sparse_ldl_factorize_with_info (a mismatch is detected by the internal_error gate).
 inline sparse_ldl_ordering resolve_auto_ordering(sparse_ldl_ordering o) {
     return (o == sparse_ldl_ordering::auto_select)
         ? sparse_ldl_ordering::nested_dissection_ml : o;
 }
 
-// auto_select resolution for the method, in ONE place (design v1 SS4).
-// v1 keeps auto_select -> baseline_dynamic; changing that resolution is the
-// separate SP-D1 track and must not happen here as a side effect.
+// auto_select resolution for the method, in ONE place.
+// auto_select -> baseline_dynamic.
 inline sparse_ldl_method resolve_auto_method(sparse_ldl_method m) {
     return (m == sparse_ldl_method::auto_select) ? sparse_ldl_method::baseline_dynamic : m;
 }
 
-// auto_select resolution for the diagonal-block kernel (design v1 D-3).
-// auto resolves to gemm: the final default fixed by SP-3
-// from the four-machine calibration.
+// auto_select resolution for the diagonal-block kernel.
+// auto resolves to gemm.
 inline sparse_ldl_diag_kernel resolve_auto_diag_kernel(sparse_ldl_diag_kernel k) {
     return (k == sparse_ldl_diag_kernel::auto_select) ? sparse_ldl_diag_kernel::gemm : k;
 }
 
 // ---------------------------------------------------------------------------
 // Pattern / etree / postorder construction (steps 2-4 of the analysis),
-// extracted verbatim so that the relaxed-amalgamation path (SLDL-AM design
-// v2 SS2.0) can rerun it after the postorder relabelling.  The off path
-// calls it exactly once with the base ordering -- the same computation in
-// the same order as before the extraction.
+// separated so that the relaxed-amalgamation path
+// can rerun it after the postorder relabelling.  The off path
+// calls it exactly once with the base ordering.
 //
 // Reads sym.perm0 / sym.pinv0; fills sym.A_col_ptr / sym.A_row_ind /
 // sym.parent / sym.postorder and the caller's rowlist (rowlist[k] = the
@@ -261,7 +256,7 @@ bool sparse_ldl_symbolic_pattern_etree_(
     // ---- 2. permuted symmetric lower pattern (diagonal always present).
     // A stored lower entry (r,c) becomes (max(a,b), min(a,b)) with a=pinv0[r],
     // b=pinv0[c]; strictly upper stored entries are ignored, exactly as the
-    // numeric kernels ignore them (design v2 SS1.2).
+    // numeric kernels ignore them.
     {
         std::vector<Index> deg(un, Index(1));   // the diagonal of every column
         for (std::size_t c = 0; c < un; ++c) {
@@ -385,11 +380,11 @@ bool sparse_ldl_symbolic_pattern_etree_(
 }
 
 // ---------------------------------------------------------------------------
-// SLDL-AM (design v1.1 SS2 / SS2.1): relaxed supernode amalgamation.
+// Relaxed supernode amalgamation.
 //
-// Everything below is integer-only (the symbolic phase stays T-independent,
-// P4) and is entered ONLY when amalgamation == relaxed -- the off path never
-// calls any of it (acceptance 1: structural guarantee of bit-identity).
+// Everything below is integer-only (the symbolic phase stays T-independent)
+// and is entered ONLY when amalgamation == relaxed -- the off path never
+// calls any of it.
 // ---------------------------------------------------------------------------
 
 // 64x64 -> 128 unsigned multiply via 32-bit halves (portable C++11; no
@@ -410,8 +405,8 @@ inline unsigned long long sparse_ldl_mulu64_(
     return (p00 & 0xFFFFFFFFull) | (mid << 32);
 }
 
-// acc(hi,lo) += h*w*(w+h), the per-supernode flop estimate of design v1.1
-// SS2.1/SS5-7, computed exactly in 128 bits.  The triple product fits 128
+// acc(hi,lo) += h*w*(w+h), the per-supernode flop estimate,
+// computed exactly in 128 bits.  The triple product fits 128
 // bits for every representable partition (h, w <= n and the practical n of
 // this library keep h*w*(w+h) < 2^127 by a wide margin).
 inline void sparse_ldl_flops_accum_(
@@ -453,7 +448,7 @@ inline void sparse_ldl_partition_flops_(
 }
 
 // ---------------------------------------------------------------------------
-// The merge pass (design v1.1 SS2, implementation guide SS1-1).
+// The merge pass.
 //
 // One ascending sweep over the fundamental partition.  Ascending supernode
 // order IS a bottom-up (children-before-parents) order of the supernodal
@@ -464,13 +459,13 @@ inline void sparse_ldl_partition_flops_(
 //       the block's last column falls among p's columns (columns tile [0,n),
 //       so the pair is automatically adjacent and the merged column range
 //       stays contiguous), and
-//   (b) the staged rule of SS2 accepts the merged candidate:
+//   (b) the staged rule accepts the merged candidate:
 //       w = merged width, R = union of the two below-row patterns (rows of
 //       the block absorbed into p's columns become panel rows), padded
 //       zeros = trapezoid entries minus Sum col_count over the merged
 //       columns, z% = 100*zeros / (m*w), m = w + |R|.
 //
-// Correctness of the merged structure (design v1.1 SS3): every row index in
+// Correctness of the merged structure: every row index in
 // a column pattern is an etree ancestor of that column, and column patterns
 // nest along the etree (L(i,j) != 0, i > p(j) ==> L(i,p(j)) != 0).  Because a
 // merge requires the parent relation (a), the union pattern below the merged
@@ -480,7 +475,7 @@ inline void sparse_ldl_partition_flops_(
 //
 // Mutates ONLY the partition-derived fields of sym (supernode_ptr,
 // column_to_supernode, sn_row_ptr, sn_row_ind, n_supernodes,
-// max_supernode_width, max_panel_rows, max_update_rows) plus the SLDL-AM
+// max_supernode_width, max_panel_rows, max_update_rows) plus the amalgamation
 // diagnostics.  parent / postorder / col_count / nnz_L_static keep their
 // TRUE (fundamental) meaning.  Returns false on an internal inconsistency
 // (negative padding), which the caller maps to internal_error.
@@ -631,7 +626,7 @@ bool sparse_ldl_amalgamate_supernodes_(
 }
 
 // ---------------------------------------------------------------------------
-// Growth diagnostic (design v1 D-5, P4-compliant integer representation).
+// Growth diagnostic (integer representation).
 //
 // growth_log2 = floor(log2( max|d| / max|a_ii| )) computed WITHOUT a logarithm
 // (the scalar contract has no log requirement for this module and a log of a
@@ -641,7 +636,7 @@ bool sparse_ldl_amalgamate_supernodes_(
 // the loop stops early and the reported exponent is a certified LOWER bound
 // -- never an overstatement of the growth.
 //
-// Validity is the bool flag alone (P4): it stays false when the reference
+// Validity is the bool flag alone: it stays false when the reference
 // max|a_ii| or the observed max|d| cannot be certified positive.
 // ---------------------------------------------------------------------------
 template <class R, class T, class Index>
@@ -732,7 +727,7 @@ sparse_ldl_symbolic_analyze(
     // are reused by include, unmodified: the graph builder symmetrizes every
     // off-diagonal edge, so the lower-triangle CSC pattern is a valid input).
     if (!sopt.user_perm0.empty()) {
-        // F2-b G-2: caller-supplied pre-permutation.  Must be a bijection on
+        // Caller-supplied pre-permutation.  Must be a bijection on
         // [0, n); the size check and the pinv0 construction below reject any
         // malformed input exactly like an ordering output.  The ordering
         // switch is bypassed entirely (sym.ordering_used keeps reporting the
@@ -757,7 +752,7 @@ sparse_ldl_symbolic_analyze(
         sym.perm0 = sparse_lu_nested_dissection_ordering(n, col_ptr, row_ind);
         break;
     case sparse_ldl_ordering::nested_dissection_ml: {
-        // ORD-1: multilevel ND.  Negative option fields keep the library
+        // Multilevel ND.  Negative option fields keep the library
         // default of sparse_order_ndml_params (single calibration source).
         sparse_order_ndml_params prm;
         if (sopt.ndml_coarsen_stop >= 0) prm.coarsen_stop = sopt.ndml_coarsen_stop;
@@ -801,16 +796,16 @@ sparse_ldl_symbolic_analyze(
         return sym;
     }
 
-    // ---- 2b. SLDL-AM design v2 SS2.0 (AM-0b, ruling AM-D3): under RELAXED
+    // ---- 2b. Under RELAXED
     // amalgamation the columns are relabelled by the elimination-tree
     // postorder (final order = postorder o base ordering) and the analysis
     // from the pattern on is redone in the new labels.  A postorder is an
     // etree-consistent (topological) relabelling: it makes every subtree a
     // contiguous column interval, so parent-child supernode pairs become
-    // ADJACENT and the merge pass has candidates (STOP-1 measured 1-2%
-    // adjacency without this).  The fill pattern is preserved up to this
-    // symmetric permutation; acceptance 2 verifies that per matrix through
-    // relabel_postorder rather than relying on the theorem.  The off path
+    // ADJACENT and the merge pass has candidates.
+    // The fill pattern is preserved up to this
+    // symmetric permutation (relabel_postorder exposes the map).
+    // The off path
     // never enters this block.
     if (sopt.amalgamation == sparse_ldl_amalgamation::relaxed) {
         const std::vector<Index> post = sym.postorder;   // base-label postorder
@@ -854,7 +849,7 @@ sparse_ldl_symbolic_analyze(
         }
     }
 
-    // ---- 6. fundamental supernode partition (implementation guide SS1-2):
+    // ---- 6. fundamental supernode partition:
     // column j joins j-1  <=>  parent(j-1) == j  AND  col_count(j) == col_count(j-1) - 1.
     sym.supernode_ptr.clear();
     sym.column_to_supernode.assign(un, Index(0));
@@ -935,7 +930,7 @@ sparse_ldl_symbolic_analyze(
                 // a child's rows are consumed once; free them eagerly
                 std::vector<Index>().swap(R[static_cast<std::size_t>(ch[t])]);
             }
-            std::sort(buf.begin(), buf.end());   // integer keys (P6-safe)
+            std::sort(buf.begin(), buf.end());   // integer keys
             R[ss] = buf;
             // R[ss] stays alive until its parent supernode (always a LARGER
             // index) consumes it; the flat output is appended here, in
@@ -966,10 +961,9 @@ sparse_ldl_symbolic_analyze(
         }
     }
 
-    // ---- 8. SLDL-AM: partition diagnostics and (opt-in) relaxed
+    // ---- 8. partition diagnostics and (opt-in) relaxed
     // amalgamation.  The off path only evaluates the O(n_supernodes)
-    // diagnostic sums -- the merge pass itself is never entered (design v1.1
-    // acceptance 1: structural bit-identity guarantee).
+    // diagnostic sums -- the merge pass itself is never entered.
     if (sopt.amalgamation == sparse_ldl_amalgamation::relaxed) {
         if (!sparse_ldl_detail::sparse_ldl_amalgamate_supernodes_(
                 sym, sopt.amalg_n0, sopt.amalg_n1, sopt.amalg_n2,

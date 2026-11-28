@@ -47,10 +47,10 @@
 #ifndef VBLAS_RDLAPACK_QR_HPP
 #define VBLAS_RDLAPACK_QR_HPP
 
-// QR / LQ / QL 分解と直交変換の生成・適用，最小二乗 driver (丸めモード指定付き)．
-// reference LAPACK 3.12.1 の dgeqr2/dgeqrf/dorg2r/dorgqr/dorm2r/dormqr/
+// QR / LQ / QL factorizations, generation and application of the orthogonal transformations, and the least-squares driver (with a specified rounding mode).
+// Ported from dgeqr2/dgeqrf/dorg2r/dorgqr/dorm2r/dormqr/
 // dgelq2/dgelqf/dorgl2/dorglq/dorml2/dormlq/dorg2l/dorgql/dorm2l/dormql/dgels
-// を移植．WORK/LWORK は持たず内部で最適 size を確保する．
+// of reference LAPACK 3.12.1. There are no WORK/LWORK; the optimal size is allocated internally.
 
 #include "rdlapack_lu.hpp"
 
@@ -58,7 +58,7 @@
 
 namespace vcp {
 
-// QR 分解 (unblocked)
+// QR factorization (unblocked)
 inline int rdgeqr2(const int m, const int n, double* A, const int lda, double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (m < 0 || n < 0 || lda < std::max(1, m)) {
@@ -76,7 +76,7 @@ inline int rdgeqr2(const int m, const int n, double* A, const int lda, double* t
 	return 0;
 }
 
-// QR 分解 (blocked)
+// QR factorization (blocked)
 inline int rdgeqrf(const int m, const int n, double* A, const int lda, double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (m < 0 || n < 0 || lda < std::max(1, m)) {
@@ -109,7 +109,7 @@ inline int rdgeqrf(const int m, const int n, double* A, const int lda, double* t
 	return 0;
 }
 
-// QR の Q の生成 (unblocked)
+// Generate Q of QR (unblocked)
 inline int rdorg2r(const int m, const int n, const int k, double* A, const int lda, const double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (m < 0 || n < 0 || n > m || k < 0 || k > n || lda < std::max(1, m)) {
@@ -141,7 +141,7 @@ inline int rdorg2r(const int m, const int n, const int k, double* A, const int l
 	return 0;
 }
 
-// QR の Q の生成 (blocked)
+// Generate Q of QR (blocked)
 inline int rdorgqr(const int m, const int n, const int k, double* A, const int lda, const double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (m < 0 || n < 0 || n > m || k < 0 || k > n || lda < std::max(1, m)) {
@@ -188,7 +188,7 @@ inline int rdorgqr(const int m, const int n, const int k, double* A, const int l
 	return 0;
 }
 
-// QR の Q の適用 (unblocked): C := Q*C, Q^T*C, C*Q, C*Q^T
+// Apply Q of QR (unblocked): C := Q*C, Q^T*C, C*Q, C*Q^T
 inline int rdorm2r(const char side, const char trans, const int m, const int n, const int k,
 	const double* A, const int lda, const double* tau, double* C, const int ldc, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -219,7 +219,7 @@ inline int rdorm2r(const char side, const char trans, const int m, const int n, 
 	return 0;
 }
 
-// QR の Q の適用 (blocked)
+// Apply Q of QR (blocked)
 inline int rdormqr(const char side, const char trans, const int m, const int n, const int k,
 	const double* A, const int lda, const double* tau, double* C, const int ldc, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -257,7 +257,7 @@ inline int rdormqr(const char side, const char trans, const int m, const int n, 
 	return 0;
 }
 
-// LQ 分解 (unblocked)
+// LQ factorization (unblocked)
 inline int rdgelq2(const int m, const int n, double* A, const int lda, double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (m < 0 || n < 0 || lda < std::max(1, m)) {
@@ -275,7 +275,7 @@ inline int rdgelq2(const int m, const int n, double* A, const int lda, double* t
 	return 0;
 }
 
-// LQ 分解 (blocked)
+// LQ factorization (blocked)
 inline int rdgelqf(const int m, const int n, double* A, const int lda, double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (m < 0 || n < 0 || lda < std::max(1, m)) {
@@ -308,7 +308,7 @@ inline int rdgelqf(const int m, const int n, double* A, const int lda, double* t
 	return 0;
 }
 
-// LQ の Q の生成 (unblocked)
+// Generate Q of LQ (unblocked)
 inline int rdorgl2(const int m, const int n, const int k, double* A, const int lda, const double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (m < 0 || n < m || k < 0 || k > m || lda < std::max(1, m)) {
@@ -344,7 +344,7 @@ inline int rdorgl2(const int m, const int n, const int k, double* A, const int l
 	return 0;
 }
 
-// LQ の Q の生成 (blocked)
+// Generate Q of LQ (blocked)
 inline int rdorglq(const int m, const int n, const int k, double* A, const int lda, const double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (m < 0 || n < m || k < 0 || k > m || lda < std::max(1, m)) {
@@ -391,7 +391,7 @@ inline int rdorglq(const int m, const int n, const int k, double* A, const int l
 	return 0;
 }
 
-// LQ の Q の適用 (unblocked)
+// Apply Q of LQ (unblocked)
 inline int rdorml2(const char side, const char trans, const int m, const int n, const int k,
 	const double* A, const int lda, const double* tau, double* C, const int ldc, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -422,7 +422,7 @@ inline int rdorml2(const char side, const char trans, const int m, const int n, 
 	return 0;
 }
 
-// LQ の Q の適用 (blocked)
+// Apply Q of LQ (blocked)
 inline int rdormlq(const char side, const char trans, const int m, const int n, const int k,
 	const double* A, const int lda, const double* tau, double* C, const int ldc, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -461,7 +461,7 @@ inline int rdormlq(const char side, const char trans, const int m, const int n, 
 	return 0;
 }
 
-// QL の Q の生成 (unblocked)
+// Generate Q of QL (unblocked)
 inline int rdorg2l(const int m, const int n, const int k, double* A, const int lda, const double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (m < 0 || n < 0 || n > m || k < 0 || k > n || lda < std::max(1, m)) {
@@ -490,7 +490,7 @@ inline int rdorg2l(const int m, const int n, const int k, double* A, const int l
 	return 0;
 }
 
-// QL の Q の生成 (blocked)
+// Generate Q of QL (blocked)
 inline int rdorgql(const int m, const int n, const int k, double* A, const int lda, const double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (m < 0 || n < 0 || n > m || k < 0 || k > n || lda < std::max(1, m)) {
@@ -517,7 +517,7 @@ inline int rdorgql(const int m, const int n, const int k, double* A, const int l
 		std::vector<double> T(static_cast<std::size_t>(nb) * nb);
 		for (int i = k - kk; i < k; i += nb) {
 			const int ib = std::min(nb, k - i);
-			const int col = n - k + i; // block の先頭列 (0-based)
+			const int col = n - k + i; // first column of the block (0-based)
 			if (col > 0) {
 				rdlarft('B', 'C', m - k + i + ib, ib, A + L * col, lda, tau + i, T.data(), nb, rounding_mode);
 				rdlarfb('L', 'N', 'B', 'C', m - k + i + ib, col, ib, A + L * col, lda,
@@ -534,7 +534,7 @@ inline int rdorgql(const int m, const int n, const int k, double* A, const int l
 	return 0;
 }
 
-// QL の Q の適用 (unblocked)
+// Apply Q of QL (unblocked)
 inline int rdorm2l(const char side, const char trans, const int m, const int n, const int k,
 	const double* A, const int lda, const double* tau, double* C, const int ldc, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -562,7 +562,7 @@ inline int rdorm2l(const char side, const char trans, const int m, const int n, 
 	return 0;
 }
 
-// QL の Q の適用 (blocked)
+// Apply Q of QL (blocked)
 inline int rdormql(const char side, const char trans, const int m, const int n, const int k,
 	const double* A, const int lda, const double* tau, double* C, const int ldc, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -596,8 +596,8 @@ inline int rdormql(const char side, const char trans, const int m, const int n, 
 	return 0;
 }
 
-// 最小二乗問題 min ||B - A*X|| または min ||B - A^T*X|| の求解 (driver)
-// B は max(m,n) x nrhs (解は先頭 n 行または m 行に上書き)
+// Solve the least-squares problem min ||B - A*X|| or min ||B - A^T*X|| (driver)
+// B is max(m,n) x nrhs (the solution overwrites the leading n or m rows)
 inline int rdgels(const char trans, const int m, const int n, const int nrhs,
 	double* A, const int lda, double* B, const int ldb, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -629,7 +629,7 @@ inline int rdgels(const char trans, const int m, const int n, const int nrhs,
 		iascl = 2;
 	}
 	else if (anrm == 0.0) {
-		// A = 0: 最小二乗解は X = 0
+		// A = 0: the least-squares solution is X = 0
 		dlaset('F', std::max(m, n), nrhs, 0.0, 0.0, B, ldb);
 		return 0;
 	}
@@ -648,7 +648,7 @@ inline int rdgels(const char trans, const int m, const int n, const int nrhs,
 	if (m >= n) {
 		rdgeqrf(m, n, A, lda, tau.data(), rounding_mode);
 		if (!tpsd) {
-			// 最小二乗解: B := inv(R) * Q^T * B
+			// Least-squares solution: B := inv(R) * Q^T * B
 			rdormqr('L', 'T', m, nrhs, n, A, lda, tau.data(), B, ldb, rounding_mode);
 			const int info = rdtrtrs('U', 'N', 'N', n, nrhs, A, lda, B, ldb, rounding_mode);
 			if (info > 0) {
@@ -657,7 +657,7 @@ inline int rdgels(const char trans, const int m, const int n, const int nrhs,
 			scllen = n;
 		}
 		else {
-			// underdetermined A^T * X = B の最小 norm 解
+			// Minimum-norm solution of the underdetermined A^T * X = B
 			const int info = rdtrtrs('U', 'T', 'N', n, nrhs, A, lda, B, ldb, rounding_mode);
 			if (info > 0) {
 				return info;
@@ -674,7 +674,7 @@ inline int rdgels(const char trans, const int m, const int n, const int nrhs,
 	else {
 		rdgelqf(m, n, A, lda, tau.data(), rounding_mode);
 		if (!tpsd) {
-			// underdetermined A * X = B の最小 norm 解
+			// Minimum-norm solution of the underdetermined A * X = B
 			const int info = rdtrtrs('L', 'N', 'N', m, nrhs, A, lda, B, ldb, rounding_mode);
 			if (info > 0) {
 				return info;
@@ -688,7 +688,7 @@ inline int rdgels(const char trans, const int m, const int n, const int nrhs,
 			scllen = n;
 		}
 		else {
-			// overdetermined A^T * X = B の最小二乗解
+			// Least-squares solution of the overdetermined A^T * X = B
 			rdormlq('L', 'N', n, nrhs, m, A, lda, tau.data(), B, ldb, rounding_mode);
 			const int info = rdtrtrs('L', 'T', 'N', m, nrhs, A, lda, B, ldb, rounding_mode);
 			if (info > 0) {

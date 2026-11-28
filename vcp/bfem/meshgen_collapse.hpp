@@ -1,21 +1,20 @@
 // vcp/bfem/meshgen_collapse.hpp
-// MG-2 (B): collapse the INTERIOR vertices of an interval-typed mesh to
-// representative points (width 0), design MG-2 v1.1 section 6.
+// Collapse the INTERIOR vertices of an interval-typed mesh to
+// representative points (width 0).
 //
-// Foundation (design 1.3, owner's principle): with the combinatorial
+// Foundation: with the combinatorial
 // structure fixed, every triangle certainly CCW, and the BOUNDARY vertices
 // untouched, the union of the elements is the boundary polygon itself, so
 // the interior vertices are free parameters and may move to any
 // representative point inside their coordinate boxes.
 //
-// Why there is NO "restore if broken" branch (design 6.2, ruling Q3/C3):
+// Why there is NO "restore if broken" branch:
 // by inclusion monotonicity of interval arithmetic, re-evaluating orient2d
 // over subsets of the input boxes yields a subset of the original interval
 // determinant, so a certainly positive orientation cannot become
-// indefinite or reversed. The claim is machine-verified by T-C1 instead of
-// being trusted (design section 10).
+// indefinite or reversed.
 //
-// Representative point (design 6.3): the midpoint candidate
+// Representative point: the midpoint candidate
 // (lower + upper) / 2 is checked BY COMPARISON to lie inside the box; if
 // the check fails (rounding-mode effects), the lower endpoint -- trivially
 // inside -- is used and the fallback is counted in the report.
@@ -24,7 +23,7 @@
 // count contract below). Boundary vertices are never written to at all,
 // so they stay bit-identical.
 //
-// Lexical policy (MG-1 section 4.1): no decimal literals, no fp type
+// Lexical policy: no decimal literals, no fp type
 // tokens, no sqrt/abs/min/max, integer literals only; the interval
 // endpoints are handled in the base scalar type of the interval itself.
 
@@ -68,14 +67,14 @@ struct collapse_traits {
     static bool width_less(const T&, const T&) { return false; }
 };
 
-// kv::interval<X>: the only interval family of the workspace (the same
+// kv::interval<X>: the only interval family handled here (the same
 // scope as the meshgen_io_tags / meshgen_convert specializations)
 template <typename X>
 struct collapse_traits<kv::interval<X> > {
     typedef kv::interval<X> T;
     static bool is_interval() { return true; }
 
-    // design 6.3: midpoint candidate, containment BY COMPARISON, lower()
+    // midpoint candidate, containment BY COMPARISON, lower()
     // fallback (counted); the assignment builds a width-0 point interval
     static void collapse(T& x, long long& fallback_count) {
         X m = (x.lower() + x.upper()) / X(2);
@@ -98,7 +97,7 @@ struct collapse_traits<kv::interval<X> > {
 } // namespace meshgen_collapse_detail
 
 // ---------------------------------------------------------------------------
-// public API (design 6.1). Interior = vertices NOT listed in
+// public API. Interior = vertices NOT listed in
 // status.boundary_vertices. Boundary vertices are never written; interval
 // interiors become width-0 representative points; point types no-op.
 // ---------------------------------------------------------------------------

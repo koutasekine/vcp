@@ -1,16 +1,13 @@
 // vcp/btfem/constants/heat_pg_constants.hpp
 //
-// BT-3: the three error constants C~_1, C~_0, c~_0 of the fully-discrete
+// The three error constants C~_1, C~_0, c~_0 of the fully-discrete
 // Petrov-Galerkin approximation of the linear heat equation
 // d_t u - nu Laplace u = f, u(a) = 0 (constants paper (11) with
-// u_0 = u^_0 = 0, BT-3 requirements S1), assembled from the two projection
+// u_0 = u^_0 = 0), assembled from the two projection
 // error constants C_Omega(h) (space, bfem) and C_tau(q - 1) (time, this
 // layer) and the inverse inequality quantity lambda_h.
 //
-// Conforms to: BT-3 design v1.0 (sections 1, 2.3, 2.4, 3.3) and
-//              BT-3 requirements v1.0 (S1, S2, S6, S7, S8, S9, FR-3, FR-4).
-//
-// FORMULAS (BT-3 requirements 2.1; the constants paper's Theorems 1, 2, 3
+// FORMULAS (the constants paper's Theorems 1, 2, 3
 // and Lemma 3 with u_0 = u^_0 = 0; k = q, C_tau := C_tau(k - 1)):
 //
 //     K  := ( C_Omega^2 + nu^2 lambda_h C_tau^2 + 4 nu C_tau ) / nu^2   Theorem 1
@@ -22,10 +19,10 @@
 //            (Theorem 3 with Lemma 3, || d_t (u - u_{h,tau}^k) || <= 2 || f ||,
 //             and the vanishing initial term)
 //
-// SQUARED CANON (bfem R17, requirements S7): K = C~_1^2 and L = c~_0^2 are
+// SQUARED CANON: K = C~_1^2 and L = c~_0^2 are
 // the squared quantities and are formed from C_Omega^2 WITHOUT any square
 // root; the only square roots are sqrt(K), sqrt(L) and sqrt(C_Omega^2)
-// inside C~_0.  The evaluation order is FIXED (design 2.3):
+// inside C~_0.  The evaluation order is FIXED:
 //
 //     1. K = (c_omega_sq + nu*nu*lambda_h*c_tau*c_tau + 4*nu*c_tau) / (nu*nu)
 //     2. L = 4 * (c_omega_sq / nu + c_tau)
@@ -37,23 +34,23 @@
 // heat_pg_space_material_set_h01 and the per time interval quantities
 // (tau, q, nu) are combined afterwards without recomputation.
 //   C_Omega(h)^2 is bfem ritz_projection_error_constant_h01_sq(Th, n)
-//   (2D / 3D, dictionary served, requirements S2; its exceptions propagate,
-//   in particular the 3D registry miss, S10).
+//   (2D / 3D, dictionary served; its exceptions propagate,
+//   in particular the 3D registry miss).
 //   lambda_h is inverse_inequality_h01_bound(Th, n) of this layer.
-//   The order is c_omega_sq FIRST, then lambda_h (design 2.3): a dictionary
+//   The order is c_omega_sq FIRST, then lambda_h: a dictionary
 //   miss is reported before any space of this layer is built.
 //
-// NO THIN PROJECTION ENTRY (design 2.3 / 8): the constants are read from
+// NO THIN PROJECTION ENTRY: the constants are read from
 // the members of heat_pg_error_constant_set_h01.
 //
-// _h01 LEDGER (bfem VER-1 R23): every entry point below assumes the
+// _h01 LEDGER: every entry point below assumes the
 // homogeneous Dirichlet space V_h = fe_space(Th, n) cap H^1_0, hence _h01.
-// SCOPE (bfem four-way notation): "whole mesh, homogeneous Dirichlet".
+// SCOPE: "whole mesh, homogeneous Dirichlet".
 //
-// LEXICAL POLICY (bfem CONST-A, BT-3 NF-2): no decimal literal, no
+// LEXICAL POLICY: no decimal literal, no
 // `double` / `float` token; sqrt and the arithmetic of T only.
 //
-// EXCEPTIONS (bfem three-way ledger, design 2.3):
+// EXCEPTIONS:
 //   nu.lower() <= 0, c_tau / lambda_h / c_omega_sq lower < 0, q < 1
 //                                         vcp::invalid_argument
 //   from the materials                    bfem / inverse_inequality.hpp
@@ -61,9 +58,6 @@
 //                                         (vcp::invalid_argument,
 //                                          vcp::verification_error,
 //                                          vcp::bfem::degenerate_element)
-//
-// Authority: sandbox/docs/design/BT-3_design_v1.0.md,
-//            sandbox/docs/design/BT-3_requirements_v1.0.md.
 
 #ifndef VCP_BTFEM_CONSTANTS_HEAT_PG_CONSTANTS_HPP
 #define VCP_BTFEM_CONSTANTS_HEAT_PG_CONSTANTS_HPP
@@ -90,7 +84,7 @@ namespace btfem {
 namespace constants {
 
 // ---------------------------------------------------------------------------
-// heat_pg_space_material_set_h01 (design 2.3): the space side materials,
+// heat_pg_space_material_set_h01: the space side materials,
 // computed once per (mesh, degree).
 // ---------------------------------------------------------------------------
 template <typename T>
@@ -103,7 +97,7 @@ struct heat_pg_space_material_set_h01 {
 };
 
 // ---------------------------------------------------------------------------
-// heat_pg_error_constant_set_h01 (design 2.3): the four materials and the
+// heat_pg_error_constant_set_h01: the four materials and the
 // five derived quantities.
 // ---------------------------------------------------------------------------
 template <typename T>
@@ -123,7 +117,7 @@ struct heat_pg_error_constant_set_h01 {
 };
 
 // ---------------------------------------------------------------------------
-// heat_pg_space_materials_h01 (design 2.3): C_Omega(h)^2 first, lambda_h second.
+// heat_pg_space_materials_h01: C_Omega(h)^2 first, lambda_h second.
 // ---------------------------------------------------------------------------
 template <int D, typename T,
           class DP = vcp::imats<typename T::base_type>,
@@ -145,7 +139,7 @@ heat_pg_space_materials_h01(const vcp::bfem::mesh<D, T>& Th, int n,
 }
 
 // ---------------------------------------------------------------------------
-// heat_pg_error_constants_h01, formula only (design 2.3): the materials are
+// heat_pg_error_constants_h01, formula only: the materials are
 // whatever the caller supplies (so they can be replaced), the evaluation
 // order is the fixed 1-4 above.
 // ---------------------------------------------------------------------------
@@ -190,7 +184,7 @@ heat_pg_error_constants_h01(const T& c_omega_sq, const T& c_tau,
 }
 
 // ---------------------------------------------------------------------------
-// materials + time side (design 2.3): c_tau = time_projection_error_constant(q - 1, tau)
+// materials + time side: c_tau = time_projection_error_constant(q - 1, tau)
 // ---------------------------------------------------------------------------
 template <typename T>
 heat_pg_error_constant_set_h01<T>
@@ -211,7 +205,7 @@ heat_pg_error_constants_h01(const heat_pg_space_material_set_h01<T>& sm,
 }
 
 // ---------------------------------------------------------------------------
-// one-shot convenience (design 2.3): builds the material set and calls the
+// one-shot convenience: builds the material set and calls the
 // material form; same path, hence the same bits as the two-step use.
 // ---------------------------------------------------------------------------
 template <int D, typename T,

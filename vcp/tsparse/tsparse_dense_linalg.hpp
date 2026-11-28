@@ -42,13 +42,13 @@ namespace vcp {
 			std::size_t iterations;
 			real_type residual_norm;
 
-			// SLU-GT1 D5: residual_norm initialized to real_type(0); valid
+			// residual_norm is initialized to real_type(0); valid
 			// only when `converged` is true (undefined otherwise -- do not read).
 			dense_eigen_result()
 				: converged(false), iterations(0), residual_norm(real_type(0)) {}
 		};
 
-		// SLU-GT1 D5: an empty input has no maximum; T(0) is returned as a
+		// An empty input has no maximum; T(0) is returned as a
 		// defensive placeholder, NOT a sentinel.  Callers must reject empty
 		// inputs beforehand (currently this helper has no callers).
 		template <typename T>
@@ -292,7 +292,7 @@ namespace vcp {
 		                                                                              const std::vector<T>& eigenvalues,
 		                                                                              const std::vector<std::vector<T> >& eigenvectors) {
 			typedef typename tsparse_scalar::real_type<T>::type real_type;
-			// SLU-GT1 D5: defensive branch only.  Both callers (qr_eig_dense)
+			// Defensive branch only.  Both callers (qr_eig_dense)
 			// build eigenvectors with eigenvalues.size() entries before calling,
 			// so this branch is structurally unreachable; real_type(0) is a
 			// placeholder, not a sentinel.  New callers must guarantee
@@ -341,10 +341,8 @@ namespace vcp {
 			return y;
 		}
 
-		// (dense_eigenvector_inverse_iteration_from was deleted here: its only
-		//  consumer was the pre-EIG-3 Krylov-Schur driver — EIG-3 T-5 / G-2.2.
-		//  dense_eigenvector_inverse_iteration above REMAINS: it is a live
-		//  dependency of the complex dense legacy qr_eig_dense.)
+		// (dense_eigenvector_inverse_iteration above is a live dependency of the
+		//  complex dense legacy qr_eig_dense.)
 
 		template <typename T>
 		std::vector<T> small_real_eigenvalues(const std::vector<std::vector<T> >& A) {
@@ -373,13 +371,13 @@ namespace vcp {
 					values.push_back(T((tr + s) / real_type(2)));
 				}
 				else {
-					// EIG-G1 (GT1.1 proposal C): disc straddles 0 -- the three-way
+					// disc straddles 0 -- the three-way
 					// branch cannot be certified (interval only; for double the
 					// disc<0 / disc>=0 branches above are exhaustive and this is
 					// unreachable).  Do not fake an answer: fail the extraction by
 					// returning empty; the caller (qr_eig_dense n<=3) reports it
 					// as converged=false (same channel as the hessenberg 2x2
-					// 0-straddle empty return, SLU-GT1.1 F-7).
+					// 0-straddle empty return).
 					values.clear();
 				}
 				return values;
@@ -410,12 +408,12 @@ namespace vcp {
 			}
 			const real_type discr = q * q / real_type(4) + p * p * p / real_type(27);
 			if (discr <= real_type(0)) {
-				// EIG-G1 (GT1.1 filing): the -3/p and 3q/(2p) divisions below
+				// The -3/p and 3q/(2p) divisions below
 				// require p certifiably nonzero.  If p's interval contains 0
 				// (endpoints included) the division is not certifiable -- fail
 				// via the same channel as the disc 0-straddle above (empty
-				// return -> caller converged=false).  Failure-side gate idiom
-				// per SLU-GT1 P1: !(x > 0) is certified "cannot prove positive".
+				// return -> caller converged=false).  Failure-side gate idiom:
+				// !(x > 0) is certified "cannot prove positive".
 				// For double this is unreachable: the |p| <= 1e-30 branch above
 				// already returned, so |p| > 0 holds.
 				if (!(tsparse_scalar::abs_value(p) > real_type(0))) {
@@ -437,7 +435,7 @@ namespace vcp {
 				vcp::throw_error<vcp::domain_error>("tsparse_dense_linalg::dense_qr: real API cannot represent complex eigenvalues");
 			}
 			else {
-				// SUB-1 (EIG-G1-shaped three-way branch): discr straddles 0 --
+				// Three-way branch: discr straddles 0 --
 				// neither "three real roots" nor "complex pair" is certifiable
 				// (interval only; for double the discr<=0 / discr>0 branches
 				// above are exhaustive and this is unreachable).  Do not fake
@@ -465,8 +463,8 @@ namespace vcp {
 			for (std::size_t iter = 1; iter <= max_iter; iter++) {
 				std::size_t p = 0, q = 0;
 				real_type max_off(0);
-				// SLU-GT1.1: convergence must be CERTIFIED -- every off-diagonal
-				// certainly <= tolerance.  The old `max_off <= tolerance` check is
+				// Convergence must be CERTIFIED -- every off-diagonal
+				// certainly <= tolerance.  A plain `max_off <= tolerance` check is
 				// a fake-convergence hole for intervals: when every off-diagonal
 				// straddles 0, no certainly-> comparison fires, max_off stays
 				// [0,0], and the certainly-<= test wrongly declares convergence.
@@ -490,10 +488,10 @@ namespace vcp {
 					result.converged = true;
 					break;
 				}
-				// SLU-GT1.1 F-7: certified-only -- if the pivot magnitude cannot
+				// Certified-only -- if the pivot magnitude cannot
 				// be certified positive, the rotation's division by apq and the
 				// sqrt arguments below cannot be certified either.  Do not fake
-				// progress: stop with converged=false (honest non-convergence).
+				// progress: stop with converged=false.
 				// For double, !all_small implies some aij > tolerance >= 0, so
 				// max_off > 0 and this branch is unreachable.
 				if (!(max_off > real_type(0))) break;
@@ -502,7 +500,7 @@ namespace vcp {
 				const real_type apq = tsparse_scalar::real_part(A[p][q]);
 				const real_type tau = (aqq - app) / (real_type(2) * apq);
 				const real_type sign = tau >= real_type(0) ? real_type(1) : real_type(-1);
-				// SLU-GT1.1 F-7: square via abs so the sqrt arguments are
+				// Square via abs so the sqrt arguments are
 				// certified >= 1 for interval real_type; |x|*|x| is bit-identical
 				// to x*x for double.
 				const real_type atau = tsparse_scalar::abs_value(tau);
@@ -557,16 +555,16 @@ namespace vcp {
 			dense_eigen_result<T> result;
 			result.converged = false;
 			result.iterations = 0;
-			// SLU-GT1 D5: real_type(0), not an infinity sentinel; `converged`
+			// real_type(0), not an infinity sentinel; `converged`
 			// is the validity witness for residual_norm.
 			result.residual_norm = real_type(0);
 			result.eigenvectors.clear();
 			if (n <= 3) {
 				result.eigenvalues = small_real_eigenvalues(A);
-				// EIG-G1: an empty return with n > 0 is small_real_eigenvalues'
+				// An empty return with n > 0 is small_real_eigenvalues'
 				// certification-failure signal (0-straddling disc / 0-containing
 				// p, interval only -- never fires for double, which always gets
-				// n values or a throw).  Propagate as honest converged=false.
+				// n values or a throw).  Propagate as converged=false.
 				if (result.eigenvalues.size() != n) {
 					return result;
 				}
@@ -639,8 +637,6 @@ namespace vcp {
 			return result;
 		}
 
-		// (dense_eig wrapper was deleted here: zero consumers — EIG-3 T-5 / G-2.2)
-
 		template <typename T>
 		std::vector<std::vector<T> > lift_ritz_vectors(const std::vector<std::vector<T> >& V,
 		                                               const std::vector<std::vector<T> >& small_vectors,
@@ -666,7 +662,7 @@ namespace vcp {
 		// Throws vcp::dimension_error if any basis vector has wrong size or if
 		// coefficient count != V.size().
 		// Throws vcp::numerical_error if the resulting Ritz vector has near-zero norm.
-		// Used by Phase 8 projected eigensolver.
+		// Used by the projected eigensolver.
 		template <typename T>
 		std::vector<T> lift_ritz_vector_checked(const std::vector<std::vector<T> >& V,
 		                                        const std::vector<T>& y,

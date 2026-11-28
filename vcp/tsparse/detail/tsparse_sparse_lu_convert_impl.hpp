@@ -3,7 +3,7 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-1 conversion helpers — internal implementation.
+// Conversion helpers -- internal implementation.
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER csc_storage<>,
 // sparse_lu_symbolic_result<>, and all storage type definitions are in scope.
@@ -129,7 +129,7 @@ std::vector<Index> sparse_lu_inverse_permutation(
 //   col_perm[new_col] = old_col
 //   A_perm[:, new_col] = A[:, col_perm[new_col]]
 //
-// SLU-1.1: validates that col_perm is a proper permutation (no duplicates)
+// Validates that col_perm is a proper permutation (no duplicates)
 // by calling sparse_lu_inverse_permutation, which throws invalid_argument
 // for out-of-range or duplicate entries.
 // ---------------------------------------------------------------------------
@@ -163,7 +163,7 @@ sparse_lu_apply_column_permutation_csc(
         P.col_ptr[nj + 1u] = A.col_ptr[oj + 1u] - A.col_ptr[oj];
     }
 
-    // Step 2: prefix sum → col_ptr
+    // Step 2: prefix sum -> col_ptr
     for (std::size_t j = 0; j < static_cast<std::size_t>(ncol); ++j) {
         P.col_ptr[j + 1u] += P.col_ptr[j];
     }
@@ -198,7 +198,7 @@ sparse_lu_apply_column_permutation_csc(
 //   tcsr_to_csc expands rows 0..nrow-1 in order; within each output CSC
 //   column row indices are ascending.
 //
-// Unfinalized COO path (SLU-1.1 addition):
+// Unfinalized COO path:
 //   Copies COO buffers, sorts by (row,col), sums duplicates in-place.
 //   Zero policy: does NOT call tcoo_remove_zeros so that structural zeros
 //   arising from cancellation are preserved before the numeric phase.
@@ -272,7 +272,7 @@ sparse_lu_make_csc_storage(const Matrix& A)
     if (nnz_coo > Index(0)) {
         // Sort by (row,col): ensures ascending row order within each CSC column.
         vcp::tcoo_sort(nnz_coo, row_v.data(), col_v.data(), val_v.data());
-        // Sum duplicates in-place; no zero removal (SLU-1 policy).
+        // Sum duplicates in-place; no zero removal.
         nnz_coo = vcp::tcoo_sum_duplicates(
             nnz_coo, row_v.data(), col_v.data(), val_v.data());
     }

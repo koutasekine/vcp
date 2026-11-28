@@ -1,38 +1,37 @@
 // vcp/bfem/rt/rt_backend3.hpp
-// RT phase 5c (3D RT^k): the D == 3 side of the RT dimension dispatch --
+// 3D RT^k: the D == 3 side of the RT dimension dispatch --
 // reference facet constants, the reference face trace, rt_dof_backend<3>
-// (DOF-row construction backend of the RT-L0 tables), rt_dofmap3 (RT-L3
+// (DOF-row construction backend of the RT reference tables), rt_dofmap3 (RT
 // local-to-global with parity signs) and the 3D face-moment application of
 // rt_space::interpolate.
 //
-// Conforms to: bfem_d3c_plan.md section 1 (normative design deltas D5C-1,
-// D5C-2, D5C-4 on top of RT-L0 v0.3 / RT-L3 v0.2) and the 3D common
-// infrastructure (phase 5a: topology3 / s3_perm are the single authorities
+// Built on the 3D common
+// infrastructure (topology3 / s3_perm are the single authorities
 // for the face convention and the permutation sigma).
 //
-// Normative conventions implemented here (D5C-1):
-//  - local face k = ascending local vertices excluding k (5a face convention);
+// Normative conventions implemented here:
+//  - local face k = ascending local vertices excluding k (the topology3 face convention);
 //    parameterization gamma(s,t) = P0 + s(P1-P0) + t(P2-P0) over the
 //    canonical face vertex order (P0, P1, P2);
 //  - nu_k = (P1-P0) x (P2-P0): cross product = normal x area absorption (the
 //    face version of the 2D "n ds = nu dt"; no unit-normal normalization);
-//  - reference nu_hat table (RD-1-3D, hardcoded below):
+//  - reference nu_hat table (hardcoded below):
 //      k=0: (1,1,1)  k=1: (1,0,0)  k=2: (0,-1,0)  k=3: (0,0,1)
 //    OUTWARD normal x area = (-1)^k nu_hat_k -- the outwardness ALTERNATES
 //    with the face number under the ascending-order convention (unlike 2D,
 //    where all three edge normals are outward). Green identities must carry
-//    the (-1)^k factor (checked by RA-3-3D / RC-4-3D / AXN-5C).
+//    the (-1)^k factor.
 //  - face moments ell^F_beta(sigma) = int_{T2hat} sigma(gamma) . nu B^k_beta,
-//    PLAIN parameter integrals: the L0 2D mass tables are "coefficients of
-//    |T|", so the plain value carries the extra factor |T2hat| = 1/2 (D5C-6);
+//    PLAIN parameter integrals: the P^n 2D mass tables are "coefficients of
+//    |T|", so the plain value carries the extra factor |T2hat| = 1/2;
 //  - sign/permutation composition (local -> canonical face vertex order):
 //    the parameter-change Jacobian has |det| = 1, the moment basis permutes
 //    beta -> sigma(beta), nu flips by parity(sigma). Hence
 //      ell^local_beta = parity(sigma) * ell^canonical_{sigma(beta)}:
 //    the index permutation sigma(beta) is folded into l2g and the sign array
-//    is parity (D5C-4); det/orient never appear here (consumed by the RT-L2
+//    is parity; det/orient never appear here (consumed by the rt_element_op
 //    f_div factor -- the same inter-layer sign division of labor as 2D);
-//  - 3D RT has NO edge degrees of freedom (R3D-5): dim(k) =
+//  - 3D RT has NO edge degrees of freedom: dim(k) =
 //    4 (k+1)(k+2)/2 + 3 N(3,k-1) = (k+1)(k+2)(k+4)/2.
 //
 // No floating point appears in this header; the only scalar constants are
@@ -62,8 +61,8 @@ namespace bfem {
 namespace detail {
 
 // ---------------------------------------------------------------------------
-// rt_dof_backend<D>: the DOF-row construction backend of the RT-L0 reference
-// tables (design delta D5C-3). The dimension-uniform mathematics (spanning
+// rt_dof_backend<D>: the DOF-row construction backend of the RT reference
+// tables. The dimension-uniform mathematics (spanning
 // set, divergence, contractions, cache) is D-generalized in rt_tables.hpp;
 // ONLY the facet DOF geometry (D = 2: edges / D = 3: faces) dispatches here.
 // The D == 2 specialization lives beside its primitives in rt_tables.hpp;
@@ -73,7 +72,7 @@ template <int D>
 struct rt_dof_backend;
 
 // ---------------------------------------------------------------------------
-// D = 3 reference facet constants (RD-1-3D normative table; header note)
+// D = 3 reference facet constants (normative table; header note)
 // ---------------------------------------------------------------------------
 inline int rt_face_normal3(int f, int d) {
     assert(f >= 0 && f < 4 && d >= 0 && d < 3);
@@ -83,7 +82,7 @@ inline int rt_face_normal3(int f, int d) {
     return nu[f][d];
 }
 
-// outward normal x area = (-1)^f nu_hat_f (the alternation trap; RD-1-3D)
+// outward normal x area = (-1)^f nu_hat_f (the alternation trap)
 inline int rt_face_outward3(int f) {
     assert(f >= 0 && f < 4);
     return (f % 2 == 0) ? 1 : -1;
@@ -96,14 +95,14 @@ inline int rt_grad_lambda3(int i, int d) {
     return (i == 0) ? -1 : ((i - 1 == d) ? 1 : 0);
 }
 
-// dim RT_k (D = 3) = (k+1)(k+2)(k+4)/2 (D5C-1; no edge block, R3D-5)
+// dim RT_k (D = 3) = (k+1)(k+2)(k+4)/2 (no edge block)
 inline int rt_dim3(int k) { return (k + 1) * (k + 2) * (k + 4) / 2; }
 
 // ---------------------------------------------------------------------------
 // reference face trace (identity permutation): out[rank2] = rank3 over the
 // alpha_f == 0 slice of degree m, the face multi-index written in the LOCAL
 // ascending vertex order of face f. Uses THE single face-convention
-// implementation face_canonical_beta (S-5A-2) with the identity code 0 --
+// implementation face_canonical_beta with the identity code 0 --
 // the forward function only; no inverse re-implementation (the trace3.hpp
 // discipline).
 // ---------------------------------------------------------------------------
@@ -149,7 +148,7 @@ struct rt_dof_backend<3> {
     }
 
     // plain parameter integrals int_{T2hat} B^k_j B^m_t ds dt =
-    // |T2hat| * (2D mass "coefficient of |T|") with |T2hat| = 1/2 (D5C-6)
+    // |T2hat| * (2D mass "coefficient of |T|") with |T2hat| = 1/2
     static rmat facet_mass_plain(int k, int m) {
         const mass_table<2>& M = coeff_registry<2>::mass(k, m);
         const rational half(1, 2);
@@ -181,11 +180,11 @@ struct rt_dof_backend<3> {
 };
 
 // ---------------------------------------------------------------------------
-// rt_dofmap3: RT^k(3D) local-to-global map (D5C-4). Block order: face block
+// rt_dofmap3: RT^k(3D) local-to-global map. Block order: face block
 // (face id order x in-face beta in the canonical 2D order of index_map<2>(k))
 // then interior block (element order x component major x index_map<3>(k-1)).
 // The index permutation sigma(beta) is folded into l2g; the sign array is
-// parity(tet_face_perm). Drives the SAME general (signed) Y2 kernels as the
+// parity(tet_face_perm). Drives the SAME general (signed) kernels as the
 // 2D rt_dofmap (general_family_tag; the kernels are unchanged -- they just
 // receive parity-derived +-1 instead of the 2D fwd-derived +-1).
 // ---------------------------------------------------------------------------

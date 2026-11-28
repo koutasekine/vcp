@@ -3,9 +3,9 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-4.1 dense-reference + SLU-5 sparse GP baseline numeric factorization.
+// Dense-reference + sparse GP baseline numeric factorization.
 //
-// This file MUST be #included from WITHIN namespace vcp, AFTER all SLU-1/2/3
+// This file MUST be #included from WITHIN namespace vcp, AFTER all the
 // helpers (csc_storage, baseline_lu_storage, sparse_lu_scalar_policy,
 // sparse_lu_is_acceptable_pivot, sparse_lu_identity_permutation,
 // sparse_lu_inverse_permutation, baseline_lu_storage) are in scope.
@@ -27,7 +27,7 @@
 namespace sparse_lu_detail {
 
 // ---------------------------------------------------------------------------
-// sparse_lu_column_reach_from_L  (SLU-6: DFS-based column reach helper)
+// sparse_lu_column_reach_from_L  (DFS-based column reach helper)
 //
 // Computes the set of columns k < j needed for the GP update of column j,
 // using the L structure built so far (columns 0..j-1).
@@ -36,7 +36,7 @@ namespace sparse_lu_detail {
 // DFS:   from each seed k, follow L[:,k] rows m with m < j.  Those m can
 //        become active in the SPA through the update x[m] -= L[m,k]*x[k],
 //        so they also need their L column applied.  Repeat transitively.
-// Result: sorted in increasing order — the correct topological order for the
+// Result: sorted in increasing order -- the correct topological order for the
 //         GP update (processing k1 < k2 never requires result of k2 first).
 //
 // reach_mark: persistent generation-marker array, size n, initialized to -1.
@@ -47,11 +47,11 @@ namespace sparse_lu_detail {
 //   If m < j and L[m,k] != 0 for some k already in reach, then m is also in
 //   reach (found by DFS from k).  Hence every column that can become active
 //   during the update is included.  Extra nodes in reach that are not
-//   numerically active are harmless — the guard (mark[sk] != j) in the caller
+//   numerically active are harmless -- the guard (mark[sk] != j) in the caller
 //   skips them.
 //
-// Conservative scan fallback (for k=0..j-1 unconditionally) has been removed
-// from the production default (SLU-5) and replaced by this helper.  See
+// The production path uses this helper instead of a conservative scan
+// (for k=0..j-1 unconditionally).  See
 // baseline_reference_lu_factorize (TEST-ONLY) for the naive dense reference.
 // ---------------------------------------------------------------------------
 template <class Index>
@@ -120,7 +120,7 @@ struct baseline_reference_factorize_result {
 };
 
 // ---------------------------------------------------------------------------
-// baseline_sparse_gp_lu_factorize  (SLU-5 production path, SLU-6 updated)
+// baseline_sparse_gp_lu_factorize  (production path)
 //
 // Sparse Gilbert-Peierls / SPA baseline numeric factorization.
 //
@@ -128,24 +128,24 @@ struct baseline_reference_factorize_result {
 //   x[n]         : numeric accumulator, zero between columns
 //   mark[n]      : generation marker; mark[i] == j iff row i is active in col j
 //   pattern      : list of active row indices for current column
-//   reach_mark[n]: DFS reach generation marker (SLU-6); reused across columns
+//   reach_mark[n]: DFS reach generation marker; reused across columns
 //
 // Algorithm (per column j):
-//   1. Scatter A[:,j] into SPA via inv_row_perm (original row → pivot position).
-//   2. SLU-6 DFS reach-based update: compute reach set from L-structure DFS
+//   1. Scatter A[:,j] into SPA via inv_row_perm (original row -> pivot position).
+//   2. DFS reach-based update: compute reach set from L-structure DFS
 //      starting at seeds (pattern rows < j), then apply L[:,k] for each active
 //      k in reach in increasing order.
-//      SLU-5 conservative scan (for k=0..j-1) removed from production default;
-//      retained only in baseline_reference_lu_factorize (TEST-ONLY reference).
+//      The conservative scan (for k=0..j-1) is used only in
+//      baseline_reference_lu_factorize (TEST-ONLY reference).
 //   3. Pivot selection: argmax_{i>=j, marked} |x[i]| (partial) or use j (none).
-//   4. Pivot acceptability check via sparse_lu_is_acceptable_pivot (SLU-3).
+//   4. Pivot acceptability check via sparse_lu_is_acceptable_pivot.
 //   5. Row swap: swap x[j] <-> x[pivot_pos], update row_perm + inv_row_perm.
 //   6. Store U column j: x[0..j] (diagonal always; zero strict-upper skipped).
 //   7. Store L column j: x[j+1..n-1] / x[j] (zero entries skipped).
 //   8. Clear SPA.
 //
 // Preconditions (caller ensures):
-//   - A_csc is a valid n×n CSC storage.
+//   - A_csc is a valid nxn CSC storage.
 //   - opt pivot parameters have been validated.
 //   - col_perm / inv_col_perm are valid permutations of size n.
 // ---------------------------------------------------------------------------
@@ -163,7 +163,7 @@ baseline_sparse_gp_lu_factorize(
     baseline_reference_factorize_result<T, Index> result;
     const std::size_t un = static_cast<std::size_t>(n);
 
-    // Trivial 0×0
+    // Trivial 0x0
     if (n == Index(0)) {
         baseline_lu_storage<T, Index>& lu = result.storage;
         lu.L.col_ptr.resize(1u, Index(0));
@@ -202,8 +202,8 @@ baseline_sparse_gp_lu_factorize(
     const bool      do_partial_pivot =
         (opt.pivoting == sparse_lu_pivoting::threshold_partial);
 
-    // SLU-NQ2: reverse index  row -> stored L entries currently carrying that
-    // row index.  Maintained only when do_partial_pivot (F1: swaps cannot
+    // Reverse index  row -> stored L entries currently carrying that
+    // row index.  Maintained only when do_partial_pivot (swaps cannot
     // occur otherwise).  Each per-row list is sorted by col automatically
     // (entries are appended while j increases; merge rebuild preserves it).
     struct l_row_rec { Index col; Index pos; };   // pos: offset into L_*_buf
@@ -218,7 +218,7 @@ baseline_sparse_gp_lu_factorize(
 
         // ------------------------------------------------------------------
         // Step 1: Scatter A[:,j] into SPA
-        //   orig_row → pivot_row via inv_row_perm
+        //   orig_row -> pivot_row via inv_row_perm
         // ------------------------------------------------------------------
         for (Index p = A_csc.col_ptr[sj]; p < A_csc.col_ptr[sj + 1u]; ++p) {
             const std::size_t sp       = static_cast<std::size_t>(p);
@@ -233,7 +233,7 @@ baseline_sparse_gp_lu_factorize(
         }
 
         // ------------------------------------------------------------------
-        // Step 2: SLU-6 DFS reach-based column update
+        // Step 2: DFS reach-based column update
         //   Compute reach set via L-structure DFS from pattern seeds (rows < j),
         //   then apply L[:,k] for each active k in reach in increasing order.
         //
@@ -297,7 +297,7 @@ baseline_sparse_gp_lu_factorize(
         }
 
         // ------------------------------------------------------------------
-        // Step 4: Pivot acceptability check (SLU-3 policy)
+        // Step 4: Pivot acceptability check
         //   pivot is the column maximum, so the check is absolute_tol only.
         // ------------------------------------------------------------------
         if (!sparse_lu_is_acceptable_pivot(pivot_val, abs_tol)) {
@@ -328,17 +328,16 @@ baseline_sparse_gp_lu_factorize(
             inv_row_perm[static_cast<std::size_t>(r_j)] = pivot_pos;
             inv_row_perm[static_cast<std::size_t>(r_p)] = j;
 
-            // SLU-NQ2: rewire rows j / pivot_pos using the reverse index
+            // Rewire rows j / pivot_pos using the reverse index
             // instead of scanning every stored L column.  Two-pointer merge
-            // over the (col-sorted) lists reproduces the old per-column
-            // three-case semantics exactly:
+            // over the (col-sorted) lists reproduces the per-column
+            // three-case semantics of a full scan exactly:
             //   col in both lists  -> swap VALUES (row indices unchanged;
             //                          list membership unchanged)
             //   col only in row j  -> rename index j -> pivot_pos; record
             //                          migrates to pivot_pos's list
             //   col only in pivot  -> rename pivot_pos -> j; record migrates
-            // Written values and indices are identical to the old full scan,
-            // so the final L buffers remain byte-identical.
+            // Written values and indices are identical to those of a full scan.
             {
                 std::vector<l_row_rec>& lj = l_rows[sj];
                 std::vector<l_row_rec>& lp = l_rows[sp];
@@ -377,25 +376,22 @@ baseline_sparse_gp_lu_factorize(
         const T pivot_diag = x[sj];
 
         // ------------------------------------------------------------------
-        // Steps 6+7 (SLU-NQ1): Store U column j (rows 0..j) and L column j
+        // Steps 6+7: Store U column j (rows 0..j) and L column j
         //   (rows j+1..n-1, normalized by pivot) by a single ascending sweep
         //   of the sorted SPA pattern (pattern is built in sync with mark and
         //   holds no duplicates -- construction invariant of Steps 1/2/5).
-        //   The previous implementation scanned the full row range
-        //   (i=0..j then i=j+1..n-1), costing n iterations per column and
-        //   n^2 total; replaced by SLU-NQ1
-        //   (issue_SLU_numeric_store_quadratic.md, plan A).
+        //   This avoids scanning the full row range
+        //   (i=0..j then i=j+1..n-1), which would cost n iterations per column and
+        //   n^2 total.
         //   Store order (ascending row indices), store conditions, and stored
-        //   values are identical to the old scans, so the resulting L/U
-        //   storage is byte-identical.
+        //   values are identical to those of the full-range scans.
         //   - i <  j: U entry.  The mark guard is always true for pattern
         //     members (invariant above); kept defensively.  Zero strict-upper
-        //     entries skipped, as before.
-        //   - i == j: diagonal, stored unconditionally (same semantics as the
-        //     old `if (i == j)` branch -- no is_exact_zero skip).  j is
+        //     entries skipped.
+        //   - i == j: diagonal, stored unconditionally (no is_exact_zero skip).  j is
         //     guaranteed to be in pattern by both branches of Step 5.
         //   - i >  j: L entry; zero test applies to the value AFTER division
-        //     by the pivot (same semantics as the old Step 7).
+        //     by the pivot.
         // ------------------------------------------------------------------
         std::sort(pattern.begin(), pattern.end());
         Index u_cnt = Index(0);
@@ -419,7 +415,7 @@ baseline_sparse_gp_lu_factorize(
                 if (!sparse_lu_scalar_policy<T>::is_exact_zero(l_val)) {
                     L_row_ind_buf.push_back(i);
                     L_val_buf.push_back(l_val);
-                    // SLU-NQ2: O(1) reverse-index record per stored L entry.
+                    // O(1) reverse-index record per stored L entry.
                     if (do_partial_pivot) {
                         l_rows[si].push_back(l_row_rec{
                             j, static_cast<Index>(L_row_ind_buf.size() - 1u) });
@@ -458,15 +454,15 @@ baseline_sparse_gp_lu_factorize(
 }
 
 // ---------------------------------------------------------------------------
-// baseline_reference_lu_factorize  (SLU-4.1 dense-reference: TEST-ONLY)
+// baseline_reference_lu_factorize  (dense-reference: TEST-ONLY)
 //
 // Correctness-first dense-reference baseline numeric factorization retained as
-// a test/diagnostic reference path.  It is NOT the production default as of
-// SLU-5; the production path uses baseline_sparse_gp_lu_factorize above.
+// a test/diagnostic reference path.  It is NOT the production default;
+// the production path uses baseline_sparse_gp_lu_factorize above.
 //
 // Uses an internal dense workspace (W[row][col] = std::vector<std::vector<T>>)
 // for robustness and deterministic testing, then emits owning CSC L/U baseline
-// storage consumed by the SLU-2 solve path.
+// storage consumed by the baseline solve path.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
 baseline_reference_factorize_result<T, Index>

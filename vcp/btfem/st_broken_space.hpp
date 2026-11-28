@@ -1,18 +1,15 @@
 // vcp/btfem/st_broken_space.hpp
-// btfem BT-2 S2: the space-time broken space
+// The space-time broken space
 //   Vbar^{q_b}_k (x) broken P_l   (st_broken_space<D,T,P,SP>)
 // and its field value type st_broken_field<D,T,P> (coefficient matrix,
 // time-block major: rows = time dofs, columns = broken global dofs in the
 // bfem broken_dofmap element-block order e nloc + r), plus the dofmap view
-// detail::st_broken_dofmap_view that lets BT-1 detail::st_gather read a
+// detail::st_broken_dofmap_view that lets detail::st_gather read a
 // broken block.
 //
-// Conforms to: BT-2 external design v1.0 (sections 1.3, 3.2, 8) and
-//              BT-2 internal design v1.0 (sections 2.1, 2.2, 3.2).
-//
-// bfem broken_space is used unchanged and is NOT owned (E-3 / D-6). The time
+// bfem broken_space is used unchanged and is NOT owned. The time
 // mesh is copied; time spaces are created per (q, bc) on demand and cached in
-// this instance (J-4). Broken dofs carry no sign (+1). Accumulation order of
+// this instance. Broken dofs carry no sign (+1). Accumulation order of
 // inner(): sub-interval l -> element e -> (r, r') row major. No division
 // appears in this header.
 
@@ -73,8 +70,8 @@ private:
 
 namespace detail {
 
-// dofmap view of bfem detail::broken_dofmap for BT-1 st_gather, which also
-// requires degree() (the broken_dofmap holds no degree; internal 3.2)
+// dofmap view of bfem detail::broken_dofmap for st_gather, which also
+// requires degree() (the broken_dofmap holds no degree)
 struct st_broken_dofmap_view {
     const bfem::detail::broken_dofmap* dm;
     int l;
@@ -101,7 +98,7 @@ public:
     typedef kron_term<T, P, SP>                 term_type;
     typedef bfem::broken_field<D, T, P>         section_type;
 
-    // bs: the bfem broken space (not owned; must outlive this object, E-3 / D-6)
+    // bs: the bfem broken space (not owned; must outlive this object)
     // tm: the time mesh (copied)
     st_broken_space(space_type& bs, const time_mesh<T>& tm)
         : bs_(&bs), tm_(tm), tspaces_(), op_(), u_loc_(), v_loc_() {
@@ -117,12 +114,12 @@ public:
         if (it != tspaces_.end()) return it->second;
         return tspaces_.insert(std::make_pair(key, time_space<T>(tm_, q, bc))).first->second;
     }
-    // dofmap view for BT-1 st_gather (broken order l)
+    // dofmap view for st_gather (broken order l)
     detail::st_broken_dofmap_view dofmap_view() const {
         return detail::st_broken_dofmap_view(bs_->dofs(), bs_->order());
     }
 
-    // ---- factories and vector conversion (external 3.2) ----
+    // ---- factories and vector conversion ----
     field_type zero_field(int q, time_bc bc) {
         field_type u = make_field(q, bc);
         u.C_.zeros(u.mt_, u.nx_);
@@ -155,7 +152,7 @@ public:
         return v;
     }
 
-    // ---- sections (BT-1 D-11 semantics) ----
+    // ---- sections (pg_space semantics) ----
     section_type section_at_node(const field_type& u, int l) {
         validate(u);
         const int m = tm_.num_intervals();

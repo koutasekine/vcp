@@ -9,62 +9,55 @@
 #define VCP_TSPARSE_REAL_SCHUR_HPP
 
 // ---------------------------------------------------------------------------
-// EIG-2: real Schur QR core (LAPACK dhseqr/dlahqr style, written from scratch)
+// Real Schur QR core (LAPACK dhseqr/dlahqr style, written from scratch)
 //
-// Root-cause replacement for the D-QR defect family (frozen no-op steps,
-// bottom-2-only deflation, cap burning, denormal persistence — see
-// sandbox/docs/issues/eig_solver_defect_audit.md) and the D-13 unresponsive
-// dense nonsymmetric path.  Spec: sandbox/docs/design/EIG-2_design.md §4
-// (including the 2026-07-06 G-1.1 revisions).  This file deliberately shares
-// no code with the legacy core (tsparse_eigensolvers.hpp) — B-17.
+// This file deliberately shares no code with the legacy core
+// (tsparse_eigensolvers.hpp).
 //
 // Contract summary:
 //  * Input: upper Hessenberg H (m x m, copied by value; entries below the
 //    first subdiagonal are treated as zero).  Optional Schur vector
 //    accumulation Z with H0 = Z T Z^T.
-//  * Deflation (§4.1): every sweep scans ALL subdiagonals of the active
+//  * Deflation: every sweep scans ALL subdiagonals of the active
 //    region with the scale-adaptive LAPACK criterion
 //        certainly( |h[k][k-1]| <= eps * (|h[k-1][k-1]| + |h[k][k]|) )
 //    (neighbor-augmented when the diagonal scale is exactly zero), then
-//    assigns an EXACT T(0) — the algebraic kill of denormal persistence
-//    (D-8/K-1) and of the tol^2 small-scale false deflation (D-15).
+//    assigns an EXACT T(0) -- the algebraic kill of denormal persistence
+//    and of the tol^2 small-scale false deflation.
 //    No fixed absolute threshold exists anywhere.
-//  * Certified-only gates (SLU-GT1 P1, GT1.1 addendum): deflation and the
+//  * Certified-only gates: deflation and the
 //    2x2 real/complex discriminant are success-side gates and use certified
-//    comparisons with an explicit third branch (uncertifiable -> honest
+//    comparisons with an explicit third branch (uncertifiable ->
 //    failure).  For double the third branch is unreachable.
-//  * Shifts (§4.3): Francis implicit double shift (Wilkinson, trailing 2x2);
+//  * Shifts: Francis implicit double shift (Wilkinson, trailing 2x2);
 //    ad-hoc exceptional shift (LAPACK dat1/dat2 style, built
 //    deterministically from subdiagonal magnitudes) after 10 and 20 sweeps
 //    without progress on the same bottom eigenvalue; afterwards plain shifts
 //    until the iteration cap.  A negligible initial shift column escalates
-//    to the exceptional shift instead of silently no-op-ing (§4.4 — the
-//    direct prohibition of the D-QR freeze mechanism).
-//  * Standardization (§4.2, G-1.1 revision (5)): every 2x2 block of the
+//    to the exceptional shift instead of silently no-op-ing.
+//  * Standardization: every 2x2 block of the
 //    final Schur form is a certified complex pair; certified real pairs are
 //    split into two 1x1 blocks by a deterministic rotation (dlanv2-like).
-//  * Budget (§4.6, B-20): total sweep cap = 30*m, never re-initialized or
-//    bypassed.  Cap reached with work remaining = honest failure carrying
+//  * Budget: total sweep cap = 30*m, never re-initialized or
+//    bypassed.  Cap reached with work remaining = failure carrying
 //    partial results: trailing eigenvalues [unconverged_count, m) are valid,
 //    the leading block [0, unconverged_count) is undetermined (values R(0),
-//    flag semantics — GT1 P4).
-//  * Late-stage rescue (EIG-9, D-17c-2): for iteration >= T_rescue = 15*m
+//    flag semantics).
+//  * Late-stage rescue: for iteration >= T_rescue = 15*m
 //    AND certified eps > 0 ONLY, the shift column switches to the LAPACK
 //    dlahqr form: (i) certified-real trailing-2x2 roots use the Wilkinson
 //    root (closer to H[i][i]) DOUBLED, (ii) the first column is evaluated in
-//    FACTORED dlaqr1 form (a-rt1)((a-rt2)/s)+... — forward-stable for
+//    FACTORED dlaqr1 form (a-rt1)((a-rt2)/s)+... -- forward-stable for
 //    clustered shifts, where the expanded form a^2+bc-s1*a+s2 cancels to
-//    below rounding noise and freezes the sweep (the D-17c-2 stagnation
+//    below rounding noise and freezes the sweep (the stagnation
 //    mechanism, bcircuit-type projected clusters), and (iii) the sweep start
 //    position is chosen by the two-consecutive-small-subdiagonal scan.
-//    Below T_rescue the path is bit-identical to EIG-2 (dormant-domain
-//    census: all frozen-suite scalar calls finish <= 7.5*m); for
+//    Below T_rescue the rescue is not active; for
 //    numeric_limits-unspecialized scalars (kv::interval: eps == 0) the
 //    rescue gate is certified-false, i.e. provably inert.  The 30*m cap
-//    stays untouched as the final levee (B-52); changing T_rescue is a
-//    reviewer-approval item (same rank as EIG-7 S'/beta).
-//  * Determinism (§4.7): no randomness; identical input -> identical output.
-//  * T-generic (GT1 P1-P6): module-scalar operations only (ADL abs/sqrt via
+//    stays as the final levee.
+//  * Determinism: no randomness; identical input -> identical output.
+//  * T-generic: module-scalar operations only (ADL abs/sqrt via
 //    tsparse_scalar, no numeric_limits direct calls, no double casts, no
 //    SWO-dependent std algorithms on T).
 // ---------------------------------------------------------------------------
@@ -227,10 +220,9 @@ namespace vcp {
 			const R eps = vcp::tsparse_scalar::epsilon<R>();
 			const T dat1 = T(3) / T(4);      // LAPACK dlahqr exceptional shift constants
 			const T dat2 = T(-7) / T(16);    // (exact in binary floating point)
-			const std::size_t cap = 30 * m;  // §4.6 / B-20: the only wall-clock levee
-			// EIG-9 late-stage rescue threshold (T_rescue = 15*m; header note above.
-			// Dormant-domain margin 2.0x over the measured maximum 7.5*m, engages at
-			// half the cap.  Value change = reviewer-approval item.)
+			const std::size_t cap = 30 * m;  // the only wall-clock levee
+			// Late-stage rescue threshold (T_rescue = 15*m; header note above;
+			// engages at half the cap).
 			const std::size_t rescue_start = 15 * m;
 
 			std::size_t bottom = m;          // rows [bottom, m) are finalized
@@ -240,7 +232,7 @@ namespace vcp {
 			while (bottom > 0) {
 				const std::size_t i = bottom - 1;
 
-				// ---- deflation pass (§4.1): all subdiagonals of the active region ----
+				// ---- deflation pass: all subdiagonals of the active region ----
 				for (std::size_t k = 1; k <= i; k++) {
 					if (subdiag_zero[k]) continue;
 					R tst = abs_value(H[k - 1][k - 1]) + abs_value(H[k][k]);
@@ -271,7 +263,7 @@ namespace vcp {
 				}
 
 				if (l + 1 == i) {
-					// 2x2 block: certified three-branch (GT1.1 form) + standardization.
+					// 2x2 block: certified three-branch + standardization.
 					// All products are formed on entries normalized by the block scale
 					// so that squares neither underflow (~1e-300 inputs) nor overflow;
 					// the discriminant sign and the rotation are scale-invariant.
@@ -286,9 +278,9 @@ namespace vcp {
 					}
 					if (!(bs > R(0))) {
 						// cannot certify a positive block scale: for double this means
-						// the block is exactly zero except the (nonzero) subdiagonal —
+						// the block is exactly zero except the (nonzero) subdiagonal --
 						// impossible since bs >= |H[i][l]|; for interval it means the
-						// certification fails -> honest failure.
+						// certification fails -> failure.
 						res.success = false;
 						res.unconverged_count = i + 1;
 						res.failure_reason =
@@ -304,7 +296,7 @@ namespace vcp {
 					const T disc = amd * amd + T(4) * (b * c);
 					if (disc >= T(0)) {
 						// certified real pair -> split into 1x1 x 2 by a deterministic
-						// rotation (§4.2 standardization; dlanv2-like via eigenvector)
+						// rotation (standardization; dlanv2-like via eigenvector)
 						const T sd = sqrt_value(disc);
 						const T lam1 = (amd >= T(0)) ? (tr + sd) / T(2) : (tr - sd) / T(2);
 						// eigenvector of scaled [[a,b],[c,d]] for lam1: v = (lam1-d, c);
@@ -352,7 +344,7 @@ namespace vcp {
 						res.eig_imag[i] = -res.eig_imag[l];
 					} else {
 						// 0-straddling discriminant: certification impossible (interval);
-						// honest failure — unreachable for double (total order).
+						// failure -- unreachable for double (total order).
 						res.success = false;
 						res.unconverged_count = i + 1;
 						res.failure_reason =
@@ -364,15 +356,15 @@ namespace vcp {
 					continue;
 				}
 
-				// ---- QR sweep needed: budget check first (§4.6, B-20) ----
+				// ---- QR sweep needed: budget check first ----
 				if (res.iterations >= cap) {
 					res.success = false;
 					res.unconverged_count = i + 1;
-					res.failure_reason = "iteration cap 30*m reached (honest failure)";
+					res.failure_reason = "iteration cap 30*m reached";
 					return res;
 				}
 
-				// ---- shift selection (§4.3) ----
+				// ---- shift selection ----
 				// The shift column is formed on entries normalized by a local scale
 				// (LAPACK dlahqr style) so that the products neither underflow at
 				// ~1e-300 input scale nor overflow at huge scale.  Only the DIRECTION
@@ -400,7 +392,7 @@ namespace vcp {
 				for (int attempt = 0; attempt < 2; attempt++) {
 					T x0 = T(0), y0 = T(0), z0 = T(0);
 					R amax = R(0);
-					// EIG-9: sweep start position.  Stays l (the pre-EIG-9 constant)
+					// Sweep start position.  Stays l
 					// unless the late-stage rescue below selects an interior start.
 					std::size_t kstart = l;
 					if (lsc > R(0)) {
@@ -435,13 +427,13 @@ namespace vcp {
 						if (ay > amax) amax = ay;
 						if (az > amax) amax = az;
 						if (res.iterations >= rescue_start && eps > R(0)) {
-							// ---- EIG-9 late-stage rescue: dlahqr-form sweep ----
+							// ---- late-stage rescue: dlahqr-form sweep ----
 							// Additive route: everything below runs ONLY at
 							// iteration >= T_rescue with certified eps > 0 (interval
 							// eps == 0 -> certified false -> provably inert).  All
 							// gates are success-side certified; any uncertain branch
-							// keeps the legacy column computed above (honest-failure
-							// default).  Deterministic (no randomness — B-54).
+							// keeps the legacy column computed above (failure
+							// default).  Deterministic (no randomness).
 							T w11, w12, w21, w22;
 							if (exceptional) {
 								// same synthetic 2x2 as the legacy exceptional shift
@@ -531,18 +523,18 @@ namespace vcp {
 						}
 					}
 					if (!(amax > R(0))) {
-						// negligible shift vector: never a silent no-op (§4.4).
+						// negligible shift vector: never a silent no-op.
 						// Escalate to the exceptional shift; if that is negligible
 						// too, the sweep below degenerates but still consumes budget
-						// (honest progress accounting -> the cap terminates).
+						// (progress accounting -> the cap terminates).
 						if (!exceptional) { exceptional = true; continue; }
 						x0 = T(0); y0 = T(0); z0 = T(0);
 					}
 					// perform the bulge chase with this (scaled) shift column.
-					// EIG-9 note: kstart == l except when the late-stage rescue
+					// Note: kstart == l except when the late-stage rescue
 					// selected an interior start; the first reflector of a
 					// mid-start sweep touches column kstart-1 through the existing
-					// (k > l) ranges and drops the two sub-bulge entries there —
+					// (k > l) ranges and drops the two sub-bulge entries there --
 					// exactly the dlahqr approximation the scan test justifies.
 					T x = x0, y = y0, z = z0;
 					for (std::size_t k = kstart; k < i; k++) {
@@ -559,7 +551,7 @@ namespace vcp {
 						if (!(scale > R(0))) {
 							// bulge vanished exactly (double) or is not certifiable
 							// (interval; the sweep then cannot make certified progress
-							// and the cap provides honest termination)
+							// and the cap provides termination)
 							x = H[k + 1][k];
 							y = (k + 2 <= i) ? H[k + 2][k] : T(0);
 							z = (k + 3 <= i) ? H[k + 3][k] : T(0);
@@ -610,7 +602,7 @@ namespace vcp {
 						y = (k + 2 <= i) ? H[k + 2][k] : T(0);
 						z = (k + 3 <= i) ? H[k + 3][k] : T(0);
 					}
-					break;   // shifts were applied (or honestly skipped); leave attempt loop
+					break;   // shifts were applied (or skipped); leave attempt loop
 				}
 
 				res.iterations++;

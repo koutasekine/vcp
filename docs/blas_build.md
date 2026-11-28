@@ -55,9 +55,9 @@ OpenMP、MPFR、GMP も使う場合:
 g++ -std=c++20 -I/path/to/libs -O3 -march=native -ffp-contract=off -frounding-math -DNDEBUG -DKV_FASTROUND example.cpp -llapack -lblas -lmpfr -lgmp -fopenmp
 ```
 
-`-march=native` は、ビルドする機体の CPU の命令(AVX2・AVX-512 など)を有効にします。
+`-march=native` は、ビルドする計算機の CPU の命令(AVX2・AVX-512 など)を有効にします。
 `double` の行列の計算は、既定では VCP の実装(rdblas)で行い、このフラグで SIMD の実装が
-使われます。ビルドした実行ファイルは、命令の種類が違う CPU の機体では動かないことがあります。
+使われます。ビルドした実行ファイルは、命令の種類が違う CPU の計算機では動かないことがあります。
 
 ## Intel MKL を使う場合
 
@@ -139,8 +139,8 @@ g++ -I.. -std=c++20 -DNDEBUG -DKV_FASTROUND -O3 -march=native -ffp-contract=off 
 
 | ファイル | 確認内容 |
 | --- | --- |
-| `test_matrix/Check_pdblas_rounding.cpp` | `vcp::pdblas` で BLAS の丸めモード変更が効くか |
-| `test_matrix/Check_pidblas_rounding.cpp` | `vcp::pidblas` で利用する BLAS 演算の丸めモード変更が効くか |
+| `test_matrix/Check_pdblas_rounding.cpp` | `vcp::pdblas` で BLAS の丸めモード変更が反映されるか |
+| `test_matrix/Check_pidblas_rounding.cpp` | `vcp::pidblas` で利用する BLAS 演算の丸めモード変更が反映されるか |
 
 OpenBLAS や Apple LAPACK を使う例:
 
@@ -378,7 +378,7 @@ g++-14 -I.. -ffp-contract=off -frounding-math -O3 -fopenmp Check_pdblas_rounding
 
 この構成では、`-lopenblas` で丸めモード変更可能な OpenBLAS を明示的に
 使います。`-lopenblas` を `-lblas` に変えると Apple BLAS が使われ、
-高速になる場合がありますが、丸めモード変更が効かないことがあります。
+高速になる場合がありますが、丸めモードの変更が反映されないことがあります。
 
 ## OpenMP の注意
 

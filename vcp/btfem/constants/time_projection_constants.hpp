@@ -1,10 +1,7 @@
 // vcp/btfem/constants/time_projection_constants.hpp
 //
-// BT-3: the time direction L^2 projection error constant C_tau(d) of the
+// The time direction L^2 projection error constant C_tau(d) of the
 // fully-discrete Petrov-Galerkin method of the linear heat equation.
-//
-// Conforms to: BT-3 design v1.0 (sections 1, 2.1, 3.2) and
-//              BT-3 requirements v1.0 (S3, S4, S6, FR-1, NF-2).
 //
 // WHAT IS COMPUTED.  With P_d the L^2(J_i) projection onto the polynomials of
 // degree d on one sub-interval J_i of width tau (constants paper (5)), the
@@ -22,8 +19,7 @@
 //
 //     || u' - (pi_{d+1} u)' ||_{L^2(0,1)} <= c_d || u'' ||_{L^2(0,1)}.
 //
-// REDUCTION [self derived; BT-3 requirements 2.2, checked by the rational
-// gate G1 of btfem_const_time_tests.cpp]: for v in H^1(0, tau) put
+// REDUCTION [self derived]: for v in H^1(0, tau) put
 // V(t) := int_0^t v, let R V be the degree d + 1 polynomial that interpolates V
 // at both ends and satisfies (V - RV)' orthogonal to {q' : q in P_{d+1},
 // q(0) = q(tau) = 0}.  Then (V - RV)' = (I - P_d) v, and u := V - (linear
@@ -31,7 +27,7 @@
 // |u|_{H^2} = || v' ||.  Hence the H^1_0 projection constant of degree d + 1,
 // scaled by tau, is an upper bound of C_tau(d).
 //
-// VALUES (BT-3 requirements 2.2, table):
+// VALUES:
 //
 //   d      c_d                                     source               kind
 //   0      1 / pi                                  NYK 1998 section 1   best
@@ -57,36 +53,32 @@
 //              109-115.  Q_N(e) has degree N + 1, so N = d; (2.3) is the
 //              same term order as vcp/ldbase.hpp Ritz_projection_error(N).
 //   Index correspondence: KY N = d, ldbase N = d, Nakao-Kinoshita (2009)
-//   Theorem 2 N = d + 1 (the latter is used by the tests as a cross check
-//   only and is not part of this header).
+//   Theorem 2 N = d + 1 (the latter is not part of this header).
 //
-// _h01 LEDGER (bfem VER-1 R23): C_tau carries no boundary condition on the
+// _h01 LEDGER: C_tau carries no boundary condition on the
 // time interval (the H^1_0 structure appears only inside the reduction
 // above), so the entry point has NO _h01 mark -- the same reading as the
 // bfem l2_projection_error_constant.
 //
-// SCOPE (bfem four-way notation): "reference interval, scaled by tau".
+// SCOPE: "reference interval, scaled by tau".
 //
-// LEXICAL POLICY (bfem CONST-A, BT-3 requirements NF-2): no decimal literal,
+// LEXICAL POLICY: no decimal literal,
 // no `double` / `float` token; the only non-exact operations are the
 // arithmetic of T, sqrt and kv::constants<T>::pi().  pi is taken ONCE and
 // its powers are formed by multiplication (no pow), which keeps the
-// interval over-estimation of the d = 2 branch small (design 3.2).
+// interval over-estimation of the d = 2 branch small.
 //
 // TYPE CONTRACT: T is restricted to the kv interval types by
 // vcp::bfem::constants::detail::interval_scalar_contract<T> (a point type
 // would evaluate pi inexactly and the upper bound property would be lost).
 //
-// EXCEPTIONS (bfem three-way ledger):
+// EXCEPTIONS:
 //   d < 0                                      vcp::invalid_argument
 //   tau.lower() <= 0                           vcp::invalid_argument
 //   d == 2 and a sqrt argument has lower <= 0  vcp::verification_error
 //                                              (transcription error detector;
 //                                              the arguments are about 898.4
 //                                              and 543.3 in exact arithmetic)
-//
-// Authority: sandbox/docs/design/BT-3_design_v1.0.md,
-//            sandbox/docs/design/BT-3_requirements_v1.0.md.
 
 #ifndef VCP_BTFEM_CONSTANTS_TIME_PROJECTION_CONSTANTS_HPP
 #define VCP_BTFEM_CONSTANTS_TIME_PROJECTION_CONSTANTS_HPP
@@ -158,7 +150,7 @@ T time_projection_coefficient_nyk2() {
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// time_projection_error_constant (design 2.1):  C_tau(d) = c_d * tau.
+// time_projection_error_constant:  C_tau(d) = c_d * tau.
 //   d   : degree of the L^2 projection target (d = q - 1 for the btfem time
 //         degree q; the constants paper writes C_tau(k - 1))
 //   tau : sub-interval width (interval with positive lower end)

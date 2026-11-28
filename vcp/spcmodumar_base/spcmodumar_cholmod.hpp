@@ -4,31 +4,29 @@
 // VCP Library is licensed under the BSD 3 - clause "New" or "Revised" License
 //
 // spcmodumar_base/spcmodumar_cholmod.hpp
-// CHOLMOD delegation layer for the sparse LL^T (Cholesky) factorization
-// (SPCM campaign; design: sandbox/docs/design/spcmodumar_design_v1.md v1.0).
+// CHOLMOD delegation layer for the sparse LL^T (Cholesky) factorization.
 //
 // This is the ONLY header in the repository that includes the external
-// <suitesparse/cholmod.h> (dependency isolation, design SS3 / SS7-3; the
+// <suitesparse/cholmod.h> (dependency isolation; the
 // same discipline as spumar_base/spumar_umfpack.hpp for umfpack.h).  It may
 // include vcp core headers, but no vcp core header may include it.
 //
 // Contents:
 //   - RAII guards: cholmod_common start/finish, cholmod_factor and
-//     cholmod_sparse lifetime (freed on every path, design SS2-8),
-//   - the normative enum -> CHOLMOD-constant mapping tables of design SS4
+//     cholmod_sparse lifetime (freed on every path),
+//   - the normative enum -> CHOLMOD-constant mapping tables
 //     (ordering / method / failure-status),
-//   - the delegation body called by spcmodumar::policy_chol_with_info_impl
-//     (SPCM-1).
+//   - the delegation body called by spcmodumar::policy_chol_with_info_impl.
 //
-// Environment facts recorded during SPCM-0 (2026-07-17, this machine):
+// Environment facts:
 //   - CHOLMOD 5.2.0 (libsuitesparse-dev 1:7.6.1, libcholmod.so.5).
 //   - cholmod.h of this version has NO CHOLMOD_HAS_PARTITION macro; the
-//     Partition-module detection required by design D-5 is RUNTIME detection:
+//     Partition-module detection is RUNTIME detection:
 //     "These routines still exist if CHOLMOD is compiled with -DNPARTITION,
 //     but they return Common->status = CHOLMOD_NOT_INSTALLED in that case."
 //     (cholmod.h, Partition module section).  Accordingly, a NESDIS request
 //     on a Partition-less build is detected by CHOLMOD_NOT_INSTALLED from
-//     the analyze stage and mapped to invalid_options (D-5's explicit,
+//     the analyze stage and mapped to invalid_options (an explicit,
 //     non-#error refusal).
 
 #pragma once
@@ -90,7 +88,7 @@ namespace spcmodumar_detail {
 	};
 
 	// =====================================================================
-	// RAII guards (design SS2-8: cholmod_finish / free are guaranteed on
+	// RAII guards (cholmod_finish / free are guaranteed on
 	// every path by scope, never by manual calls on each early return).
 	// =====================================================================
 
@@ -100,8 +98,8 @@ namespace spcmodumar_detail {
 	public:
 		cholmod_env_basic() : started_(false) {
 			started_ = (cholmod_api<_Index>::start(&common_) == 1);
-			common_.print = 0;   // SPCM-F1: suppress CHOLMOD console messages -- failures are
-			                     // reported through the VCP status mapping (D-11), and the
+			common_.print = 0;   // suppress CHOLMOD console messages -- failures are
+			                     // reported through the VCP status mapping, and the
 			                     // base policy is silent on npd; keep observable behaviour
 			                     // aligned across policies.
 		}
@@ -168,17 +166,17 @@ namespace spcmodumar_detail {
 	};
 
 	// =====================================================================
-	// Normative mapping tables (design SS4).  These are the ONLY place the
-	// VCP<->CHOLMOD enum correspondence is defined (G4: single definition).
+	// Normative mapping tables.  These are the ONLY place the
+	// VCP<->CHOLMOD enum correspondence is defined (single definition).
 	// =====================================================================
 
 	// VCP ordering -> Common->method[0].ordering constant.
-	//   natural            -> CHOLMOD_NATURAL                      (D-6)
+	//   natural            -> CHOLMOD_NATURAL
 	//   amd / auto_select  -> CHOLMOD_AMD  (auto resolved to amd BEFORE this
-	//                         map by the caller; D-3, pure AMD, nmethods=1)
+	//                         map by the caller; pure AMD, nmethods=1)
 	//   rcm                -> CHOLMOD_GIVEN (user perm = VCP rcm via
-	//                         cholmod_analyze_p; D-4)
-	//   nested_dissection  -> CHOLMOD_NESDIS                        (D-5)
+	//                         cholmod_analyze_p)
+	//   nested_dissection  -> CHOLMOD_NESDIS
 	// Returns false for an unresolved / unknown enum (caller must have
 	// resolved auto_select already; a false return is a caller bug ->
 	// internal_error, same convention as the native kernel dispatch).
@@ -200,13 +198,13 @@ namespace spcmodumar_detail {
 		}
 	}
 
-	// VCP method -> Common->supernodal constant (D-8).
+	// VCP method -> Common->supernodal constant.
 	//   auto_select          -> CHOLMOD_AUTO
 	//   simplicial_uplooking -> CHOLMOD_SIMPLICIAL (forced)
 	// Every other input value returns false and is rejected as
 	// invalid_options by the caller.  In particular the enum value
-	// `supernodal` (the D-9 pure addition) is a method_used RECORDING value
-	// only -- it is NOT accepted as an input method (design SS4 lists
+	// `supernodal` is a method_used RECORDING value
+	// only -- it is NOT accepted as an input method (there are
 	// exactly two input methods; unmapped input -> invalid_options, the
 	// same convention as the native kernel's default branch).
 	inline bool chol_method_to_cholmod_(
@@ -218,11 +216,11 @@ namespace spcmodumar_detail {
 		case sparse_chol_method::simplicial_uplooking:
 			cholmod_supernodal = CHOLMOD_SIMPLICIAL; return true;
 		default:
-			return false;   // incl. supernodal-as-input (D-9)
+			return false;   // incl. supernodal-as-input
 		}
 	}
 
-	// CHOLMOD outcome -> VCP status (D-11 / design SS4 second table).
+	// CHOLMOD outcome -> VCP status.
 	// To be called AFTER cholmod_factorize with the final Common->status and
 	// L->minor.  n / minor are size_t on the CHOLMOD side.
 	//   status == CHOLMOD_OK, minor == n          -> success
@@ -230,11 +228,11 @@ namespace spcmodumar_detail {
 	//                                                failure_at = minor
 	//   anything else (negative status: memory, invalid, not-installed...)
 	//                                             -> internal_error
-	// The D-5 refinement (NESDIS on a Partition-less build ->
+	// The refinement (NESDIS on a Partition-less build ->
 	// CHOLMOD_NOT_INSTALLED -> invalid_options) is applied by the caller at
 	// the analyze stage, before this map is reached.
 	// inconclusive_pivot_test is NEVER produced on the delegation path
-	// (double-only, D-11; stated in the contract).
+	// (double-only; stated in the contract).
 	template <typename _Index>
 	inline sparse_chol_status map_cholmod_outcome_(
 		const int common_status, const std::size_t minor, const std::size_t n,
@@ -252,17 +250,17 @@ namespace spcmodumar_detail {
 	}
 
 	// =====================================================================
-	// Delegation body (SPCM-1; design SS2, FIXED pipeline order 1..8).
+	// Delegation body (FIXED pipeline order 1..8).
 	//
 	// Called by spcmodumar::policy_chol_with_info_impl; A arrives finalized
 	// and square (the non-virtual outer's guarantee).  Runtime failure is a
 	// status; this function itself throws only through the vcp core helpers
-	// it calls (misuse contract) -- the caller wraps it in the P3 net.
+	// it calls (misuse contract) -- the caller wraps it in a final catch-all net.
 	//
-	// Self-contained correctness (design G4): the delegate is not trusted --
-	//   * the VCP certified symmetry check runs BEFORE delegation (D-10),
+	// Self-contained correctness: the delegate is not trusted --
+	//   * the VCP certified symmetry check runs BEFORE delegation,
 	//   * the rcm permutation is bijection-verified before sending AND the
-	//     L->Perm read-back is bijection-verified after (D-4),
+	//     L->Perm read-back is bijection-verified after,
 	//   * the returned factor is structurally checked (lower-triangular,
 	//     ascending rows) at the boundary copy.
 	// =====================================================================
@@ -280,15 +278,15 @@ namespace spcmodumar_detail {
 		out.ordering_used = opt.ordering;
 		out.method_used   = opt.method;
 
-		// out parameters are valid only on success (D-3, base contract)
+		// out parameters are valid only on success (base contract)
 		L.resize(0, 0);
 		perm.clear();
 
 		const Index n = A.rowsize();
 
-		// ---- 1. options check -> invalid_options (design SS2-1) ----------
+		// ---- 1. options check -> invalid_options -------------------------
 		// pd_tol != 0: CHOLMOD has no corresponding knob; rejected explicitly
-		// instead of silently ignored (D-7).  The default 0 is accepted.
+		// instead of silently ignored.  The default 0 is accepted.
 		if (opt.pd_tol != 0.0) {
 			out.status = sparse_chol_status::invalid_options;
 			return out;
@@ -296,14 +294,14 @@ namespace spcmodumar_detail {
 		int cm_supernodal = CHOLMOD_AUTO;
 		if (!chol_method_to_cholmod_(opt.method, cm_supernodal)) {
 			// unmapped input method, incl. `supernodal` (recording-only
-			// value, D-9) and unknown enum values.
+			// value) and unknown enum values.
 			out.status = sparse_chol_status::invalid_options;
 			return out;
 		}
 		sparse_chol_ordering resolved = opt.ordering;
 		switch (opt.ordering) {
 		case sparse_chol_ordering::auto_select:
-			resolved = sparse_chol_ordering::amd;   // D-3: pure AMD, reported
+			resolved = sparse_chol_ordering::amd;   // pure AMD, reported
 			break;
 		case sparse_chol_ordering::natural:
 		case sparse_chol_ordering::rcm:
@@ -316,11 +314,11 @@ namespace spcmodumar_detail {
 			return out;
 		}
 		out.ordering_used = resolved;
-		// D-5 (Partition absence -> invalid_options) is a RUNTIME detection
+		// Partition absence (-> invalid_options) is a RUNTIME detection
 		// in CHOLMOD 5.x (no CHOLMOD_HAS_PARTITION macro): it is applied at
 		// the analyze stage below via CHOLMOD_NOT_INSTALLED.
 
-		// ---- 2. input validation, CSC form, index-range guard (SS2-2, D-13) ----
+		// ---- 2. input validation, CSC form, index-range guard ------------------
 		// spmats -> full CSC via the same conversion helper as the native
 		// dispatch (spmats_chol_impl.hpp).  NOTE (recorded): the
 		// spumar_convert.hpp asset (umfpack_csc_view) is an UMFPACK-shaped
@@ -334,13 +332,13 @@ namespace spcmodumar_detail {
 		}
 		if (C.values.size() > static_cast<std::size_t>(
 			std::numeric_limits<Index>::max())) {
-			// index-range guard of the API (D-13): n
+			// index-range guard of the API: n
 			// fits by construction (checked >= 0 above); nnz is guarded here.
 			out.status = sparse_chol_status::invalid_input;
 			return out;
 		}
 
-		// ---- 3. VCP certified symmetry check (SS2-3, D-10) ---------------
+		// ---- 3. VCP certified symmetry check -----------------------------
 		if (opt.check_symmetry) {
 			if (!sparse_chol_detail::sparse_chol_symmetry_certified_<double, Index>(
 				n, C.col_ptr, C.row_ind, C.values, opt.symmetry_tol)) {
@@ -349,7 +347,7 @@ namespace spcmodumar_detail {
 			}
 		}
 
-		// ---- 4. structural-empty scan (SS2-4; same status mapping as the
+		// ---- 4. structural-empty scan (same status mapping as the
 		//         native kernel: not_positive_definite + structural_empty_at,
 		//         failure_at stays -1) ------------------------------------
 		{
@@ -365,7 +363,7 @@ namespace spcmodumar_detail {
 
 		// ---- trivial n == 0 short-circuit --------------------------------
 		// CHOLMOD 5.2 rejects an empty view with NULL value array ("invalid
-		// xtype or dtype", measured during SPCM-1), so the empty problem is
+		// xtype or dtype"), so the empty problem is
 		// answered before delegation: success with empty outputs, method_used
 		// = simplicial_uplooking (base-kernel parity: the native pipeline
 		// reports the resolved simplicial method for n = 0).
@@ -378,7 +376,7 @@ namespace spcmodumar_detail {
 			return out;
 		}
 
-		// ---- 5. ordering preparation (SS2-5) -----------------------------
+		// ---- 5. ordering preparation -------------------------------------
 		int cm_ordering = CHOLMOD_NATURAL;
 		if (!chol_ordering_to_cholmod_(resolved, cm_ordering)) {
 			out.status = sparse_chol_status::internal_error;   // caller bug
@@ -387,8 +385,8 @@ namespace spcmodumar_detail {
 		std::vector<Index> rcm_perm;
 		if (resolved == sparse_chol_ordering::rcm) {
 			// VCP rcm on the SAME full pattern the native kernel uses
-			// (SS5.5: the ordering builder symmetrizes internally), then the
-			// send-side bijection verification (D-4).
+			// (the ordering builder symmetrizes internally), then the
+			// send-side bijection verification.
 			rcm_perm = sparse_lu_rcm_ordering<Index>(n, C.col_ptr, C.row_ind);
 			if (!sparse_chol_detail::sparse_chol_verify_permutation_<Index>(
 				n, rcm_perm)) {
@@ -413,10 +411,10 @@ namespace spcmodumar_detail {
 			}
 		}
 
-		// ---- 6. CHOLMOD delegation (SS2-6) -------------------------------
+		// ---- 6. CHOLMOD delegation ---------------------------------------
 		// Lower-triangle CSC (r >= c only; strictly-upper stored entries are
-		// ignored, same read scope as the native numeric stage, SS1.2) for
-		// the stype = -1 view (D-13).
+		// ignored, same read scope as the native numeric stage) for
+		// the stype = -1 view.
 		std::vector<Index>  lo_ptr(static_cast<std::size_t>(n) + 1u, 0);
 		std::vector<Index>  lo_ind;
 		std::vector<double> lo_val;
@@ -442,9 +440,9 @@ namespace spcmodumar_detail {
 			return out;
 		}
 		cholmod_common* cm = env.common();
-		cm->final_ll   = 1;               // D-12: LL' forced (simplicial LDL'
+		cm->final_ll   = 1;               // LL' forced (simplicial LDL'
 		                                  // converted; supernodal is LL' natively)
-		cm->supernodal = cm_supernodal;   // D-8
+		cm->supernodal = cm_supernodal;
 		cm->nmethods   = 1;               // single method, no fallback chain
 		cm->method[0].ordering = cm_ordering;
 
@@ -457,7 +455,7 @@ namespace spcmodumar_detail {
 		Aview.nz = 0;
 		Aview.x = static_cast<void*>(lo_val.empty() ? static_cast<double*>(0) : lo_val.data());
 		Aview.z = 0;
-		Aview.stype  = -1;                // symmetric, LOWER stored (D-13)
+		Aview.stype  = -1;                // symmetric, LOWER stored
 		Aview.itype  = api::itype();
 		Aview.xtype  = CHOLMOD_REAL;
 		Aview.dtype  = CHOLMOD_DOUBLE;
@@ -474,7 +472,7 @@ namespace spcmodumar_detail {
 		if (Lf.get() == 0 || cm->status < CHOLMOD_OK) {
 			if (resolved == sparse_chol_ordering::nested_dissection &&
 				cm->status == CHOLMOD_NOT_INSTALLED) {
-				// D-5: NESDIS requested on a Partition-less CHOLMOD build --
+				// NESDIS requested on a Partition-less CHOLMOD build --
 				// explicit, notifying refusal (never #error).
 				out.status = sparse_chol_status::invalid_options;
 				return out;
@@ -485,14 +483,14 @@ namespace spcmodumar_detail {
 
 		const int fac_rc = api::factorize(&Aview, Lf.get(), cm);
 
-		// method_used: what ACTUALLY ran (D-8/D-9), from L->is_super.  Read
+		// method_used: what ACTUALLY ran, from L->is_super.  Read
 		// right after factorize -- the extraction below converts the factor
 		// to simplicial and would destroy this bit.
 		out.method_used = (Lf.get()->is_super != 0)
 			? sparse_chol_method::supernodal
 			: sparse_chol_method::simplicial_uplooking;
 
-		// ---- 7. status / minor mapping (SS2-7, D-11) ---------------------
+		// ---- 7. status / minor mapping -----------------------------------
 		Index failure_at = -1;
 		const sparse_chol_status mapped = map_cholmod_outcome_(
 			cm->status, Lf.get()->minor, static_cast<std::size_t>(n), failure_at);
@@ -508,7 +506,7 @@ namespace spcmodumar_detail {
 			return out;
 		}
 
-		// ---- success: perm read-back + verification (D-4) ----------------
+		// ---- success: perm read-back + verification ----------------------
 		std::vector<Index> perm_out(static_cast<std::size_t>(n));
 		{
 			const native_index* p = static_cast<const native_index*>(Lf.get()->Perm);
@@ -525,7 +523,7 @@ namespace spcmodumar_detail {
 			return out;
 		}
 
-		// ---- factor extraction (D-12): simplicial / packed / monotonic
+		// ---- factor extraction: simplicial / packed / monotonic
 		// LL', then CSC copy-out ------------------------------------------
 		if (api::to_simplicial_ll(Lf.get(), cm) == 0 ||
 			cm->status < CHOLMOD_OK) {

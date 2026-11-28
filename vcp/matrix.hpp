@@ -41,15 +41,15 @@
 #include <vcp/vcp_converter.hpp>
 
 namespace vcp {
-	// SPC-2: forward declaration only. matrix.hpp must NOT include
-	// spmatrix.hpp (design SPC-2_design.md S2-2): every use of spmatrix in
+	// Forward declaration only. matrix.hpp must NOT include
+	// spmatrix.hpp: every use of spmatrix in
 	// the sparse-to-dense operator= below is a dependent expression whose
 	// names resolve at instantiation time, and any translation unit that
 	// instantiates it necessarily includes spmatrix.hpp itself.  No default
 	// argument here -- spmatrix.hpp declares it.
 	template <typename _T, class _P> class spmatrix;
 
-	// SUB-1: block-write proxy (defined after matrix below).
+	// Block-write proxy (defined after matrix below).
 	template <typename _T, class _P> class matrix_block;
 
 	template <typename _T, class _P = mats2< _T >> class matrix : protected _P {
@@ -111,8 +111,8 @@ namespace vcp {
 		}
 
 	private:
-		// SPC-2: value-conversion helper for the sparse-to-dense operator=
-		// below (directive §4).  Same scalar type: plain assignment (does
+		// Value-conversion helper for the sparse-to-dense operator=
+		// below.  Same scalar type: plain assignment (does
 		// not rely on an identity vcp::convert overload).  Different
 		// scalar type: delegate to the vcp::convert scalar layer
 		// (point->point widening exact / narrowing nearest, ->interval
@@ -123,7 +123,7 @@ namespace vcp {
 		          typename std::enable_if<!std::is_same<_S, _S2>::value, int>::type = 0>
 		static void convert_value_(const _S2& x, _S& y) { vcp::convert(x, y); }
 
-		// SUB-1: selector validation/normalization for the write proxy
+		// Selector validation/normalization for the write proxy
 		// (matrix_block).  Conditions, order and message text mirror
 		// mats::submat exactly (the read path keeps its own identical
 		// checks inside mats::submat itself, which is deliberately left
@@ -189,13 +189,12 @@ namespace vcp {
 		}
 
 	public:
-		// SPC-2: sparse-to-dense conversion assignment
-		// (design SPC-2_design.md v1.0 S2-1..S2-3).
+		// Sparse-to-dense conversion assignment.
 		// Densifies A: O(rowsize*columnsize) memory.  Only fires on an
 		// explicit assignment statement; does not participate in implicit
 		// conversions (no converting constructor is provided).
-		// A is read through an as_csr()/as_csc() copy only (finalize
-		// policy category 4): the source is never modified, a finalized
+		// A is read through an as_csr()/as_csc() copy only:
+		// the source is never modified, a finalized
 		// CSC source is read as CSC to avoid the O(nnz log nnz) re-sort,
 		// and an unfinalized (COO) source is normalized on the copy.
 		// Complexity O(rows*cols + nnz).
@@ -256,7 +255,7 @@ namespace vcp {
 				return this->v[i + this->row*j];
 			}
 		}
-		// MATS-N64-C: 64-bit flat (linear) element access. Same semantics as the
+		// 64-bit flat (linear) element access. Same semantics as the
 		// one-argument operator() (no range check, v[k] directly, no 'R' special
 		// case), but the index type is vcp::index_t so that k > INT_MAX is reachable.
 		_T& operator [] (const vcp::index_t k) {
@@ -272,18 +271,18 @@ namespace vcp {
 			return A;
 		}
 
-		// SUB-1: const operator() sugar -- pure forwarding to submatrix
+		// const operator() sugar -- pure forwarding to submatrix
 		// (single implementation).  Selector grammar is mats::submat's
 		// (0-based): {} whole axis, {i} single index, {a,b} CLOSED range
 		// a..b (both ends included -- NOT half-open), {a,s,b} stride
 		// a, a+s, ... while <= b; invalid selectors throw vcp::index_error.
-		// Return-type rule (S11): bare ints only = element (_T, A(i,j));
+		// Return-type rule: bare ints only = element (_T, A(i,j));
 		// ANY braced selector = submatrix: A({1},{2}), A(1,{2}), A({1},2)
 		// are 1x1 matrices, A(1,2) is the element.
 		matrix< _T, _P > operator () (const std::initializer_list<int>& list1, const std::initializer_list<int>& list2) const {
 			return this->submatrix(list1, list2);
 		}
-		// mixed forms (S11): the int is wrapped as the single selector {i}
+		// mixed forms: the int is wrapped as the single selector {i}
 		matrix< _T, _P > operator () (const int i, const std::initializer_list<int>& list2) const {
 			return this->submatrix({i}, list2);
 		}
@@ -291,7 +290,7 @@ namespace vcp {
 			return this->submatrix(list1, {j});
 		}
 
-		// SUB-1 Phase W: the non-const forms return the block-write proxy
+		// The non-const forms return the block-write proxy
 		// (matrix_block, defined after this class): A({..},{..}) = B
 		// (same-type matrix, block assignment) or = scalar (fill).
 		// Selector validation happens HERE, at proxy construction.
@@ -304,7 +303,7 @@ namespace vcp {
 		int elementsize()const {
 			if (this->n > static_cast<vcp::index_t>(2147483647)) {
 				vcp::throw_error<vcp::dimension_error>(
-					"elementsize(): n exceeds INT_MAX; use within-INT_MAX matrices or await 64-bit accessor (n = ", this->n, ")");
+					"elementsize(): n exceeds INT_MAX and cannot be returned as int (n = ", this->n, ")");
 			}
 			return static_cast<int>(this->n);
 		}
@@ -593,7 +592,7 @@ namespace vcp {
 			B.powmmB(A);
 			return std::move(B);
 		}
-		// RES-1: an int exponent keeps the scalar type's exact pow(x, int)
+		// An int exponent keeps the scalar type's exact pow(x, int)
 		// (kv::interval / dd / mpfr / affine / complex); see mats::powmi.
 		// Non-template, so pow(A, 2) prefers it over the _Tm template;
 		// pow(A, 2.0), pow(A, 2L) etc. still take the template (powms).
@@ -945,14 +944,13 @@ namespace vcp {
 		}
 	};
 
-	// SUB-1: block-write proxy returned by the non-const
+	// Block-write proxy returned by the non-const
 	// matrix::operator()({..},{..}) and the mixed int/list forms.
 	// Holds a reference to the parent and the NORMALIZED selectors only;
 	// selector validation is completed at proxy construction
 	// (vcp::index_error), and operator= validates the right-hand-side
 	// dimensions BEFORE any element is written, so a throwing assignment
-	// leaves the parent untouched.  Supported operations (SUB-1_design.md
-	// v1.1 §3):
+	// leaves the parent untouched.  Supported operations:
 	//   proxy = matrix<_T,_P>  -- block assignment.  The right-hand side is
 	//                             materialized into a temporary FIRST, so
 	//                             aliased/overlapping assignments such as
@@ -974,7 +972,7 @@ namespace vcp {
 
 		matrix_block(const matrix_block&) = default;
 
-		// block assignment (right-hand side materialized first, S6)
+		// block assignment (right-hand side materialized first)
 		matrix_block& operator=(const matrix< _T, _P >& B) {
 			if (B.rowsize() != rn_ || B.columnsize() != cn_) {
 				vcp::throw_error<vcp::dimension_error>(
@@ -1033,7 +1031,7 @@ namespace vcp {
 		bool cfull_;
 	};
 
-	// SUB-1: out-of-line definitions of the proxy-returning operator()
+	// Out-of-line definitions of the proxy-returning operator()
 	// overloads (declared inside matrix; matrix_block must be complete
 	// here).  The mixed forms wrap the int as the single selector {i}.
 	template <typename _T, class _P>
@@ -1186,7 +1184,7 @@ namespace vcp {
 		std::vector< bool >::const_reference operator () (const int i) const {
 			return this->v[i];
 		}
-		// MATS-N64-C: 64-bit flat element access (same semantics as operator()(int)).
+		// 64-bit flat element access (same semantics as operator()(int)).
 		std::vector< bool >::reference operator [] (const vcp::index_t k) {
 			return this->v[static_cast<std::size_t>(k)];
 		}
@@ -1213,7 +1211,7 @@ namespace vcp {
 		int elementsize()const {
 			if (this->n > static_cast<vcp::index_t>(2147483647)) {
 				vcp::throw_error<vcp::dimension_error>(
-					"elementsize(): n exceeds INT_MAX; use within-INT_MAX matrices or await 64-bit accessor (n = ", this->n, ")");
+					"elementsize(): n exceeds INT_MAX and cannot be returned as int (n = ", this->n, ")");
 			}
 			return static_cast<int>(this->n);
 		}

@@ -1,36 +1,34 @@
 // vcp/bfem/sv/vfe_space.hpp
-// Phase 5d (Scott-Vogelius parts): vfe_function and vfe_space<D,T,P,SP>
-// (V1, SV-2) -- the component-major vector-valued wrapper of fe_space, plus
+// Scott-Vogelius parts: vfe_function and vfe_space<D,T,P,SP>
+// -- the component-major vector-valued wrapper of fe_space, plus
 // the detail scatter plumbing (vfe_scatter) reused by sv_assemble.
 //
-// Conforms to: SV external design v0.2 (section 3) and
-//              SV internal design v0.2 (section 5).
-//
-// Component-major numbering (SV-2, normative): with N = scalar ndof(m), the
+// Component-major numbering (normative): with N = scalar ndof(m), the
 // global dof of component d, scalar dof i is d * N + i.
 //
-// Lifetime / thread contract (v0.2, B-4): vfe_space wraps the scalar fe_space
+// Lifetime / thread contract: vfe_space wraps the scalar fe_space
 // BY REFERENCE and does not own it; the referee must outlive the vfe_space
 // (caller's responsibility). The thread model is one with the referee: no
 // concurrent calls across vfe_space instances wrapping the SAME fe_space
 // (instance duplication must duplicate the fe_space as well).
 //
-// Geometry note (recorded supplement to the v0.2 sketch): the frozen fe_space
-// exposes no per-element geometry, so vfe_space -- exactly like the frozen
+// Geometry note: fe_space
+// exposes no per-element geometry, so vfe_space -- exactly like
 // broken_space -- receives the mesh at construction and computes its own
 // element geometries once (one division per element inside
 // element_geometry::from_vertices; no division appears in this file). The
-// K-style free assemblers of sv_assemble.hpp borrow vfe_space::geometry(e)
-// the same way the RT K functions borrow broken_space::geometry(e).
+// free assemblers of sv_assemble.hpp borrow vfe_space::geometry(e)
+// the same way the free functions of rt_assemble.hpp borrow
+// broken_space::geometry(e).
 //
-// This header is new phase-5d code; no frozen file is touched. The scatter
-// plumbing below reuses the frozen Y2 kernels and coo_buffer; it adds no new
-// scatter skeleton (S-SV-3):
+// The scatter
+// plumbing below reuses the kernels of dofmap.hpp and coo_buffer; it adds no
+// new scatter skeleton:
 //   - sv_offset_dofmap<DM> is a shifted VIEW of a scalar dofmap; the actual
-//     matrix/vector scatter runs through the frozen detail::scatter_matrix /
+//     matrix/vector scatter runs through the detail::scatter_matrix /
 //     detail::scatter_vector identity kernels (dofmap.hpp, pn_family_tag);
 //   - the rectangular two-dofmap identity scatter (broken rows x fe columns
-//     and the (c,d) block form) uses plain buf.push exactly like the frozen
+//     and the (c,d) block form) uses plain buf.push exactly like
 //     K9 assemble_mixed_mass (rt_assemble.hpp) -- no sign multiplication.
 
 #ifndef VCP_BFEM_SV_VFE_SPACE_HPP
@@ -63,7 +61,7 @@ template <int D, typename T, typename P, class SP> class vfe_space;
 // vfe_function<D,T,P>: degree + coefficient column of length D * N(m)
 // (component major). Created only through the vfe_space factories; component
 // extraction / write-back go through vfe_space (which owns the scalar-space
-// linkage, per the B-4 lifetime contract).
+// linkage, per the lifetime contract).
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P = vcp::mats2<T> >
 class vfe_function {
@@ -81,8 +79,8 @@ private:
 
 namespace detail {
 
-// shifted view of a scalar dofmap (vfe_scatter): drives the frozen Y2
-// kernels; the family tag (and therefore the identity/no-sign dispatch) is
+// shifted view of a scalar dofmap (vfe_scatter): drives the
+// kernels of dofmap.hpp; the family tag (and therefore the identity/no-sign dispatch) is
 // inherited from the wrapped dofmap.
 template <typename DM>
 struct sv_offset_dofmap {
@@ -111,7 +109,7 @@ void sv_scatter_rect_identity(const DMR& dmr, int row_off,
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// vfe_space<D, T, P, SP> (V1)
+// vfe_space<D, T, P, SP>
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P = vcp::mats2<T>, class SP = vcp::spmats<T> >
 class vfe_space {
@@ -124,7 +122,7 @@ public:
     vfe_space(const mesh<D, T>& msh, fe_space<D, T, P, SP>& scalar)
         : scalar_(&scalar), nv_(msh.num_vertices()), nt_(msh.num_elements()),
           geom_() {
-        bfem_scalar_traits<T>::require();   // C-1 contract (L4, additive)
+        bfem_scalar_traits<T>::require();   // scalar contract check
         if (scalar.num_elements() != msh.num_elements())
             vcp::throw_error<vcp::invalid_argument>(
                 "bfem::vfe_space: fe_space is not built from this mesh");
@@ -138,7 +136,7 @@ public:
         }
     }
 
-    // the wrapped scalar space (non-owning reference, B-4)
+    // the wrapped scalar space (non-owning reference)
     fe_space<D, T, P, SP>& scalar() const { return *scalar_; }
     int num_elements() const { return nt_; }
     int num_vertices() const { return nv_; }
@@ -149,7 +147,7 @@ public:
 
     int ndof(int m) const { return D * scalar_->ndof(m); }
 
-    // component-major global numbering (SV-2): d * N + i
+    // component-major global numbering: d * N + i
     int global_dof(int d, int i, int m) const {
         const int N = scalar_->ndof(m);
         if (d < 0 || d >= D)
@@ -186,13 +184,12 @@ public:
         return out;
     }
 
-    // ---- PF-1 L2-3: load (f_c, psi_i) per component, component-major ----
-    // Runs L2-1 (fe_space::load(poly_field, m)) on the wrapped scalar space
+    // ---- load (f_c, psi_i) per component, component-major ----
+    // Runs fe_space::load(poly_field, m) on the wrapped scalar space
     // for each component and places component c at rows [c*N, (c+1)*N)
-    // (SV-2 numbering, the same convention as the sv_assemble vector
+    // (component-major numbering, the same convention as the sv_assemble vector
     // assemblers); is_zero() components are skipped and their block stays
-    // zero. The array argument keeps the call a single load per field
-    // (design section 2, rule 5).
+    // zero. The array argument keeps the call a single load per field.
     vcp::matrix<T, P> load(const std::array<poly_field<D, T>, D>& f,
                            int m) const {
         const int N = scalar_->ndof(m);
@@ -240,7 +237,7 @@ public:
     }
 
 private:
-    fe_space<D, T, P, SP>* scalar_;                          // non-owning (B-4)
+    fe_space<D, T, P, SP>* scalar_;                          // non-owning
     int nv_, nt_;
     std::vector<element_geometry<D, T> > geom_;
 };

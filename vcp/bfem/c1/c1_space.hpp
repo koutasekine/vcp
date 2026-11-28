@@ -1,31 +1,27 @@
 // vcp/bfem/c1/c1_space.hpp
-// Phase 6 (2D C1 Argyris family): the global layer c1_space<D=2,T,P,SP> --
+// 2D C1 Argyris family: the global layer c1_space<D=2,T,P,SP> --
 // H-A (full P^k vocabulary + eval_grad / eval_hess), H-B (the Delta residual
 // system), c1 interpolation and c1_elevate (DOF re-interpolation).
 //
-// Conforms to: C1 external design v0.2 (sections 4, 5, 6) and
-//              C1 internal design v0.2 (section 6).
-//
-// Construction order (B-4): topology -> edge cache (fail-fast BEFORE the
+// Construction order: topology -> edge cache (fail-fast BEFORE the
 // per-edge division on uncertified |t_e|^2) -> element geometries (fail-fast
 // on degenerate elements; one division per element). The per-program T
-// division count of a c1_space therefore settles at n_t + n_e (S-C1-2).
+// division count of a c1_space therefore settles at n_t + n_e.
 //
 // Assembly: the fe_space skeleton is reused verbatim -- element-order
 // accumulation, detail::coo_buffer deterministic combination,
 // detail::spm_adapter build, SP lazy realization; scatter/gather run the
-// FROZEN Y2 general (signed) kernels driven by c1_dofmap
-// (general_family_tag). No matrix-weighted scatter exists (C1-4 / S-C1-5);
+// general (signed) kernels of dofmap.hpp driven by c1_dofmap
+// (general_family_tag). No matrix-weighted scatter exists;
 // all geometry mixing is closed inside the element layer (c1_element_op).
 //
 // H-B: laplacian_field supplies Delta u_h as a broken P_{k-2} field -- the
 // splice point for the user's correction-term quadrature (the bfem side
-// integrates polynomials only; see the responsibility split of external
-// design section 1). laplacian_residual_sq is the K8/RG6-style convenience
+// integrates polynomials only). laplacian_residual_sq is the convenience
 // scalar || Delta u_h + f(u_h) ||^2.
 //
-// c1_elevate (C1-10): vertex DOFs are degree-independent functionals and
-// are COPIED (never re-evaluated -- verified by counting in C-T7); edge and
+// c1_elevate: vertex DOFs are degree-independent functionals and
+// are COPIED (never re-evaluated); edge and
 // interior DOFs are exactly re-interpolated per element through the
 // partial closed-form inverse of M_T.
 
@@ -94,10 +90,10 @@ public:
         : mesh_(msh), k_(k), topo_(), edge_cache_(), dmaps_(), geom_(),
           op_(), buf_(), loc_(), uloc_(), vloc_(), wloc_(), rloc_(), cws_(),
           gbuf_(), hatbuf_() {
-        bfem_scalar_traits<T>::require();   // C-1 contract (L4, additive)
+        bfem_scalar_traits<T>::require();   // the scalar contract
         detail::c1_check_k(k, "c1_space");
         topo_ = detail::mesh_topology2::build(msh);
-        // edge cache FIRST (B-4: |t_e|^2 certification precedes everything;
+        // edge cache FIRST (|t_e|^2 certification precedes everything;
         // one division per edge)
         edge_cache_ = detail::c1_edge_inv_tsq(msh, topo_);
         geom_.reserve(static_cast<std::size_t>(topo_.nt));
@@ -124,7 +120,7 @@ public:
         assert(ed >= 0 && ed < topo_.num_edges());
         return edge_cache_[static_cast<std::size_t>(ed)];
     }
-    // family degrees m are >= the base degree (AX-C1-3: m < k is rejected)
+    // family degrees m are >= the base degree (m < k is rejected)
     const c1_dofmap& dofs(int m) {
         if (m < k_)
             vcp::throw_error<vcp::invalid_argument>("bfem::c1_space::dofs: m < base degree");
@@ -159,7 +155,7 @@ public:
         const int nloc = dm.local_size();
         int nrun = 1;
         std::vector<detail::coo_buffer<T> > tbuf;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -201,7 +197,7 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         buf_.append_all(tbuf, nrun);
 #else
         for (int e = 0; e < topo_.nt; ++e) {
@@ -224,7 +220,7 @@ catch (...) {
         const int nc = dmb.local_size();
         int nrun = 1;
         std::vector<detail::coo_buffer<T> > tbuf;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -265,7 +261,7 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         buf_.append_all(tbuf, nrun);
 #else
         for (int e = 0; e < topo_.nt; ++e) {
@@ -290,7 +286,7 @@ catch (...) {
         const int nloc = dm.local_size();
         int nrun = 1;
         std::vector<detail::coo_buffer<T> > tbuf;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -337,7 +333,7 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         buf_.append_all(tbuf, nrun);
 #else
         for (int e = 0; e < topo_.nt; ++e) {
@@ -443,7 +439,7 @@ catch (...) {
         const int nloc = dm.local_size();
         int nrun = 1;
         std::vector<detail::coo_buffer<T> > tbuf;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -485,7 +481,7 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         buf_.append_all(tbuf, nrun);
 #else
         for (int e = 0; e < topo_.nt; ++e) {
@@ -506,7 +502,7 @@ catch (...) {
         const int nloc = dm.local_size();
         int nrun = 1;
         std::vector<detail::coo_buffer<T> > tbuf;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -548,7 +544,7 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         buf_.append_all(tbuf, nrun);
 #else
         for (int e = 0; e < topo_.nt; ++e) {
@@ -577,7 +573,7 @@ catch (...) {
         const int nc = dm.local_size();
         int nrun = 1;
         std::vector<detail::coo_buffer<T> > tbuf;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -618,7 +614,7 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         buf_.append_all(tbuf, nrun);
 #else
         for (int e = 0; e < topo_.nt; ++e) {
@@ -716,7 +712,7 @@ catch (...) {
         return out;
     }
 
-    // ---- c1_elevate (C1-10): vertex DOFs copied, the rest re-interpolated --
+    // ---- c1_elevate: vertex DOFs copied, the rest re-interpolated --
     function_type elevate(const function_type& u, int m) {
         validate_fn(u);
         const int k = u.degree();

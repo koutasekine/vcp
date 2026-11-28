@@ -47,8 +47,8 @@
 #ifndef VBLAS_RDLAPACK_CHOL_HPP
 #define VBLAS_RDLAPACK_CHOL_HPP
 
-// Cholesky 分解 routine (丸めモード指定付き)．
-// reference LAPACK 3.12.1 の dpotf2/dpotrf2/dpotrf/dpotrs/dposv/dpotri を移植．
+// Cholesky factorization routines (with a specified rounding mode).
+// Ported from dpotf2/dpotrf2/dpotrf/dpotrs/dposv/dpotri of reference LAPACK 3.12.1.
 
 #include "rdlapack_lu.hpp"
 
@@ -56,7 +56,7 @@
 
 namespace vcp {
 
-// Cholesky 分解 (unblocked)
+// Cholesky factorization (unblocked)
 inline int rdpotf2(const char uplo, const int n, double* A, const int lda, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
@@ -106,7 +106,7 @@ inline int rdpotf2(const char uplo, const int n, double* A, const int lda, const
 	return 0;
 }
 
-// Cholesky 分解 (recursive)
+// Cholesky factorization (recursive)
 inline int rdpotrf2(const char uplo, const int n, double* A, const int lda, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
@@ -149,7 +149,7 @@ inline int rdpotrf2(const char uplo, const int n, double* A, const int lda, cons
 	return 0;
 }
 
-// Cholesky 分解 (blocked)
+// Cholesky factorization (blocked)
 inline int rdpotrf(const char uplo, const int n, double* A, const int lda, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
@@ -203,7 +203,7 @@ inline int rdpotrf(const char uplo, const int n, double* A, const int lda, const
 	return 0;
 }
 
-// Cholesky 分解を使った連立一次方程式の求解 (A は rdpotrf の出力)
+// Solve a system of linear equations using the Cholesky factorization (A is the output of rdpotrf)
 inline int rdpotrs(const char uplo, const int n, const int nrhs, const double* A, const int lda,
 	double* B, const int ldb, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -228,7 +228,7 @@ inline int rdpotrs(const char uplo, const int n, const int nrhs, const double* A
 	return 0;
 }
 
-// 対称正定値の連立一次方程式 A*X = B の求解 (driver)
+// Solve the symmetric positive definite system of linear equations A*X = B (driver)
 inline int rdposv(const char uplo, const int n, const int nrhs, double* A, const int lda,
 	double* B, const int ldb, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -245,7 +245,7 @@ inline int rdposv(const char uplo, const int n, const int nrhs, double* A, const
 	return info;
 }
 
-// 対称正定値行列の逆行列 (A は rdpotrf の出力)
+// Inverse of a symmetric positive definite matrix (A is the output of rdpotrf)
 inline int rdpotri(const char uplo, const int n, double* A, const int lda, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (!detail::option_is(uplo, 'U') && !detail::option_is(uplo, 'L')) {

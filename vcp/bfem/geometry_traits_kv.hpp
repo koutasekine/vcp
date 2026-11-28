@@ -1,6 +1,5 @@
 // vcp/bfem/geometry_traits_kv.hpp
-// Layer 2: opt-in geometry_traits specialization for kv::interval<F>
-// (L2 external design v0.3, section 3.2 / internal design 2.3).
+// Layer 2: opt-in geometry_traits specialization for kv::interval<F>.
 //
 // sup(det) < 0 -> -1, inf(det) > 0 -> +1, otherwise (0 enclosed) the element
 // is not verifiable and degenerate_element is thrown -- an unverifiable

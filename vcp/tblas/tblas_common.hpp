@@ -32,13 +32,13 @@
 #ifndef TBLAS_TBLAS_COMMON_HPP
 #define TBLAS_TBLAS_COMMON_HPP
 
-// tblas (template BLAS) の共通基盤．
-// - 要素型 T の要件 (R1: 値セマンティクス / T(int) 構築 / + - * 単項- == != ,
-//   R2: 除算, R3: 順序比較, R4: ADL の abs / sqrt) は docs/kernels/tblas.md 参照
-// - 丸めモードは一切扱わない (vblas/rdblas との最大の違い)
-// - 行列は column-major，index は 0-based
-// - OpenMP が有効な場合，演算量が閾値を超える独立 loop のみ並列化する
-//   (T の演算が thread-safe な値計算であることを前提とする)
+// Common foundation of tblas (template BLAS).
+// - For the requirements on the element type T (R1: value semantics / construction T(int) / + - * unary- == != ,
+//   R2: division, R3: order comparison, R4: abs / sqrt by ADL), see docs/kernels/tblas.md
+// - The rounding mode is not handled at all (the largest difference from vblas/rdblas)
+// - Matrices are column-major, indices are 0-based
+// - When OpenMP is enabled, only independent loops whose operation count exceeds the threshold are parallelized
+//   (assuming that the arithmetic of T is a thread-safe value computation)
 
 #include <algorithm>
 #include <cmath>
@@ -50,7 +50,7 @@
 #include <vcp/error.hpp>
 #include <vcp/vblas/rdblas.hpp>
 
-// --- tblas-layer OpenMP guard (SLU-K1F, mirrors spmats SS6.1 / ldbase) ---
+// --- tblas-layer OpenMP guard (mirrors spmats / ldbase) ---
 // VCP_NOMP             : global kill switch (implies VCP_TBLAS_NOMP)
 // VCP_TBLAS_NOMP       : tblas-layer kill switch
 // VCP_TBLAS_USE_OPENMP : 0/1, the ONLY symbol implementation code tests
@@ -66,7 +66,7 @@
 #  define VCP_TBLAS_USE_OPENMP 0
 #endif
 
-// OpenMP 並列化を発動するスカラー演算回数の閾値 (T の 1 演算が重い型を想定して低め)
+// Threshold on the number of scalar operations that triggers OpenMP parallelization (set low, assuming types for which one operation of T is heavy)
 #ifndef TBLAS_OMP_THRESHOLD
 #define TBLAS_OMP_THRESHOLD 20000.0
 #endif
@@ -82,18 +82,18 @@ inline void tblas_error(const char* message) {
 #endif
 }
 
-// BLAS の option 文字比較 (lsame 相当，target は大文字で渡す)
+// Comparison of a BLAS option character (the equivalent of lsame; target is passed in upper case)
 inline bool option_is(const char option, const char target) {
 	return option == target || option == target + ('a' - 'A');
 }
 
-// 増分 incx の vector の先頭 index (BLAS の負増分規約)
+// Leading index of a vector with increment incx (the BLAS convention for negative increments)
 inline int vec_start(const int n, const int inc) {
 	return inc > 0 ? 0 : (n - 1) * (-inc);
 }
 
-// packed 格納の列先頭 offset (upper: 列 j は AP[j(j+1)/2] から，
-// lower: 列 j は AP[jn - j(j-1)/2] から)
+// Offset of the beginning of a column in packed storage (upper: column j starts at AP[j(j+1)/2],
+// lower: column j starts at AP[jn - j(j-1)/2])
 inline std::size_t packed_offset_upper(const int j) {
 	return static_cast<std::size_t>(j) * (j + 1) / 2;
 }
@@ -102,7 +102,7 @@ inline std::size_t packed_offset_lower(const int n, const int j) {
 	return static_cast<std::size_t>(j) * n - static_cast<std::size_t>(j) * (j - 1) / 2;
 }
 
-// 演算量 ops が閾値を超えたら OpenMP 並列化する (if 句用)
+// Parallelize with OpenMP when the operation count ops exceeds the threshold (for the if clause)
 inline bool use_parallel(const double ops) {
 #if VCP_TBLAS_USE_OPENMP
 	return ops >= TBLAS_OMP_THRESHOLD;
@@ -112,7 +112,7 @@ inline bool use_parallel(const double ops) {
 #endif
 }
 
-// OpenMP 無効時にも compile できるようにする shim
+// shim that lets the code compile even when OpenMP is disabled
 inline int region_threads() {
 #if VCP_TBLAS_USE_OPENMP
 	return omp_get_num_threads();
@@ -129,7 +129,7 @@ inline int region_thread_id() {
 #endif
 }
 
-// y(leny, incy 付き) := beta*y (beta==0 は exact 0 埋め: BLAS 規約で y は読まない)
+// y(leny, with incy) := beta*y (beta==0 is an exact zero fill: by the BLAS convention y is not read)
 template <typename T>
 inline void scale_vector(const int leny, const T& beta, T* y, const int incy) {
 	if (leny <= 0 || beta == T(1)) {
@@ -149,14 +149,14 @@ inline void scale_vector(const int leny, const T& beta, T* y, const int incy) {
 	}
 }
 
-// C(m x n, ldc 付き) := beta*C (beta==0 は exact 0 埋め，beta==1 は何もしない)
+// C(m x n, with ldc) := beta*C (beta==0 is an exact zero fill, beta==1 does nothing)
 template <typename T>
 inline void scale_matrix(const int m, const int n, const T& beta, T* C, const int ldc) {
 	if (m <= 0 || n <= 0 || beta == T(1)) {
 		return;
 	}
 	const bool zero = (beta == T(0));
-	{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+	{ // capture exceptions thrown inside the OpenMP region
 	std::atomic<bool> omp_caught(false);
 	std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -182,17 +182,17 @@ inline void scale_matrix(const int m, const int n, const T& beta, T* C, const in
 		}
 	}
 	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-	} // OMP-E1
+	} // end of the exception-capturing block
 }
 
-// 三角部分のみ C := beta*C (beta==0 は exact 0 埋め)
+// C := beta*C on the triangular part only (beta==0 is an exact zero fill)
 template <typename T>
 inline void scale_triangle(const bool upper, const int n, const T& beta, T* C, const int ldc) {
 	if (n <= 0 || beta == T(1)) {
 		return;
 	}
 	const bool zero = (beta == T(0));
-	{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+	{ // capture exceptions thrown inside the OpenMP region
 	std::atomic<bool> omp_caught(false);
 	std::exception_ptr omp_eptr;
 #if VCP_TBLAS_USE_OPENMP
@@ -220,10 +220,10 @@ inline void scale_triangle(const bool upper, const int n, const T& beta, T* C, c
 		}
 	}
 	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-	} // OMP-E1
+	} // end of the exception-capturing block
 }
 
-// 対称行列 (uplo の三角のみ格納) を full dense (n x n 連続) に展開する (copy のみ)
+// Expand a symmetric matrix (only the uplo triangle is stored) into full dense (n x n contiguous) (copy only)
 template <typename T>
 inline void expand_symmetric(const bool upper, const int n, const T* A, const int lda, T* dst) {
 	for (int j = 0; j < n; j++) {
@@ -249,7 +249,7 @@ inline void expand_symmetric(const bool upper, const int n, const T* A, const in
 	}
 }
 
-// 三角行列を 0 詰め (unit diag は 1) の full dense (n x n 連続) に展開する (copy のみ)
+// Expand a triangular matrix into zero-padded (unit diag is 1) full dense (n x n contiguous) (copy only)
 template <typename T>
 inline void expand_triangular(const bool upper, const bool nounit, const int n, const T* A, const int lda, T* dst) {
 	for (int j = 0; j < n; j++) {

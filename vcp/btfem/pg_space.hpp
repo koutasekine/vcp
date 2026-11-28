@@ -1,17 +1,14 @@
 // vcp/btfem/pg_space.hpp
-// btfem T4-T12: pg_space<D,T,P,SP> -- the fully discrete Petrov-Galerkin space
-// V_k^q (x) S_h^n on a bfem fe_space: st_poly factories, matrix-group factors
-// (T6), time-dependent coefficient terms (T7), nonlinear scheme material (T8),
-// initial errors (T9), range enclosures (T10), sections / evaluation (T4).
-//
-// Conforms to: BT-1 external design v1.1 (sections 5.2, 6, 6.1-6.5) and
-//              BT-1 internal design v1.0 (sections 5.3, 5.4, 6, 8).
+// pg_space<D,T,P,SP> -- the fully discrete Petrov-Galerkin space
+// V_k^q (x) S_h^n on a bfem fe_space: st_poly factories, matrix-group factors,
+// time-dependent coefficient terms, nonlinear scheme material,
+// initial errors, range enclosures, sections / evaluation.
 //
 // Accumulation order (normative): sub-interval l -> element e -> time rank
 // sigma -> local indices; COO duplicates combined by bfem coo_buffer::combine.
-// Same input, single thread: bit reproducible. The OpenMP path (bfem L3
+// Same input, single thread: bit reproducible. The OpenMP path (bfem
 // model: persistent per-thread element_op + workspace + coo_buffers,
-// thread-order concatenation) parallelizes the element loop of the T7 matrix
+// thread-order concatenation) parallelizes the element loop of the matrix
 // terms (weighted_dt_mass_terms, space-time convection_dt_terms); the
 // sub-interval and sigma loops and the vector / scalar paths are sequential.
 // No division appears in this header.
@@ -54,7 +51,7 @@ namespace vcp {
 namespace btfem {
 
 namespace detail {
-// per-thread assembly workspace of the OpenMP element loops (bfem L3 model:
+// per-thread assembly workspace of the OpenMP element loops (bfem model:
 // one element_op + local scratch + COO buffers per thread; persistent across
 // calls so that repeated assembly allocates nothing from the second call on)
 template <int D, typename T, typename P>
@@ -79,8 +76,8 @@ public:
     typedef bfem::fe_space<D, T, P, SP> space_type;
     typedef bfem::fe_function<D, T, P> section_type;
 
-    // Vh: the spatial space (not owned; must outlive the pg_space, D-6)
-    // msh: the mesh Vh was built from (not owned; poly_field::restrict_to, D-7)
+    // Vh: the spatial space (not owned; must outlive the pg_space)
+    // msh: the mesh Vh was built from (not owned; poly_field::restrict_to)
     // tm : the time mesh (copied)
     pg_space(space_type& Vh, const bfem::mesh<D, T>& msh, const time_mesh<T>& tm)
         : Vh_(&Vh), msh_(&msh), tm_(tm), tspaces_(), op_(), ws_(),
@@ -90,7 +87,7 @@ public:
             vcp::throw_error<vcp::invalid_argument>("btfem::pg_space: mesh and fe_space element counts differ");
     }
 
-    // ---- T12 accessors ----
+    // ---- accessors ----
     space_type& space() { return *Vh_; }
     const bfem::mesh<D, T>& mesh_ref() const { return *msh_; }
     const time_mesh<T>& time_mesh_ref() const { return tm_; }
@@ -101,7 +98,7 @@ public:
         return tspaces_.insert(std::make_pair(key, time_space<T>(tm_, q, bc))).first->second;
     }
 
-    // ---- factories and vector conversion (external 5.2) ----
+    // ---- factories and vector conversion ----
     function_type zero_function(int q, time_bc bc, int n) {
         function_type u = make_fn(q, bc, n);
         u.C_.zeros(u.mt_, u.nx_);
@@ -134,7 +131,7 @@ public:
         return v;
     }
 
-    // ---- T6: matrix-group factors, trial = test = V_k^q (x) S_h^n ----
+    // ---- matrix-group factors, trial = test = V_k^q (x) S_h^n ----
     term_type A(int q, int n) { return term_type(T(1), time_dofs(q, time_bc_zero_left).template stiffness<P>(), Vh_->mixed_mass(n, n)); }
     term_type M(int q, int n) { return term_type(T(1), time_dofs(q, time_bc_zero_left).template mass<P>(), Vh_->stiffness(n)); }
     term_type B(int q, int n) { return term_type(T(1), time_dofs(q, time_bc_zero_left).template dt_mass<P>(), Vh_->stiffness(n)); }
@@ -150,7 +147,7 @@ public:
                 yy(a, b) = y(a, 0) * y(b, 0);
         return term_type(T(1), yy, Vh_->mixed_mass(n, n));
     }
-    // rows = V_k^q (bc_zero_left), cols = the time space of ubar; nbar == n (D-3)
+    // rows = V_k^q (bc_zero_left), cols = the time space of ubar; nbar == n
     term_type A_mixed(int q, int n, const function_type& ubar) {
         validate(ubar);
         require_same_space_degree(ubar, n, "A_mixed");
@@ -166,7 +163,7 @@ public:
         return term_type(T(1), Vt.template mixed_dt_mass<P>(Vtb), Vh_->stiffness(n));
     }
 
-    // ---- T7: (w phi_j, dt phi_i), w = fprime[ubar]; m (sdeg + 1) terms in (l, sigma) order ----
+    // ---- (w phi_j, dt phi_i), w = fprime[ubar]; m (sdeg + 1) terms in (l, sigma) order ----
     std::vector<term_type> weighted_dt_mass_terms(const bfem::poly1<T>& fprime,
                                                   const function_type& ubar, int q, int n) {
         validate(ubar);
@@ -228,7 +225,7 @@ public:
         return terms;
     }
 
-    // ---- T8: vectors over the test dofs of V_k^q (x) S_h^n ----
+    // ---- vectors over the test dofs of V_k^q (x) S_h^n ----
     // (g(ubar), dt phi_i)
     vcp::matrix<T, P> load_dt(const bfem::poly1<T>& g, const function_type& ubar, int q, int n) {
         validate(ubar);
@@ -310,7 +307,7 @@ public:
         return F;
     }
 
-    // ---- T4 operations (external 5.2) ----
+    // ---- sections / evaluation ----
     // spatial section at the node tau_l (l = 0..m): a block row copy, no evaluation
     section_type section_at_node(const function_type& u, int l) {
         validate(u);
@@ -375,7 +372,7 @@ public:
         detail::st_gather(u_loc_, u.C_, Vtb, l, Vh_->dofs(u.n_), e);
         return detail::st_eval(u_loc_, tau, lam, ws_);
     }
-    // T10: coefficient hull (enclosure of the range; bound_traits<T>)
+    // coefficient hull (enclosure of the range; bound_traits<T>)
     bfem::range_pair<T> range(const function_type& u) const {
         validate(u);
         bfem::range_pair<T> acc;
@@ -389,7 +386,7 @@ public:
             }
         return acc;
     }
-    // T10: hull of the local tensor coefficients of f(ubar) over all (l, e)
+    // hull of the local tensor coefficients of f(ubar) over all (l, e)
     bfem::range_pair<T> range_composed(const bfem::poly1<T>& f, const function_type& ubar) {
         validate(ubar);
         const time_space<T>& Vtb = time_dofs(ubar.q_, ubar.bc_);
@@ -422,7 +419,7 @@ public:
         return out;
     }
 
-    // ---- T9: initial errors ||u0 - ubar(t_0)||^2 (L2 and H_0^1 seminorm) ----
+    // ---- initial errors ||u0 - ubar(t_0)||^2 (L2 and H_0^1 seminorm) ----
     T initial_error_sq_l2(const bfem::fe_function<D, T, P>& u0, const function_type& ubar) {
         section_type diff = initial_diff(u0, ubar);
         return Vh_->inner(diff, diff);
@@ -485,7 +482,7 @@ private:
         if (ubar.n_ != n) {
             std::string msg("btfem::pg_space::");
             msg += where;
-            msg += ": ubar space degree != n (D-3; use elevate_space)";
+            msg += ": ubar space degree != n (use elevate_space)";
             vcp::throw_error<vcp::invalid_argument>(msg);
         }
     }
@@ -513,13 +510,13 @@ private:
         return out;
     }
     // element loop of weighted_dt_mass_terms for one l: compose once per
-    // element, scatter row sigma into buf_[sigma] (internal 6.1)
+    // element, scatter row sigma into buf_[sigma]
     void weighted_rows_loop(const bfem::poly1<T>& fprime, const function_type& ubar,
                             const time_space<T>& Vtb, const bfem::dofmap<D>& dmb,
                             const bfem::dofmap<D>& dm, int l, int n, int nt, int N, int sdeg) {
 #if VCP_BFEM_USE_OPENMP
         int nrun = 1;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -560,7 +557,7 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         merge_threads(nrun, sdeg + 1);
 #else
         for (int e = 0; e < nt; ++e) {
@@ -583,7 +580,7 @@ catch (...) {
         for (int d = 0; d < D; ++d) dmbs[static_cast<std::size_t>(d)] = &Vh_->dofs(b[static_cast<std::size_t>(d)].n_);
 #if VCP_BFEM_USE_OPENMP
         int nrun = 1;
-        { // OMP-E1: capture exceptions thrown inside the OpenMP region
+        { // capture exceptions thrown inside the OpenMP region
         std::atomic<bool> omp_caught(false);
         std::exception_ptr omp_eptr;
 #pragma omp parallel
@@ -627,7 +624,7 @@ catch (...) {
 }
         }
         if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-        } // OMP-E1
+        } // end of the exception-capturing block
         merge_threads(nrun, qb + 1);
 #else
         for (int e = 0; e < nt; ++e) {

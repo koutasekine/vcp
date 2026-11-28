@@ -1,10 +1,9 @@
 // vcp/bfem/mesh.hpp
-// Layer 3: mesh<D,T> (H1) -- thin value type: vertex coordinates in T plus
+// Layer 3: mesh<D,T> -- thin value type: vertex coordinates in T plus
 // the element-node connectivity.
 //
-// Conforms to: L3 external design v0.2 (section 3.1).
-// Checks are index bounds only (X1); orientation is NOT normalized (L2
-// accepts both orientations); overlap/coverage is an input contract.
+// Checks are index bounds only; orientation is NOT normalized (the
+// element geometry accepts both orientations); overlap/coverage is an input contract.
 
 #ifndef VCP_BFEM_MESH_HPP
 #define VCP_BFEM_MESH_HPP

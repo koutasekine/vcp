@@ -32,9 +32,9 @@
 #ifndef VBLAS_RMATMUL_COMMON_HPP
 #define VBLAS_RMATMUL_COMMON_HPP
 
-// rmatmul_avx512 / rmatmul_avx2 / rmatmul_neon / rmatmul_nosimd の
-// instruction set に依存しない共通部分 (CPU/cache 検出，blocking 決定，
-// micro-panel packing)．SIMD kernel 本体は各 backend header に置く．
+// The common part of rmatmul_avx512 / rmatmul_avx2 / rmatmul_neon / rmatmul_nosimd
+// that does not depend on the instruction set (CPU/cache detection, blocking decision,
+// micro-panel packing). The SIMD kernels themselves are placed in each backend header.
 
 #include <algorithm>
 #include <cfenv>
@@ -51,8 +51,8 @@
 
 #if defined(__APPLE__)
 #include <sys/sysctl.h>
-// <sys/sysctl.h> が取り込む <sys/param.h> の関数形式マクロが
-// ユーザコード (kv::hwround::roundup() など) と衝突するため解除する
+// The function-like macros of <sys/param.h>, which <sys/sysctl.h> pulls in,
+// collide with user code (kv::hwround::roundup() and so on), so they are undefined here.
 #if defined(roundup)
 #undef roundup
 #endif
@@ -68,7 +68,7 @@ namespace vblas_rmatmul_common_detail {
 
 constexpr int MATRIX_BYTES = 8;
 
-// cache 検出に失敗した場合に用いる固定 block size
+// fixed block sizes used when the cache detection fails
 constexpr int FALLBACK_KC = 160;
 constexpr int FALLBACK_MC = 128;
 constexpr int FALLBACK_COLUMN_TILE = 128;
@@ -85,8 +85,8 @@ struct CpuInfo {
 	long long l3_bytes;
 	int logical_threads;
 	int omp_max_threads;
-	// L2 を共有する CPU 数．x86 では同一 core 上の hyper-thread 数と一致し，
-	// Apple Silicon では cluster 内で L2 を共有する core 数になる．
+	// Number of CPUs that share an L2. On x86 it equals the number of hyper-threads on one core, and
+	// on Apple Silicon it is the number of cores that share an L2 within a cluster.
 	int l2_shared_cpus;
 };
 
@@ -166,7 +166,7 @@ inline long long parse_cache_size(const std::string& value) {
 	return number;
 }
 
-// "0-1" や "0,8" 形式の cpu list から CPU 数を数える
+// Count the number of CPUs in a cpu list of the form "0-1" or "0,8".
 inline int parse_cpu_list_count(const std::string& text) {
 	int count = 0;
 	std::string::size_type pos = 0;
@@ -208,7 +208,7 @@ inline long long sysctl_value(const char* name) {
 inline CpuInfo detect_cpu_info() {
 	CpuInfo info = {0, 0, 0, std::max(1, vblas_omp_detail::num_procs()), std::max(1, vblas_omp_detail::max_threads()), 1};
 
-	// Linux: sysfs から cache 構成を読む
+	// Linux: read the cache configuration from sysfs
 	bool l2_shared_found = false;
 	for (int index = 0; index < 16; index++) {
 		const std::string base = "/sys/devices/system/cpu/cpu0/cache/index" + std::to_string(index) + "/";
@@ -239,8 +239,8 @@ inline CpuInfo detect_cpu_info() {
 		}
 	}
 
-	// L2 の shared_cpu_list が読めない場合は hyper-thread sibling 数で代用する
-	// (per-core L2 の x86 では両者は一致する)
+	// If the shared_cpu_list of L2 cannot be read, use the number of hyper-thread siblings instead
+	// (the two are equal on x86 with a per-core L2).
 	if (!l2_shared_found) {
 		std::string siblings;
 		if (read_first_line("/sys/devices/system/cpu/cpu0/topology/thread_siblings_list", siblings)) {
@@ -248,7 +248,7 @@ inline CpuInfo detect_cpu_info() {
 		}
 	}
 
-	// macOS (Apple Silicon): sysctl から cache 構成を読む
+	// macOS (Apple Silicon): read the cache configuration from sysctl
 	if (info.l1d_bytes <= 0) {
 		long long l1 = sysctl_value("hw.perflevel0.l1dcachesize");
 		if (l1 <= 0) {
@@ -262,7 +262,7 @@ inline CpuInfo detect_cpu_info() {
 			l2 = sysctl_value("hw.l2cachesize");
 		}
 		info.l2_bytes = l2;
-		// Apple Silicon の L2 は cluster 内の複数 core で共有される
+		// The L2 of Apple Silicon is shared by several cores within a cluster.
 		const long long cpus_per_l2 = sysctl_value("hw.perflevel0.cpusperl2");
 		if (cpus_per_l2 > 0) {
 			info.l2_shared_cpus = static_cast<int>(cpus_per_l2);
@@ -382,9 +382,9 @@ inline Blocking finish_blocking(Blocking b, const int m, const int k) {
 	return sanitize_blocking<MR, NR>(b);
 }
 
-// B micro-panel (kc*NR) が L1d の約 1/2 に収まるように kc を決める．
-// kc が大きいほど C への蓄積パス回数 (n/kc) が減り C のメモリ往復が減る．
-// L1d が検出できない場合は固定値 FALLBACK_KC に退避する．
+// Choose kc so that a B micro-panel (kc*NR) fits in about 1/2 of L1d.
+// The larger kc is, the fewer the accumulation passes into C (n/kc) and the fewer the memory round trips of C.
+// If L1d cannot be detected, fall back to the fixed value FALLBACK_KC.
 inline int cache_based_kc(const CpuInfo& info, const int nr) {
 	if (info.l1d_bytes <= 0) {
 		return clamp_rounded_block(FALLBACK_KC, 64, 512, nr);
@@ -394,22 +394,22 @@ inline int cache_based_kc(const CpuInfo& info, const int nr) {
 	return clamp_rounded_block(static_cast<int>(budget / per_k), 64, 512, nr);
 }
 
-// packed A block (mc*kc) が L2 の約 1/2 に収まるように mc を決める
-// (残りは B column tile と C の通過分に充てる)．
-// L2 が検出できない場合は固定値 FALLBACK_MC に退避する．
+// Choose mc so that a packed A block (mc*kc) fits in about 1/2 of L2
+// (the rest is left for the B column tile and the part of C that passes through).
+// If L2 cannot be detected, fall back to the fixed value FALLBACK_MC.
 inline int cache_based_mc(const CpuInfo& info, const int kc, const int mr) {
 	if (info.l2_bytes <= 0) {
 		return clamp_rounded_block(FALLBACK_MC, mr, 1024, mr);
 	}
-	// L2 を複数 CPU で共有する構成 (hyper-thread や Apple Silicon の
-	// cluster 共有 L2) では，共有 CPU 数で budget を分割する
+	// In a configuration where several CPUs share an L2 (hyper-threads, or the
+	// cluster-shared L2 of Apple Silicon), divide the budget by the number of sharing CPUs.
 	const long long budget_doubles = info.l2_bytes / 2LL / MATRIX_BYTES / std::max(1, info.l2_shared_cpus);
 	return clamp_rounded_block(static_cast<int>(budget_doubles / kc), mr, 1024, mr);
 }
 
-// B column tile (kc*column_tile) が L2 の約 1/4 に収まるように決める．
-// 縦長行列で B の通過回数が増えすぎないよう下限は NR*8 とする．
-// L2 が検出できない場合は固定値 FALLBACK_COLUMN_TILE に退避する．
+// Choose the B column tile (kc*column_tile) so that it fits in about 1/4 of L2.
+// The lower bound is NR*8 so that the number of passes over B does not grow too large for a tall matrix.
+// If L2 cannot be detected, fall back to the fixed value FALLBACK_COLUMN_TILE.
 inline int cache_based_column_tile(const CpuInfo& info, const int kc, const int nr) {
 	if (info.l2_bytes <= 0) {
 		return clamp_rounded_block(FALLBACK_COLUMN_TILE, nr * 8, 512, nr);
@@ -418,11 +418,11 @@ inline int cache_based_column_tile(const CpuInfo& info, const int kc, const int 
 	return clamp_rounded_block(static_cast<int>(budget_doubles / kc), nr * 8, 512, nr);
 }
 
-// packed B group (kc*nc_group, 全 thread で共有) が最外殻 cache の約 1/2 に
-// 収まるように決める．全 thread の packed A block (threads*mc*kc) が同じ
-// cache を占有するため，その分を budget から除く．
-// L3 が無い構成 (Apple Silicon など) は L2 合計で代用し，
-// どちらも検出できない場合は固定値 FALLBACK_NC_GROUP に退避する．
+// Choose the packed B group (kc*nc_group, shared by all threads) so that it fits in about 1/2 of
+// the outermost cache. The packed A blocks of all threads (threads*mc*kc) occupy the same
+// cache, so that amount is removed from the budget.
+// In a configuration without L3 (Apple Silicon and so on), the total of L2 is used instead, and
+// if neither can be detected, fall back to the fixed value FALLBACK_NC_GROUP.
 inline int cache_based_nc_group(const CpuInfo& info, const int kc, const int mc, const int column_tile, const int threads, const int nr) {
 	long long outer = info.l3_bytes;
 	if (outer <= 0) {
@@ -460,13 +460,13 @@ inline Blocking select_blocking(const int m, const int n, const int k) {
 		return finish_blocking<MR, NR>(Blocking{MR, std::max(NR, n), std::max(NR, k), NR, direct_threads, PARALLEL_2D, true}, m, k);
 	}
 
-	// cache size と thread 数のみから block size を導出する (環境特化の分岐は置かない)
+	// Derive the block sizes only from the cache sizes and the number of threads (no environment-specific branches).
 	const int kc = cache_based_kc(info, NR);
 	const int mc = cache_based_mc(info, kc, MR);
 	const int column_tile = cache_based_column_tile(info, kc, NR);
 	const int nc_group = cache_based_nc_group(info, kc, mc, column_tile, threads, NR);
 
-	// m 方向の block 数が thread 数以上なら m 方向のみの並列で負荷分散できる
+	// If the number of blocks in the m direction is at least the number of threads, parallelization in the m direction alone balances the load.
 	const ParallelMode mode = ceil_div(m, std::max(MR, mc)) >= std::max(1, threads) ? PARALLEL_M_ONLY : PARALLEL_2D;
 	return finish_blocking<MR, NR>(Blocking{mc, kc, nc_group, column_tile, threads, mode, false}, m, k);
 }
@@ -525,10 +525,10 @@ inline void reset_rounding_mode(const int rounding) {
 	std::fesetround(rounding);
 }
 
-// A block (mb x pb) を MR 行の micro-panel 単位で連続配置に pack する．
+// Pack an A block (mb x pb) into a contiguous layout in units of micro-panels of MR rows.
 // layout: packed[(ir/MR)*(MR*pb) + p*MR + i]
-// kernel が A を stride MR の完全連続 load で読めるようにし，
-// 大きな leading dimension による L1 set 競合を避ける．端数行は 0 詰め．
+// This lets the kernel read A with fully contiguous loads of stride MR and
+// avoids L1 set conflicts caused by a large leading dimension. The leftover rows are zero-padded.
 template<int MR>
 inline void pack_a_micro(
 	const int m,
@@ -568,9 +568,9 @@ inline void pack_a_micro(
 	}
 }
 
-// B panel (pb x nb) を NR 列の micro-panel 単位で連続配置に pack する．
+// Pack a B panel (pb x nb) into a contiguous layout in units of micro-panels of NR columns.
 // layout: packed[(jr/NR)*(pb*NR) + p*NR + j]
-// kernel が B を stride NR の単一連続 stream で読めるようにする．端数列は 0 詰め．
+// This lets the kernel read B as a single contiguous stream of stride NR. The leftover columns are zero-padded.
 template<int NR>
 inline void pack_b_micro_parallel(
 	const int n,

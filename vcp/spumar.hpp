@@ -4,7 +4,7 @@
 // VCP Library is licensed under the BSD 3 - clause "New" or "Revised" License
 //
 // ---------------------------------------------------------------------------
-// License note (summary; full text: docs/spmatrix.md, "外部ライブラリのライセンスに関する注意"):
+// License note (summary; full text: docs/spmatrix.md, the section on the licenses of the external libraries):
 //  1. This header itself is BSD; it delegates to external backends whose
 //     licenses are: UMFPACK = GPL-2.0-or-later, AMD = BSD-3-Clause,
 //     ARPACK-NG = BSD.
@@ -13,34 +13,33 @@
 //     to the GPL; check the license texts before redistribution.
 // ---------------------------------------------------------------------------
 //
-// spumar.hpp — external-delegation sparse policy (UMFPACK + ARPACK),
-// design: sandbox/docs/design/spumar_design_v1.1.md.
+// spumar.hpp -- external-delegation sparse policy (UMFPACK + ARPACK).
 //
 //   template <typename _Index> class spumar_basic : public spmats<double, _Index>
 //   typedef spumar_basic<std::int64_t> spumar;
-//   usage: vcp::spmatrix<double, vcp::spumar>   (T = double ONLY, B-3)
+//   usage: vcp::spmatrix<double, vcp::spumar>   (T = double ONLY)
 //
-// Overrides six virtual _impl replacement points (design §1.1a; NVI
+// Overrides six virtual _impl replacement points (NVI
 // discipline; the non-virtual outers are never overridden):
-//   1.  policy_lss_with_info_impl               (UMFPACK, this file; SPU-0)
+//   1.  policy_lss_with_info_impl               (UMFPACK, this file)
 //   1b. policy_lss_multi_with_info_impl         (UMFPACK, one factorization)
-//   2.  policy_lu_with_info_impl                (UMFPACK get_numeric; SPU-1)
+//   2.  policy_lu_with_info_impl                (UMFPACK get_numeric)
 //   2b. policy_lu_factorize_with_info_impl      (handle; factors of #2)
-//   3.  policy_eigs_with_info_impl              (ARPACK; SPU-2)
-//   4.  policy_generalized_eigs_with_info_impl  (ARPACK mode 3; SPU-3)
+//   3.  policy_eigs_with_info_impl              (ARPACK)
+//   4.  policy_generalized_eigs_with_info_impl  (ARPACK mode 3)
 // Everything else (LDL, inertia, LU consumers, mul, strict shells) runs the
-// base spmats<double> implementation unchanged — in particular LDL / inertia
+// base spmats<double> implementation unchanged -- in particular LDL / inertia
 // have NO external oracle in this configuration and use the (slower) own
 // code even through spumar.
 //
-// Dependency isolation (G4 / B-2): this header includes the external
+// Dependency isolation: this header includes the external
 // <suitesparse/umfpack.h> (via spumar_base/spumar_umfpack.hpp) and requires
 // linking -lumfpack.  No vcp core header includes this file; code that does
 // not opt in builds and runs without UMFPACK/ARPACK installed.
 //
 // Thread safety: set_default_options() mutates a process-global default and
 // last_delegate_info is a mutable diagnostic cache written from const
-// methods — NEITHER is thread-safe.  Do not call spumar policy methods on
+// methods -- NEITHER is thread-safe.  Do not call spumar policy methods on
 // the same object from multiple threads, and do not race
 // set_default_options() against spumar construction.
 
@@ -67,11 +66,11 @@
 namespace vcp {
 namespace spumar_detail {
 
-	// ---- exact-operator evaluation helpers (B-4 / P-6) -------------------
+	// ---- exact-operator evaluation helpers -------------------
 	// These mirror the base dispatch-layer formulas (spmats_eigs.hpp helpers
 	// 13/14/16) so that the residual fields of the result are computed under
 	// the SAME definitions as the base solvers.  They are diagnostics: the
-	// verdict is ARPACK's (EIG-T1 T-9c).
+	// verdict is ARPACK's.
 
 	inline double vec_norm2_(const std::vector<double>& v) {
 		double s = 0.0;
@@ -79,7 +78,7 @@ namespace spumar_detail {
 		return std::sqrt(s);
 	}
 
-	// ||A||_F — base helper 13 mirror
+	// ||A||_F -- base helper 13 mirror
 	template <typename _Index>
 	inline double mat_frob_norm_(const vcp::spmats<double, _Index>& A) {
 		vcp::spmats<double, _Index> C = A.as_csr();
@@ -89,7 +88,7 @@ namespace spumar_detail {
 		return std::sqrt(s);
 	}
 
-	// real eigenpair: ||A v - lambda v||_2 — base helper 14 mirror
+	// real eigenpair: ||A v - lambda v||_2 -- base helper 14 mirror
 	template <typename _Index>
 	inline double pair_residual_abs_(const vcp::spmats<double, _Index>& A,
 	                                 const double lambda, const std::vector<double>& v) {
@@ -106,7 +105,7 @@ namespace spumar_detail {
 		return abs_res / denom;
 	}
 
-	// generalized pair: ||A v - lambda B v||_2 — base helper 24 mirror
+	// generalized pair: ||A v - lambda B v||_2 -- base helper 24 mirror
 	template <typename _Index>
 	inline double gen_pair_residual_abs_(const vcp::spmats<double, _Index>& A,
 	                                     const vcp::spmats<double, _Index>& B,
@@ -150,16 +149,16 @@ namespace spumar_detail {
 namespace vcp {
 
 	// -----------------------------------------------------------------------
-	// spumar_options (design §1.4, S-2): thin wrapper over the ARPACK ncv
+	// spumar_options: thin wrapper over the ARPACK ncv
 	// knob and the main UMFPACK Control knobs.  Sentinel values mean "leave
 	// the backend default untouched".
 	// -----------------------------------------------------------------------
 	struct spumar_options {
-		// ARPACK subspace dimension ncv; 0 = automatic (design §3 P-1).
+		// ARPACK subspace dimension ncv; 0 = automatic.
 		std::size_t ncv;
 		// UMFPACK Control[UMFPACK_IRSTEP]; negative = UMFPACK default.
 		// Applies to the solve delegation path only (the factor-extraction
-		// path is SCALE_NONE and IR-free by the §C convention, S-3).
+		// path is SCALE_NONE and IR-free by the P A Q = L U convention).
 		long long umf_irstep;
 		// UMFPACK Control[UMFPACK_PIVOT_TOLERANCE]; negative = default.
 		double umf_pivot_tol;
@@ -176,10 +175,10 @@ namespace vcp {
 	}
 
 	// -----------------------------------------------------------------------
-	// spumar_delegate_info (S-5): raw diagnostic cache of the LAST delegated
+	// spumar_delegate_info: raw diagnostic cache of the LAST delegated
 	// call.  Written from const policy methods through a mutable member;
-	// NOT thread-safe.  Raw backend codes are kept in full so that honest
-	// mapping (G5) never loses information.
+	// NOT thread-safe.  Raw backend codes are kept in full so that the
+	// mapping never loses information.
 	// -----------------------------------------------------------------------
 	struct spumar_delegate_info {
 		std::string backend;              // "umfpack" / "arpack" / "" (none)
@@ -189,9 +188,9 @@ namespace vcp {
 		long long umfpack_solve_status;
 		std::vector<double> umfpack_info;     // full Info[UMFPACK_INFO] snapshot
 		std::vector<double> umfpack_control;  // full Control[UMFPACK_CONTROL] used
-		long long arpack_info;            // dsaupd/dnaupd info (SPU-2+)
-		long long arpack_ierr;            // dseupd/dneupd ierr (SPU-2+)
-		std::vector<int> arpack_iparam;   // full iparam snapshot (SPU-2+)
+		long long arpack_info;            // dsaupd/dnaupd info
+		long long arpack_ierr;            // dseupd/dneupd ierr
+		std::vector<int> arpack_iparam;   // full iparam snapshot
 
 		spumar_delegate_info()
 			: umfpack_symbolic_status(0), umfpack_numeric_status(0),
@@ -228,31 +227,31 @@ namespace vcp {
 		typedef spmats<double, _Index> base_type;
 		typedef typename base_type::index_type index_type;
 
-		// Per-object options (design §1.4).  When used through
+		// Per-object options.  When used through
 		// spmatrix<double, vcp::spumar>, the process-wide static default is
 		// copied into muar_opt at construction time (below).
 		spumar_options muar_opt;
 
-		// Raw diagnostics of the last delegated call (S-5; mutable cache,
+		// Raw diagnostics of the last delegated call (mutable cache,
 		// written from const _impl overrides; not thread-safe).
 		mutable spumar_delegate_info last_delegate_info;
 
 		spumar_basic() : base_type(), muar_opt(default_options_ref()) {}
 
-		// SPUM-FIX1 (design §2.1): spmatrix arithmetic and other
+		// spmatrix arithmetic and other
 		// result-returning APIs assign a base spmats<double> value through
-		// `static_cast<_P&>(C) = policy_xxx(...)` [spmatrix.hpp L452 etc.,
+		// `static_cast<_P&>(C) = policy_xxx(...)` [spmatrix.hpp etc.,
 		// 28 lines].  A derived policy needs this base-to-derived assignment
 		// hook, defined as assignment to the base subobject only
-		// (spimats.hpp L238 と同一規律).  muar_opt / last_delegate_info are
-		// NOT touched (design R-1 / R-2, SPI-1 precedent); the implicit copy
+		// (the same discipline as spimats.hpp).  muar_opt / last_delegate_info are
+		// NOT touched; the implicit copy
 		// assignment operator=(const spumar&) remains implicitly defined.
 		spumar_basic& operator=(const base_type& rhs) {
 			base_type::operator=(rhs);
 			return *this;
 		}
 
-		// Process-wide default options (design §1.4; NOT thread-safe).
+		// Process-wide default options (NOT thread-safe).
 		static void set_default_options(const spumar_options& o) {
 			default_options_ref() = o;
 		}
@@ -261,7 +260,7 @@ namespace vcp {
 		}
 
 		// -------------------------------------------------------------------
-		// T = double enforcement (B-3).  spmatrix<T, P> does not check
+		// T = double enforcement.  spmatrix<T, P> does not check
 		// T == P::value_type statically, so the mismatch is caught at the
 		// first element insertion: spmatrix<T, spumar>::add/set forward
 		// their own T here, and any non-double floating-point T fires the
@@ -283,34 +282,34 @@ namespace vcp {
 		}
 
 		// -------------------------------------------------------------------
-		// SPU-M1 (design M1-3 / M1-6 / M1-7): preconditioner (M-付き) entries.
+		// Preconditioner (with-M) entries.
 		// The four member templates below hide the base member templates of
 		// the same signature; the M-less outers (NVI, never overridden) are
 		// re-exposed by the using-declarations.  spcmodumar inherits all of
-		// this unchanged (M1-8).
-		//   routing (M1-6): the fallback window of override #3 plus
+		// this unchanged.
+		//   routing: the fallback window of override #3 plus
 		//     `use_shift == false` (mode 1: OP = A x, no linear solve, so M
 		//     has no use) is delegated to the BASE preconditioner entry
 		//     spmats<double>::policy_eigs_with_info(k, opt, M) (which answers
 		//     unsupported_preconditioner_for_method for non-shift methods);
 		//     the generalized window of override #4 likewise.  Reason in
 		//     last_delegate_info.note.
-		//   OP (M1-4): everything else runs ARPACK mode 3 with
+		//   OP: everything else runs ARPACK mode 3 with
 		//     OP = (A - sigma I)^{-1} (generalized: (A - sigma B)^{-1} B)
 		//     applied by a LEFT-preconditioned GMRES (M.apply) at the RELATIVE
 		//     tolerance opt.tol/10 against the first preconditioned residual
-		//     (gmres_solve relative = true, M1-1), inner_max = min(n, 100),
+		//     (gmres_solve relative = true), inner_max = min(n, 100),
 		//     restart min(n, inner_max), outer inner_max/10 + 1 (the base
 		//     values; gmres_solve counts Arnoldi steps, so max_iter =
 		//     (inner_max/10 + 1) * min(n, inner_max)).  S is applied as a
 		//     product only, never factorized.
-		//   honesty (M1-5): a non-converged inner GMRES or a throwing M.apply
+		//   failures: a non-converged inner GMRES or a throwing M.apply
 		//     cannot stop ARPACK inside OP; it is counted, the best GMRES
 		//     iterate is returned to ARPACK, and after the drive the result
 		//     is converged = false / status = "inner_solve_failed" with empty
 		//     eigenvalues / eigenvectors.  There is NO silent switch to
 		//     UMFPACK.
-		//   record (M1-7): backend = "arpack", note = "user_preconditioner:
+		//   record: backend = "arpack", note = "user_preconditioner:
 		//     inner gmres (relative tol/10)", used_method += "+user_preconditioner",
 		//     linear_solves = GMRES calls, inner_failure_count /
 		//     inner_residual_norm / inner_failure_reason as in the base.
@@ -472,25 +471,25 @@ namespace vcp {
 		}
 
 		// -------------------------------------------------------------------
-		// Override #1 (design §1.1a): linear system solve via UMFPACK.
+		// Override #1: linear system solve via UMFPACK.
 		// Called through the non-virtual outer policy_lss_with_info, which
 		// owns the finalize guarantee; *this arrives finalized.
 		//
-		// Contract (design §2, G5):
+		// Contract:
 		//   - the requested opt.method is NOT dispatched: every request is
 		//     delegated to the UMFPACK direct solve.  result.method keeps
-		//     the REQUESTED value (S-3 spirit: existing result types are
+		//     the REQUESTED value (existing result types are
 		//     not extended); the actual backend is recorded in
 		//     last_delegate_info.
 		//   - UMFPACK defaults are allowed on this path (scaling + iterative
 		//     refinement).  converged is decided by the UMFPACK
 		//     factorization / solve STATUS, exactly as the base
 		//     spmats dispatch_sparse_lu_ decides it from
-		//     fac.info().success (D-7 parity).  opt.tol is the stopping
+		//     fac.info().success.  opt.tol is the stopping
 		//     criterion of the ITERATIVE solvers and is not an acceptance
 		//     criterion for a direct solve, so it is not used here.
-		//     Honesty is preserved by re-evaluating the residual with the
-		//     exact operator (*this) and REPORTING it (report-only): the
+		//     The residual is re-evaluated with the
+		//     exact operator (*this) and REPORTED (report-only): the
 		//     caller judges solution quality from result.residual_norm.
 		//   - status mapping: UMFPACK_OK -> re-evaluate residual;
 		//     WARNING_singular_matrix -> converged = false (x = 0, solve not
@@ -520,11 +519,11 @@ namespace vcp {
 			last_delegate_info.backend = "umfpack";
 			last_delegate_info.note =
 				"backend=umfpack (direct LU solve); requested linear_solver_method delegated as-is; "
-				"converged decided by factorization/solve status (D-7 parity with spmats); "
+				"converged decided by factorization/solve status (same rule as spmats); "
 				"residual re-evaluated with the exact operator and reported (report-only)";
 
 			linear_solve_result<double> result;
-			result.method = opt.method; // requested value preserved (S-3 spirit)
+			result.method = opt.method; // requested value preserved
 			result.iterations = 0;
 
 			const std::size_t n = static_cast<std::size_t>(this->rowsize());
@@ -552,7 +551,7 @@ namespace vcp {
 
 			if (fac_status != UMFPACK_OK) {
 				// WARNING_singular_matrix and every hard error map to a
-				// non-converged result (design §2); solve is not attempted
+				// non-converged result; solve is not attempted
 				// on a singular factorization (its solution would contain
 				// Inf/NaN by the UMFPACK contract).
 				result.x.assign(n, 0.0);
@@ -573,34 +572,36 @@ namespace vcp {
 				return result;
 			}
 
-			// Self re-evaluation (B-4 / G5): residual with the exact operator
+			// Self re-evaluation: residual with the exact operator
 			// *this, reported but NOT used as the verdict.
 			result.x = x;
 			result.solution = x;
 			const double ir_taken = lu.info[UMFPACK_IR_TAKEN];
 			result.iterations = ir_taken > 0.0 ? static_cast<std::size_t>(ir_taken) : 0;
-			// SPUM-CONV: 直接法の合否は分解・求解のステータスで決まる
-			// (基底 spmats の dispatch_sparse_lu_ と同じ D-7 規約)。
-			// opt.tol は反復解法の停止条件であって直接法の受理基準ではない
-			// ため、ここでは使わない。残差フィールドは
-			// set_linear_residual_fields が report-only で埋める
-			// (呼び出し側が result.residual_norm を見る責任を負う —
-			//  spmats が既にその規約。ただし残差が小さいことは解が正確で
-			//  あることを意味しない。悪条件系では残差 4.8e-11 で解の相対
-			//  誤差が 10% に達する例を実測している — SPUM-CONV 設計 §4.6)。
-			// is_finite は防御的な最終ゲート。Inf 残差では実際に発火して
-			// converged = false になる(実測済み)。一方 NaN 残差では
-			// 発火しない: real_norm_value (tsparse_scalar.hpp) の
-			// `v > 0 ? v : 0` が NaN を 0 に丸めるため、NaN は
-			// residual_norm に到達しない(SPUM-CONV 設計 §3.3)。
-			// この NaN 経路は本修正の前後で挙動が同じであり、根治は
-			// tsparse_scalar.hpp 側の別トラック。
+			// Success or failure of the direct method is decided by the
+			// status of the factorization and the solve (the same convention
+			// as dispatch_sparse_lu_ of the base spmats).
+			// opt.tol is a stopping criterion of iterative solvers, not an
+			// acceptance criterion of the direct method, so it is not used
+			// here. The residual fields are filled by
+			// set_linear_residual_fields as report-only
+			// (the caller is responsible for looking at result.residual_norm --
+			//  spmats already follows that convention. However, a small
+			//  residual does not mean that the solution is accurate. For an
+			//  ill-conditioned system, a case was measured in which the
+			//  residual is 4.8e-11 and the relative error of the solution
+			//  reaches 10%).
+			// is_finite is a defensive final gate. For an Inf residual it
+			// actually fires and gives converged = false (measured). For a
+			// NaN residual, on the other hand, it does not fire:
+			// `v > 0 ? v : 0` in real_norm_value (tsparse_scalar.hpp) rounds
+			// NaN to 0, so NaN does not reach residual_norm.
 			vcp::tsparse_solvers::set_linear_residual_fields(result, *this, b);
 			result.converged = vcp::tsparse_scalar::is_finite(result.residual_norm);
 			return result;
 		}
 
-		// SPM-A2: multi-RHS override -- one UMFPACK factorization, one solve per
+		// Multi-RHS override -- one UMFPACK factorization, one solve per
 		// column.  Per-column result fields are built exactly as in the
 		// single-RHS override above (same factorization control, same residual
 		// re-evaluation); last_delegate_info reflects the last column.
@@ -621,7 +622,7 @@ namespace vcp {
 			last_delegate_info.clear();
 			last_delegate_info.backend = "umfpack";
 			last_delegate_info.note =
-				"backend=umfpack (direct LU solve, one factorization shared by all right-hand sides; SPM-A2)";
+				"backend=umfpack (direct LU solve, one factorization shared by all right-hand sides)";
 			if (n == 0) {
 				for (std::size_t c = 0; c < B.size(); c++) { out[c].x.clear(); out[c].solution.clear(); out[c].converged = true; }
 				return out;
@@ -662,23 +663,23 @@ namespace vcp {
 		}
 
 		// -------------------------------------------------------------------
-		// Override #2 (design §1.1a, SPU-1): LU factor extraction via
-		// UMFPACK get_numeric, mapped to the §C (SSC) convention
+		// Override #2: LU factor extraction via
+		// UMFPACK get_numeric, mapped to the P A Q = L U convention
 		// P A Q = L U, p/q new->old, L unit lower (explicit unit diagonal),
 		// U upper, exact zeros not stored, columns ascending.
 		// Called through the non-virtual outer policy_lu_with_info (finalize
 		// guarantee + squareness check); the matrix-form A.lu(L,U,P,Q)
 		// reaches this override through the base default materialization
-		// (delegation chain, design (b)).
+		// (delegation chain).
 		//
-		// Contract (S-3 / design §2):
-		//   - Control[UMFPACK_SCALE] = UMFPACK_SCALE_NONE is FORCED (the §C
+		// Contract:
+		//   - Control[UMFPACK_SCALE] = UMFPACK_SCALE_NONE is FORCED (the P A Q = L U
 		//     form has no scaling); UMFPACK's permutation convention
-		//     (PAQ)[k][l] = A[P[k]][Q[l]] coincides with SSC new->old.
+		//     (PAQ)[k][l] = A[P[k]][Q[l]] coincides with the new->old convention used here.
 		//   - opt.slu.equilibration == true -> unsupported_options WITHOUT
 		//     running the factorization (base-parity entry rejection).
 		//   - SLU-specific knobs (method / ordering) have no UMFPACK
-		//     counterpart: they are ignored but NOT silently — method_used /
+		//     counterpart: they are ignored but NOT silently -- method_used /
 		//     ordering_used echo the REQUEST and last_delegate_info records
 		//     the non-application (existing result types unchanged).
 		//   - status mapping: UMFPACK_OK -> success (after factor checks) /
@@ -687,7 +688,7 @@ namespace vcp {
 		//     raw codes kept in last_delegate_info.
 		//   - L arrives from UMFPACK in row (CSR) form and is transposed
 		//     into CSC by a counting pass (ascending rows by construction);
-		//     exact zeros are dropped on both factors (§C storage rule).
+		//     exact zeros are dropped on both factors (storage rule of the convention).
 		// -------------------------------------------------------------------
 		virtual lu_extract_result<double, _Index> policy_lu_with_info_impl(
 			spmats<double, _Index>& L, spmats<double, _Index>& U,
@@ -695,8 +696,8 @@ namespace vcp {
 			const lu_extract_options<double>& opt) const override
 		{
 			lu_extract_result<double, _Index> out;
-			out.method_used = opt.slu.method;     // request echoed (S-3)
-			out.ordering_used = opt.slu.ordering; // request record (S-3)
+			out.method_used = opt.slu.method;     // request echoed
+			out.ordering_used = opt.slu.ordering; // request record
 
 			// out parameters are valid only on success (base contract)
 			L.resize(0, 0);
@@ -707,10 +708,10 @@ namespace vcp {
 			last_delegate_info.clear();
 			last_delegate_info.backend = "umfpack";
 			last_delegate_info.note =
-				"backend=umfpack; SLU knobs (method/ordering) have no UMFPACK counterpart and were NOT applied "
-				"(method_used/ordering_used echo the request); SCALE_NONE forced (§C)";
+				"backend=umfpack; the sparse LU options (method/ordering) have no UMFPACK counterpart and were NOT applied "
+				"(method_used/ordering_used echo the request); SCALE_NONE forced";
 
-			// P-5 parity: reject equilibration at the entry, factorization
+			// Base parity: reject equilibration at the entry, factorization
 			// not attempted.
 			if (opt.slu.equilibration) {
 				out.status = sparse_lu_extract_status::unsupported_options;
@@ -730,7 +731,7 @@ namespace vcp {
 
 			try {
 				spumar_detail::umfpack_lu_basic<_Index> lu;
-				lu.control[UMFPACK_SCALE] = UMFPACK_SCALE_NONE; // §C forced
+				lu.control[UMFPACK_SCALE] = UMFPACK_SCALE_NONE; // forced (no scaling in the P A Q = L U form)
 				if (muar_opt.umf_pivot_tol >= 0.0) {
 					lu.control[UMFPACK_PIVOT_TOLERANCE] = muar_opt.umf_pivot_tol;
 				}
@@ -949,9 +950,9 @@ namespace vcp {
 		}
 
 		// -------------------------------------------------------------------
-		// Override #3 (design §1.1a, SPU-2): standard eigenproblem via ARPACK.
+		// Override #3: standard eigenproblem via ARPACK.
 		// Called through the non-virtual outer policy_eigs_with_info (*this
-		// arrives finalized).  Routing (S-4 / design §3):
+		// arrives finalized).  Routing:
 		//   P-2 which mapping:      target                 sym      nonsym
 		//                           largest_magnitude      LM       LM
 		//                           largest_algebraic      LA       LR
@@ -968,11 +969,11 @@ namespace vcp {
 		//        min(n, max(ncv, k+2)).
 		//   P-5: nonsymmetric -> dnaupd/dneupd; complex pairs follow the
 		//        base convention (adjacent (re,re)/(+im,-im), u/v vectors;
-		//        refused honestly when allow_complex_pairs == false, D3-2).
-		//   P-6 (EIG-T1 T-9c): converged is ARPACK's verdict (info = 0 and
+		//        not returned when allow_complex_pairs == false).
+		//   P-6: converged is ARPACK's verdict (info = 0 and
 		//        the requested count).  The exact residuals are re-evaluated
 		//        and reported as diagnostics.
-		//   info = 1 (max_iter exhausted): honest termination — converged =
+		//   info = 1 (max_iter exhausted): converged =
 		//        false, converged_count = nconv, converged portion returned.
 		// -------------------------------------------------------------------
 		virtual eig_result<double> policy_eigs_with_info_impl(
@@ -981,9 +982,9 @@ namespace vcp {
 		{
 			const std::size_t n = static_cast<std::size_t>(this->rowsize());
 
-			// ---- routing (fallback reasons per P-2; SPU-M1: shared helper) ----
+			// ---- routing (fallback reasons per P-2; shared helper) ----
 			const std::string fb = standard_fallback_reason_(k, opt);
-			// EIG-T1 T-3b: without shift, smallest_magnitude is the eigenvalues
+			// Without shift, smallest_magnitude is the eigenvalues
 			// nearest 0 and target_real the eigenvalues nearest opt.shift --
 			// both are mode 3 with sigma = 0 / opt.shift (which = LM).
 			// target_magnitude (nearest in | |lambda| - |shift| |) has no single
@@ -1030,7 +1031,7 @@ namespace vcp {
 
 			// ---- OP construction: A - sigma I factorized once before the loop
 			//      (P-3); the solve itself is handed to the drive helper as a
-			//      Solve object (SPU-M1 M1-4; the lambda body of SPU-2 is kept) ----
+			//      Solve object ----
 			std::size_t op_count = 0;
 			spumar_detail::umfpack_lu_basic<_Index> si_lu;
 			if (mode == 3) {
@@ -1041,8 +1042,8 @@ namespace vcp {
 				last_delegate_info.umfpack_control.assign(si_lu.control, si_lu.control + UMFPACK_CONTROL);
 				last_delegate_info.umfpack_info.assign(si_lu.info, si_lu.info + UMFPACK_INFO);
 				if (st != UMFPACK_OK && t3_si) {
-					// EIG-T1 T-3b: the request carried no shift; a singular
-					// A - sigma*I goes back to the own implementation as before.
+					// The request carried no shift; a singular
+					// A - sigma*I goes back to the own implementation.
 					last_delegate_info.backend = "spmats-base-fallback";
 					last_delegate_info.note = "eigs fallback to own implementation: " + fb
 						+ " (mode 3 with the implied sigma: factorization failed)";
@@ -1068,12 +1069,12 @@ namespace vcp {
 		}
 
 		// -------------------------------------------------------------------
-		// Override #4 (design §1.1a, SPU-3): generalized eigenproblem via
+		// Override #4: generalized eigenproblem via
 		// ARPACK, ALWAYS mode 3 (P-4: bmat='G', OP = (A - sigma B)^{-1} B,
 		// default sigma = 0; mode 2 is never used).  B is the operand
-		// argument (WFIX-2 (a) form).
+		// argument.
 		//
-		// Delegable window (honesty first — mode 3 with which='LM' finds the
+		// Delegable window (mode 3 with which='LM' finds the
 		// eigenvalues NEAREST sigma, so only sigma-expressible requests are
 		// delegated):
 		//   - opt.use_shift == true                  -> sigma = opt.shift
@@ -1084,11 +1085,11 @@ namespace vcp {
 		// (explicit qualified call, reason recorded in last_delegate_info).
 		//
 		// A - sigma B is factorized ONCE by UMFPACK before the loop; a
-		// singular pencil shift maps to an honest factorization_failed
-		// result (G-S3.3).  converged is ARPACK's verdict (EIG-T1 T-9c); the
+		// singular pencil shift maps to a factorization_failed
+		// result.  converged is ARPACK's verdict; the
 		// exact generalized residuals ||A x - lambda B x|| are re-evaluated and
 		// reported as diagnostics.  A complex pair inside the returned window is
-		// refused honestly on this path (generalized complex-pair return is
+		// not returned on this path (generalized complex-pair return is
 		// out of spumar's scope; documented).
 		// -------------------------------------------------------------------
 		virtual eig_result<double> policy_generalized_eigs_with_info_impl(
@@ -1098,7 +1099,7 @@ namespace vcp {
 			const std::size_t n = static_cast<std::size_t>(this->rowsize());
 
 			const std::string fb = generalized_fallback_reason_(B, k, opt);
-			// EIG-T1 T-3a: largest_magnitude / largest_algebraic /
+			// largest_magnitude / largest_algebraic /
 			// smallest_algebraic without shift go to ARPACK mode 2
 			// (OP = B^{-1} A, bmat = 'G'; one UMFPACK factorization of B).
 			if (t3_generalized_mode2_route_(B, k, opt)) {
@@ -1132,7 +1133,7 @@ namespace vcp {
 			result.used_subspace_dim = ncv_s;
 
 			// A - sigma B, factorized once (P-4); the solve is handed to the
-			// drive helper as a Solve object (SPU-M1 M1-4; SPU-3 lambda body kept).
+			// drive helper as a Solve object.
 			spumar_detail::umfpack_lu_basic<_Index> si_lu;
 			{
 				const spmats<double, _Index> S = shifted_generalized_(B, sigma);
@@ -1163,9 +1164,7 @@ namespace vcp {
 
 	private:
 		// -------------------------------------------------------------------
-		// SPU-M1 shared pieces of overrides #3 / #4 and of the M-付き entries.
-		// Pure functions and verbatim extractions: the M-less output of the
-		// overrides is unchanged (design M1-9).
+		// Shared pieces of overrides #3 / #4 and of the with-M entries.
 		// -------------------------------------------------------------------
 		// routing of override #3 (fallback reasons per P-2)
 		std::string standard_fallback_reason_(const std::size_t k, const eig_options<double>& opt) const
@@ -1231,13 +1230,13 @@ namespace vcp {
 			if (ncv_s > n) ncv_s = n;
 			return ncv_s;
 		}
-		// EIG-T1 T-3c: opt.max_iter is the total number of operator
+		// opt.max_iter is the total number of operator
 		// applications (as in spmats).  ARPACK's iparam(3) counts restarts:
 		// max(1, (max_iter - ncv) / (applications per restart)).  ARPACK cannot
 		// stop inside a restart, so the total can exceed max_iter slightly.
 		static int max_iter_for_(const eig_options<double>& opt, const std::size_t ncv, const std::size_t k)
 		{
-			// G-1 ruling F-2: the applications ARPACK really uses per restart.
+			// The applications ARPACK really uses per restart.
 			// dsaup2.f 678-684 / dnaup2.f 661-666: the number of kept Ritz
 			// values is nev + min(nconv, np/2), and with nev = 1 it is ncv/2
 			// (ncv >= 6) or 2 (smaller ncv); np = ncv - kept is largest while
@@ -1251,7 +1250,7 @@ namespace vcp {
 			if (it < 1) it = 1;
 			return it > (static_cast<std::size_t>(1) << 30) ? (1 << 30) : static_cast<int>(it);
 		}
-		// EIG-T1 T-3b: the standard requests without shift that are a mode 3
+		// The standard requests without shift that are a mode 3
 		// with an implied sigma (everything else of the fallback rule holds).
 		bool t3_standard_si_route_(const std::size_t k, const eig_options<double>& opt) const
 		{
@@ -1261,7 +1260,7 @@ namespace vcp {
 			with_shift.use_shift = true;
 			return standard_fallback_reason_(k, with_shift).empty();
 		}
-		// EIG-T1 T-3a: the generalized requests without shift that go to mode 2.
+		// The generalized requests without shift that go to mode 2.
 		bool t3_generalized_mode2_route_(const spmats<double, _Index>& B, const std::size_t k,
 		                                 const eig_options<double>& opt) const
 		{
@@ -1272,7 +1271,7 @@ namespace vcp {
 			with_shift.use_shift = true;
 			return generalized_fallback_reason_(B, k, with_shift).empty();
 		}
-		// EIG-T1 T-3a: ARPACK mode 2, OP = B^{-1} A (bmat = 'G').  Symmetric:
+		// ARPACK mode 2, OP = B^{-1} A (bmat = 'G').  Symmetric:
 		// dsaupd (which = LM / LA / SA; x is overwritten with A*x, dsaupd.f
 		// remark 5).  Nonsymmetric A: dnaupd (which = LM / LR / SR).
 		eig_result<double> t3_generalized_mode2_(const spmats<double, _Index>& B,
@@ -1387,9 +1386,9 @@ namespace vcp {
 			return S;
 		}
 
-		// Solve contract of the drive helpers (M1-4):
+		// Solve contract of the drive helpers:
 		//   bool operator()(const std::vector<double>& rhs, std::vector<double>& sol) const   (true = solved)
-		// M-less: the UMFPACK factor of S; the status is not inspected (as in SPU-2 / SPU-3).
+		// M-less: the UMFPACK factor of S; the status is not inspected.
 		struct umfpack_solve_ {
 			spumar_detail::umfpack_lu_basic<_Index>* lu;
 			bool operator()(const std::vector<double>& rhs, std::vector<double>& sol) const {
@@ -1397,10 +1396,10 @@ namespace vcp {
 				return true;
 			}
 		};
-		// M-付き: left-preconditioned GMRES on S x = rhs with the user's M
+		// with-M: left-preconditioned GMRES on S x = rhs with the user's M
 		// (S applied as a product only, never factorized), relative tolerance
 		// against the first preconditioned residual (gmres_solve relative =
-		// true, M1-1).  A non-converged GMRES or a throwing / size-breaking
+		// true).  A non-converged GMRES or a throwing / size-breaking
 		// M.apply is counted into *fail_count (first reason kept) and the best
 		// GMRES iterate is still returned (ARPACK cannot be stopped inside OP).
 		template <class Prec>
@@ -1451,9 +1450,9 @@ namespace vcp {
 			}
 		};
 
-		// drive of override #3 (M1-4): OP = A x (mode 1) or solve (mode 3),
-		// bmat = 'I'; records the raw ARPACK codes.  The mode-3 OP body is the
-		// SPU-2 lambda unchanged (b = x; solve; copy; op_count++).
+		// drive of override #3: OP = A x (mode 1) or solve (mode 3),
+		// bmat = 'I'; records the raw ARPACK codes.  The mode-3 OP body is
+		// b = x; solve; copy; op_count++.
 		template <class Solve>
 		spumar_detail::arpack_outcome arpack_standard_core_(
 			const std::size_t k, const eig_options<double>& opt,
@@ -1494,9 +1493,8 @@ namespace vcp {
 			last_delegate_info.arpack_iparam = oc.iparam;
 			return oc;
 		}
-		// drive of override #4 (M1-4): OP = solve(B x) (bx_hint when ARPACK
-		// supplies it), bmat = 'G', mode 3; records the raw ARPACK codes.  The
-		// OP / B bodies are the SPU-3 lambdas unchanged.
+		// drive of override #4: OP = solve(B x) (bx_hint when ARPACK
+		// supplies it), bmat = 'G', mode 3; records the raw ARPACK codes.
 		template <class Solve>
 		spumar_detail::arpack_outcome arpack_generalized_core_(
 			const spmats<double, _Index>& B, const std::size_t k, const eig_options<double>& opt,
@@ -1541,7 +1539,7 @@ namespace vcp {
 			last_delegate_info.arpack_iparam = oc.iparam;
 			return oc;
 		}
-		// M1-5 / M1-7: honest failure of the M-付き path, decided AFTER the drive
+		// Failure of the with-M path, decided AFTER the drive
 		// (ARPACK's reverse communication cannot be stopped inside OP).  No
 		// eigenpairs are reported; no silent switch to UMFPACK.
 		eig_result<double> inner_solve_failed_(
@@ -1566,9 +1564,8 @@ namespace vcp {
 			return result;
 		}
 
-		// SPU-M1 M1-4: end-of-run assembly of override #4 (generalized), moved
-		// VERBATIM out of the _impl so that the M-付き generalized entry shares
-		// it (code motion only; the M-less output is unchanged).
+		// End-of-run assembly of override #4 (generalized), shared with
+		// the with-M generalized entry.
 		eig_result<double> assemble_arpack_generalized_result_(
 			eig_result<double>& result,
 			const spumar_detail::arpack_outcome& oc,
@@ -1580,7 +1577,7 @@ namespace vcp {
 		{
 			result.iterations = static_cast<std::size_t>(oc.niter > 0 ? oc.niter : 0);
 			result.linear_solves = solve_count;
-			// G-1 ruling F-1: OP is applied once per solve in mode 2 and mode 3
+			// OP is applied once per solve in mode 2 and mode 3
 			result.matrix_vector_products = solve_count;
 			(void)bmul_count;
 			result.converged_count = static_cast<std::size_t>(oc.nconv > 0 ? oc.nconv : 0);
@@ -1604,7 +1601,7 @@ namespace vcp {
 				result.status = "complex_pair_refused";
 				result.failure_reason =
 					"complex conjugate pair inside the generalized returned window; "
-					"refused honestly (generalized complex-pair return is outside spumar's scope)";
+					"not returned (returning complex pairs of a generalized problem is outside spumar's scope)";
 				result.message = result.failure_reason;
 				return result;
 			}
@@ -1652,11 +1649,11 @@ namespace vcp {
 				result.converged = false;
 				result.status = "not_converged";
 				result.failure_reason =
-					"ARPACK reached max_iter (info=1); converged portion returned (honest termination)";
+					"ARPACK reached max_iter (info=1); converged portion returned";
 				result.message = result.failure_reason;
 				return result;
 			}
-			// EIG-T1 T-9c: converged is ARPACK's own verdict (info = 0 and the
+			// converged is ARPACK's own verdict (info = 0 and the
 			// requested count); the re-evaluated residuals above are diagnostics.
 			if (count_ok) {
 				result.converged = true;
@@ -1673,7 +1670,7 @@ namespace vcp {
 		}
 
 		// Shared result assembly for the standard eigs delegation (also the
-		// error/honest-termination mapping).  Kept private and non-virtual.
+		// error/termination mapping).  Kept private and non-virtual.
 		eig_result<double> assemble_arpack_result_(
 			eig_result<double>& result,
 			const spumar_detail::arpack_outcome& oc,
@@ -1685,7 +1682,7 @@ namespace vcp {
 			const std::size_t op_count) const
 		{
 			result.iterations = static_cast<std::size_t>(oc.niter > 0 ? oc.niter : 0);
-			// G-1 ruling F-1: matrix_vector_products = applications of OP in
+			// matrix_vector_products = applications of OP in
 			// every mode (the unit of max_iter); linear_solves = solves.
 			result.matrix_vector_products = op_count;
 			if (mode == 3) result.linear_solves = op_count;
@@ -1704,14 +1701,14 @@ namespace vcp {
 
 			const std::size_t m = oc.dr.size();
 
-			// ---- complex-window handling (P-5, base D3-2 convention) ----
+			// ---- complex-window handling (P-5, base convention) ----
 			std::size_t pair_count = 0;
 			bool has_complex = false;
 			for (std::size_t i = 0; i < m; i++) {
 				if (oc.di[i] != 0.0) { has_complex = true; break; }
 			}
 			if (has_complex && !opt.allow_complex_pairs) {
-				// honest refusal: return the REAL entries as diagnostics only
+				// refusal: return the REAL entries as diagnostics only
 				std::vector<double> vals;
 				std::vector<std::vector<double> > vecs;
 				for (std::size_t i = 0; i < m; i++) {
@@ -1721,8 +1718,8 @@ namespace vcp {
 				result.converged = false;
 				result.status = "complex_pair_refused";
 				result.failure_reason =
-					"complex conjugate pair inside the returned window; refused honestly "
-					"(allow_complex_pairs == false; base D3-2 convention)";
+					"complex conjugate pair inside the returned window; not returned "
+					"(allow_complex_pairs == false)";
 				result.message = result.failure_reason;
 				return result;
 			}
@@ -1817,19 +1814,18 @@ namespace vcp {
 				}
 			}
 
-			// ---- verdict (EIG-T1 T-9c: ARPACK's own) ----
+			// ---- verdict (ARPACK's own) ----
 			const bool count_ok = (m >= k);
 
 			if (oc.honest_nonconv()) {
 				result.converged = false;
 				result.status = "not_converged";
 				result.failure_reason =
-					"ARPACK reached max_iter (info=1); converged portion returned "
-					"(honest termination)";
+					"ARPACK reached max_iter (info=1); converged portion returned";
 				result.message += result.failure_reason;
 				return result;
 			}
-			// EIG-T1 T-9c: converged is ARPACK's own verdict (info = 0 and the
+			// converged is ARPACK's own verdict (info = 0 and the
 			// requested count); the re-evaluated residuals above are diagnostics.
 			if (count_ok) {
 				result.converged = true;
@@ -1845,7 +1841,7 @@ namespace vcp {
 			return result;
 		}
 
-		// residual diagnostics for the real subset (used by the honest
+		// residual diagnostics for the real subset (used by the
 		// complex-window refusal path)
 		void fill_real_pairs_diagnostics_(
 			eig_result<double>& result,

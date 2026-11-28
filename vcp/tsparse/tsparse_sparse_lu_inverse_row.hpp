@@ -3,7 +3,7 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-INVROW: single-row / single-column extraction of the approximate
+// Single-row / single-column extraction of the approximate
 // inverse from a baseline-CSC sparse LU factor.
 //
 // Factor pipeline (see detail/tsparse_sparse_lu_solve_impl.hpp,
@@ -55,7 +55,7 @@
 // U's diagonal is validated (present and nonzero) ONCE at extractor
 // construction; per-extract solves therefore cannot hit a pivot error.
 //
-// SCALAR GATE: same as the SLU-8/14R module scope -- point arithmetic types
+// SCALAR GATE: point arithmetic types
 // {float, double, long double, kv::dd, kv::mpfr<N>}.  interval<...> scalars
 // are outside the scope of this module (verified enclosures of inverse
 // slices belong to the verified layer, on top of this approximate kernel).

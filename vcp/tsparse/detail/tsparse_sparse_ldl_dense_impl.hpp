@@ -3,7 +3,7 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// LDL-0 -- dense fallback certified Bunch-Kaufman LDL^T kernel.
+// Dense fallback certified Bunch-Kaufman LDL^T kernel.
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER the
 // sparse_ldl_* type skeleton (options / result / status) and the SLU
@@ -13,16 +13,15 @@
 // Do NOT include this file directly.  Include:
 //   <vcp/tsparse/tsparse_sparse_ldl.hpp>
 //
-// Role (design v2 SS8, LDL-0): permanent regression-reference kernel.
-// LDL-2 verifies the sparse dynamic left-looking kernel against this one
-// (identical pivot sequence, D-6), so this kernel and its signature are
-// FROZEN after LDL-0 (design decision D-3).
+// Role: reference kernel.  The sparse dynamic left-looking kernel
+// reproduces the pivot sequence of this one, so this kernel and its
+// signature must not change.
 //
-// Layout (D-3): full dense column-major n x n work buffer; only the lower
+// Layout: full dense column-major n x n work buffer; only the lower
 // triangle (i >= j) is used; the strict upper triangle is dead storage.
 //
-// All gates are written in the certified three-way form (LDL-0 SS3.1,
-// SLU-GT1 P1): the success-declaring branch keeps a certified comparison,
+// All gates are written in the certified three-way form:
+// the success-declaring branch keeps a certified comparison,
 // the opposite branch requires the certified negation, and when neither can
 // be certified the factorization stops with inconclusive_pivot_test
 // (pivot_decision::inconclusive; division by an uncertified pivot is
@@ -39,12 +38,12 @@
 
 // ---------------------------------------------------------------------------
 // Dense certified Bunch-Kaufman factorization (lower, partial pivoting;
-// LAPACK dsytrf family; design v2 SS1.3).
+// LAPACK dsytrf family).
 //
 //   work : n*n column-major; on entry the lower triangle holds the values of
 //          the (pre-permuted) symmetric input; on exit, columns of finalized
 //          1x1 / 2x2 pivots hold the L factor below the pivot block.
-//   perm : new->old permutation (design v2 SS5.4); BK symmetric exchanges
+//   perm : new->old permutation; BK symmetric exchanges
 //          are composed into it in place, so passing the ordering
 //          pre-permutation P0 yields the final perm = P0 o P_BK.
 //   res  : receives L (CSC, explicit unit diagonal), the D triple
@@ -54,7 +53,7 @@
 //
 // L / D / perm are valid only when the returned status is success or
 // zero_pivot (zero pivots skip their column but the factorization runs to
-// completion, design v2 SS1.3).  On inconclusive_pivot_test the
+// completion).  On inconclusive_pivot_test the
 // factorization stops at column inconclusive_at and L is left empty.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
@@ -78,7 +77,7 @@ void sparse_ldl_dense_bk_factorize(
 
     const std::size_t un = static_cast<std::size_t>(n);
 
-    // alpha = (1 + sqrt(17)) / 8, built in R (P2: unqualified ADL sqrt).
+    // alpha = (1 + sqrt(17)) / 8, built in R (unqualified ADL sqrt).
     const R alpha = (R(1) + sqrt(R(17))) / R(8);
 
     res.D_diag.assign(un, T(0));
@@ -106,14 +105,13 @@ void sparse_ldl_dense_bk_factorize(
     // storage, including the row relabel of already-finalized L columns
     // (uniform: for every column j < p both (p,j) and (q,j) are strictly
     // lower entries), plus the perm record.  W(q,p) is invariant.
-    // (LDL-0 SS3.2 "対称交換".)
 
     std::size_t k = 0;
     while (k < un) {
-        // ------ lambda = max_{i>k} |W(i,k)| : certified explicit loop (P6).
+        // ------ lambda = max_{i>k} |W(i,k)| : certified explicit loop.
         // Update only when the candidate is certainly greater; when neither
         // "greater" nor "not greater" can be certified the whole search is
-        // inconclusive and the factorization stops (design v2 SS1.3).
+        // inconclusive and the factorization stops.
         R lam = R(0);
         std::size_t r = 0;
         bool r_valid = false;              // r_valid == false  <=>  lambda certified zero
@@ -130,8 +128,8 @@ void sparse_ldl_dense_bk_factorize(
             break;
         }
 
-        // ------ Bunch-Kaufman pivot decision (design v2 SS1.3 rules 1-4),
-        // every rule in the certified three-way standard form (LDL-0 SS3.1).
+        // ------ Bunch-Kaufman pivot decision (rules 1-4),
+        // every rule in the certified three-way standard form.
         pivot_decision dec = pivot_decision::inconclusive;
         bool pivot_1x1 = false;   // valid when dec == acceptable
         bool swap_k_r = false;    // rule 3: symmetric exchange (k <-> r)
@@ -203,7 +201,7 @@ void sparse_ldl_dense_bk_factorize(
                 std::swap(perm[p], perm[q]);
             }
 
-            // ------ 1x1 division gate (certified three-way; LDL-0 SS3.2).
+            // ------ 1x1 division gate (certified three-way).
             const T d = VCP_LDL_W(k, k);
             const R absd = abs(d);
             if (absd > opt.zero_pivot_tol) {
@@ -223,7 +221,7 @@ void sparse_ldl_dense_bk_factorize(
             } else if (absd <= opt.zero_pivot_tol) {
                 // certified zero pivot: D stays a structural zero, the column
                 // elimination is skipped, factorization continues
-                // (zero-eigenvalue counting use case, design v2 SS1.3).
+                // (zero-eigenvalue counting use case).
                 for (std::size_t i = k + 1; i < un; ++i) VCP_LDL_W(i, k) = T(0);
                 if (!any_zero_pivot) {
                     res.first_zero_pivot = static_cast<Index>(k);
@@ -231,7 +229,7 @@ void sparse_ldl_dense_bk_factorize(
                 }
             } else {
                 // neither nonzero nor zero can be certified -> stop before
-                // any division (P1/D3: fall before dividing).
+                // any division.
                 res.inconclusive_at = static_cast<Index>(k);
                 stopped_inconclusive = true;
                 break;
@@ -253,7 +251,7 @@ void sparse_ldl_dense_bk_factorize(
             const T d2 = VCP_LDL_W(k + 1, k + 1);
             const T det = d1 * d2 - e * e;
             const R absdet = abs(det);
-            // 2x2 division gate: tol2 = opt.zero_pivot_tol (D-1; default 0 =
+            // 2x2 division gate: tol2 = opt.zero_pivot_tol (default 0 =
             // only a certified exact zero is treated as a zero block).
             if (absdet > opt.zero_pivot_tol) {
                 res.D_diag[k] = d1;
@@ -280,7 +278,7 @@ void sparse_ldl_dense_bk_factorize(
                 // certified zero 2x2 block: skip both columns as a structural
                 // zero block and continue (status zero_pivot).  Unreachable
                 // for exact arithmetic on a genuine rule-4 block
-                // (|det| >= (1 - alpha^2) * lambda^2 > 0) but kept honest.
+                // (|det| >= (1 - alpha^2) * lambda^2 > 0) but kept.
                 for (std::size_t i = k + 1; i < un; ++i) VCP_LDL_W(i, k) = T(0);
                 for (std::size_t i = k + 2; i < un; ++i) VCP_LDL_W(i, k + 1) = T(0);
                 res.D_block2[k] = char(1);
@@ -304,10 +302,10 @@ void sparse_ldl_dense_bk_factorize(
         return;
     }
 
-    // ------ L extraction: CSC with explicit unit diagonal (design v2 SS5.2).
+    // ------ L extraction: CSC with explicit unit diagonal.
     // A strictly-lower work entry is dropped only when it is CERTIFIED equal
-    // to T(0); a value whose zero-ness cannot be certified is stored (LDL-0
-    // SS3.3).  For a 2x2 pivot block the (k+1,k) work slot holds the D
+    // to T(0); a value whose zero-ness cannot be certified is stored.
+    // For a 2x2 pivot block the (k+1,k) work slot holds the D
     // subdiagonal e_k, which belongs to D, not to L: L(k+1,k) = 0
     // structurally, so extraction of a block-leading column starts at k+2.
     res.L_col_ptr.assign(un + 1u, Index(0));

@@ -11,7 +11,7 @@
 //
 // This header is part of the spumar delegation layer: it includes the
 // external <suitesparse/umfpack.h>.  No vcp core header may include it
-// (dependency isolation, spumar design v1.1 G4 / B-2).
+// (dependency isolation).
 
 #pragma once
 

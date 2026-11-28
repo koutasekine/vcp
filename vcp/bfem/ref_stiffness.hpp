@@ -1,15 +1,10 @@
 // vcp/bfem/ref_stiffness.hpp
-// Layer 2: reference stiffness tensor R^{(ij)} (V3) and its typed cache.
-//
-// Conforms to: L2 external design v0.3 (section 5.1) and
-//              L2 internal design v0.3 (section 4).
+// Layer 2: reference stiffness tensor R^{(ij)} and its typed cache.
 //
 //   R^{(ij)}_{ab} = n^2 * M^{n-1,n-1}[dm(a,i), dm(b,j)]   (0 on vanishing)
 //
-// Only the frozen L0 API (typed mass + derivative_map) is used. The cache
-// vessel is the shared detail::table_cache (the post-stabilization
-// unification announced in internal design 10.3, executed as L4 seam
-// alignment section 10-1; behavior and lock granularity unchanged).
+// Only the typed mass and derivative_map tables are used. The cache
+// vessel is the shared detail::table_cache.
 
 #ifndef VCP_BFEM_REF_STIFFNESS_HPP
 #define VCP_BFEM_REF_STIFFNESS_HPP
@@ -51,7 +46,7 @@ public:
         }
     };
 
-    // n >= 1 (enforced by the element_op entry checks, C-3)
+    // n >= 1 (enforced by the element_op entry checks)
     static const tensor& get(int n) {
         state& s = st();
         std::lock_guard<std::mutex> lk(s.mtx);
@@ -61,7 +56,7 @@ public:
     }
 
 private:
-    // L4: shared detail::table_cache vessel (one mutex per D x T, unchanged)
+    // shared detail::table_cache vessel (one mutex per D x T)
     struct maps {
         table_cache<int, tensor> tensors;
     };

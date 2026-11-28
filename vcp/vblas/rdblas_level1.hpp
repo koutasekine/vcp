@@ -47,10 +47,10 @@
 #ifndef VBLAS_RDBLAS_LEVEL1_HPP
 #define VBLAS_RDBLAS_LEVEL1_HPP
 
-// Level 1 BLAS (丸めモード指定付き)
-// FP 演算を含む関数は r 接頭辞 + 末尾引数 rounding_mode (1 上向き / -1 下向き / 0 最近点)．
-// FP 演算を含まない dcopy / dswap / idamax は BLAS と同名 (rounding_mode なし)．
-// idamax の返り値は C 流の 0-based index (Fortran BLAS の 1-based とは異なる)．
+// Level 1 BLAS (with a specified rounding mode)
+// A function that contains FP operations has the prefix r + the last argument rounding_mode (1 upward / -1 downward / 0 to nearest).
+// dcopy / dswap / idamax, which contain no FP operations, have the same names as in BLAS (no rounding_mode).
+// The return value of idamax is a C-style 0-based index (unlike the 1-based index of Fortran BLAS).
 
 #include <cmath>
 #include <cstddef>
@@ -61,7 +61,7 @@
 
 namespace vcp {
 
-// ---- 演算なし (丸めモード引数なし) ----
+// ---- no arithmetic (no rounding mode argument) ----
 
 // y := x
 inline void dcopy(const int n, const double* x, const int incx, double* y, const int incy) {
@@ -93,8 +93,8 @@ inline void dswap(const int n, double* x, const int incx, double* y, const int i
 	}
 }
 
-// |x_i| が最大となる 0-based index を返す (n<=0 または incx<=0 のとき -1)．
-// |.| と比較のみで丸め誤差は生じない．
+// Returns the 0-based index at which |x_i| is largest (-1 when n<=0 or incx<=0).
+// Only |.| and comparisons are used, so no rounding error occurs.
 inline int idamax(const int n, const double* x, const int incx) {
 	if (n <= 0 || incx <= 0) {
 		return -1;
@@ -113,7 +113,7 @@ inline int idamax(const int n, const double* x, const int incx) {
 	return result;
 }
 
-// ---- 演算あり (r 接頭辞 + rounding_mode) ----
+// ---- with arithmetic (prefix r + rounding_mode) ----
 
 // x := alpha*x
 inline void rdscal(const int n, const double alpha, double* x, const int incx, const int rounding_mode) {
@@ -128,7 +128,7 @@ inline void rdscal(const int n, const double alpha, double* x, const int incx, c
 	}
 }
 
-// y := alpha*x + y (要素ごとに fma 1 回)
+// y := alpha*x + y (one fma per element)
 inline void rdaxpy(const int n, const double alpha, const double* x, const int incx, double* y, const int incy, const int rounding_mode) {
 	if (n <= 0 || alpha == 0.0) {
 		return;
@@ -143,7 +143,7 @@ inline void rdaxpy(const int n, const double alpha, const double* x, const int i
 	}
 }
 
-// return x^T y (fma による逐次和)
+// return x^T y (sequential sum by fma)
 inline double rddot(const int n, const double* x, const int incx, const double* y, const int incy, const int rounding_mode) {
 	if (n <= 0) {
 		return 0.0;
@@ -175,7 +175,7 @@ inline double rdasum(const int n, const double* x, const int incx, const int rou
 	return s;
 }
 
-// return ||x||_2 (overflow/underflow 回避の scale 付き，reference dnrm2 と同方式)
+// return ||x||_2 (with scaling to avoid overflow/underflow, the same method as reference dnrm2)
 inline double rdnrm2(const int n, const double* x, const int incx, const int rounding_mode) {
 	if (n <= 0 || incx <= 0) {
 		return 0.0;
@@ -205,7 +205,7 @@ inline double rdnrm2(const int n, const double* x, const int incx, const int rou
 	return scale * std::sqrt(ssq);
 }
 
-// 平面回転の適用: (x_i, y_i) := (c*x_i + s*y_i, c*y_i - s*x_i)
+// Application of a plane rotation: (x_i, y_i) := (c*x_i + s*y_i, c*y_i - s*x_i)
 inline void rdrot(const int n, double* x, const int incx, double* y, const int incy, const double c, const double s, const int rounding_mode) {
 	if (n <= 0) {
 		return;
@@ -222,7 +222,7 @@ inline void rdrot(const int n, double* x, const int incx, double* y, const int i
 	}
 }
 
-// Givens 回転の生成 (reference drotg と同方式)
+// Generation of a Givens rotation (the same method as reference drotg)
 inline void rdrotg(double* a, double* b, double* c, double* s, const int rounding_mode) {
 	vblas_rdblas_detail::RoundingGuard guard(vblas_rdblas_detail::fe_rounding(rounding_mode));
 	double roe = *b;
@@ -258,7 +258,7 @@ inline void rdrotg(double* a, double* b, double* c, double* s, const int roundin
 	*b = z;
 }
 
-// modified Givens 回転の適用 (reference drotm と同方式)
+// Application of a modified Givens rotation (the same method as reference drotm)
 inline void rdrotm(const int n, double* x, const int incx, double* y, const int incy, const double* param, const int rounding_mode) {
 	const double flag = param[0];
 	if (n <= 0 || flag == -2.0) {
@@ -307,7 +307,7 @@ inline void rdrotm(const int n, double* x, const int incx, double* y, const int 
 	}
 }
 
-// modified Givens 回転の生成 (reference drotmg と同方式)
+// Generation of a modified Givens rotation (the same method as reference drotmg)
 inline void rdrotmg(double* d1, double* d2, double* x1, const double y1, double* param, const int rounding_mode) {
 	vblas_rdblas_detail::RoundingGuard guard(vblas_rdblas_detail::fe_rounding(rounding_mode));
 	const double gam = 4096.0;

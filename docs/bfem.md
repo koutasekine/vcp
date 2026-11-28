@@ -169,7 +169,7 @@ vcp::bfem::mesh<2, T> Th = vcp::bfem::generate_mesh(dom, T(1) / T(2), st);
 | 関数 | 内容 |
 | --- | --- |
 | `generate_mesh(dom, h, status[, opt])` | 2D 多角形領域の一様細分メッシュ |
-| `generate_mesh_delaunay(dom, h, ...)` | 細分の前に Lawson flip を行う版(`meshgen_delaunay.hpp`) |
+| `generate_mesh_delaunay(dom, h, ...)` | 細分の前に Lawson flip を行う関数(`meshgen_delaunay.hpp`) |
 | `generate_mesh_adaptive(dom, h, spec, status, ...)` | newest vertex bisection による局所細分。指定した要素の細分や、角に向けた幾何級数的な細分を `meshgen_adapt_spec` で指定(`meshgen_adapt.hpp`) |
 | `generate_mesh(extruded_domain, h, ...)` | 2D の断面を z 方向に押し出した 3D 領域の四面体メッシュ(`meshgen3.hpp`) |
 
@@ -340,7 +340,7 @@ T h2 = cr.max_edge_length_sq();   // 最大の辺の長さの 2 乗
 ```
 
 `max_edge_length_sq()` はどの `T` でも厳密に計算されます(区間型では真の値を
-包含します)。`max_edge_length()` は平方根を取る版です。
+包含します)。`max_edge_length()` は、その平方根を返します。
 
 ベクトル値の `vcr1_space<D, T>`(成分ごとの直和)と、離散的に発散が零となる部分
 空間の基底を作る `vcr1_divfree.hpp` もあります。これらは Stokes 方程式の誤差定数
@@ -492,7 +492,7 @@ std::cout << g.cells;    // 行 = 小単体。成分は points の行番号(0 �
 
 - `fe_space`、`c1_space`、`broken_space`、`vfe_space` に対応しています。RT 空間は
   対象外です。
-- 要素の番号のリスト `elems` を渡す版 `output_uh_for_graphics(space, u, elems, div)`
+- 要素の番号のリスト `elems` を渡す呼び出し方 `output_uh_for_graphics(space, u, elems, div)`
   もあり、行はリストの順に並びます。
 - 要素あたり `C(div + D, D)` 点、`div^D` 個のセルを出力します。隣り合う要素が
   共有する辺・面の上の点は、要素ごとに重複して出力されます(不連続な場の跳びを
@@ -570,7 +570,7 @@ g++ -std=c++20 -O3 -march=native -ffp-contract=off -frounding-math -DNDEBUG -DKV
 | `degenerate_element` が投げられる | 要素がつぶれている、または区間座標で向きが確定しない。メッシュや座標の区間を確認する |
 | 係数のサイズの不一致 | `function_from_coeffs` に `ndof(m) x 1` でない行列を渡している |
 | 区間型で疎行列がコンパイルできない | 疎行列の policy `SP` が区間型に対応していない。`vcp::spimats` を渡す |
-| OpenMP が効かない | `-fopenmp` が付いていない、または `VCP_BFEM_NOMP` / `VCP_NOMP` を定義している |
+| OpenMP が有効にならない | `-fopenmp` が付いていない、または `VCP_BFEM_NOMP` / `VCP_NOMP` を定義している |
 | `linear_reduction` が失敗する | 拘束の行が従属している、ピボットがない、または自由度の番号が範囲外 |
 | RT 補間の後に期待した誤差が出ない | 入力の場が法線方向に連続でない可能性がある |
 | C¹ で `m < k` が拒否される | `c1_space` は基準の次数以上の次数だけを扱う |
@@ -625,7 +625,7 @@ g++ -std=c++20 -O3 -march=native -ffp-contract=off -frounding-math -DNDEBUG -DKV
 | `dlambda(u, i)` | 重心座標方向の微分 |
 | `inner(u, v)` | 参照単体上の `L^2` 内積の係数。物理要素上の積分値は要素の測度を掛ける |
 | `eval(u, lam)` | de Casteljau 法による点評価 |
-| `add_into`、`sub_into`、`mul_into`、`scale_into`、`elevate_into`、`dlambda_into` | 出力先を再利用する版 |
+| `add_into`、`sub_into`、`mul_into`、`scale_into`、`elevate_into`、`dlambda_into` | 出力先を再利用する関数 |
 
 ### `poly1<T>`(`<vcp/bfem/poly1.hpp>`)
 
@@ -638,7 +638,7 @@ g++ -std=c++20 -O3 -march=native -ffp-contract=off -frounding-math -DNDEBUG -DKV
 | `degree() const`、`coeff(k) const` | 次数、係数 |
 | `derivative() const` | 微分 |
 | `compose(f, u)` | `bpoly` に `f(u)` を合成する |
-| `compose_into(dst, f, u, workspace)` | 作業領域を再利用する版 |
+| `compose_into(dst, f, u, workspace)` | 作業領域を再利用する関数 |
 
 ### 値域の包含(`<vcp/bfem/refine.hpp>`)
 
@@ -786,7 +786,7 @@ g++ -std=c++20 -O3 -march=native -ffp-contract=off -frounding-math -DNDEBUG -DKV
 | `max_edge_length_sq()` | 最大の辺の長さの 2 乗(どの `T` でも厳密・包含) |
 | `max_edge_length()` | その平方根 |
 
-`vcr1_space<D, T>`(`<vcp/bfem/cr1/vcr1_space.hpp>`)はベクトル値版で、大域番号は
+`vcr1_space<D, T>`(`<vcp/bfem/cr1/vcr1_space.hpp>`)はベクトル値の空間で、大域番号は
 `d * n + i`(成分 `d`、スカラーの自由度 `i`、`n` はスカラーの自由度数)です。
 `stiffness()`・`mass()` はブロック対角です。
 

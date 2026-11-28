@@ -47,17 +47,17 @@
 #ifndef TLAPACK_TLAPACK_EIG_HPP
 #define TLAPACK_TLAPACK_EIG_HPP
 
-// 対称固有値問題 (template 版)．
-// reference LAPACK 3.12.1 の dsytd2/dlatrd/dsytrd/dorgtr/dormtr/dsterf/
-// dsteqr/dsyev を移植．
-// dsterf/dsteqr は Fortran の goto 構造を保つため 1-based の局所 index で
-// 記述している (配列 access は [idx-1])．
+// Symmetric eigenvalue problem (template version).
+// Ported from dsytd2/dlatrd/dsytrd/dorgtr/dormtr/dsterf/
+// dsteqr/dsyev of reference LAPACK 3.12.1.
+// dsterf/dsteqr are written with 1-based local indices to keep the Fortran goto structure
+// (array access is [idx-1]).
 
 #include "tlapack_qr.hpp"
 
 namespace vcp {
 
-// 対称行列の三重対角化 (unblocked)
+// Tridiagonal reduction of a symmetric matrix (unblocked)
 template <typename T>
 inline int tsytd2(const char uplo, const int n, T* A, const int lda,
 	T* d, T* e, T* tau) {
@@ -117,7 +117,7 @@ inline int tsytd2(const char uplo, const int n, T* A, const int lda,
 	return 0;
 }
 
-// 三重対角化の先頭/末尾 nb 段 (blocked 用の panel 計算)
+// Leading/trailing nb steps of the tridiagonal reduction (panel computation for the blocked version)
 template <typename T>
 inline void tlatrd(const char uplo, const int n, const int nb, T* A, const int lda,
 	T* e, T* tau, T* W, const int ldw) {
@@ -184,7 +184,7 @@ inline void tlatrd(const char uplo, const int n, const int nb, T* A, const int l
 	}
 }
 
-// 対称行列の三重対角化 (blocked)
+// Tridiagonal reduction of a symmetric matrix (blocked)
 template <typename T>
 inline int tsytrd(const char uplo, const int n, T* A, const int lda,
 	T* d, T* e, T* tau) {
@@ -247,7 +247,7 @@ inline int tsytrd(const char uplo, const int n, T* A, const int lda,
 	return 0;
 }
 
-// tsytrd の Q の生成
+// Generate Q of tsytrd
 template <typename T>
 inline int torgtr(const char uplo, const int n, T* A, const int lda,
 	const T* tau) {
@@ -297,7 +297,7 @@ inline int torgtr(const char uplo, const int n, T* A, const int lda,
 	return 0;
 }
 
-// tsytrd の Q の適用
+// Apply Q of tsytrd
 template <typename T>
 inline int tormtr(const char side, const char uplo, const char trans, const int m, const int n,
 	const T* A, const int lda, const T* tau, T* C, const int ldc) {
@@ -328,8 +328,8 @@ inline int tormtr(const char side, const char uplo, const char trans, const int 
 	return 0;
 }
 
-// 対称三重対角行列の全固有値 (Pal-Walker-Kahan QL/QR, 固有 vector なし)
-// d, e は 1-based の Fortran 流 index で記述 (access は [idx-1])
+// All eigenvalues of a symmetric tridiagonal matrix (Pal-Walker-Kahan QL/QR, no eigenvectors)
+// d, e are written with 1-based Fortran-style indices (access is [idx-1])
 template <typename T>
 inline int tsterf(const int n, T* d, T* e) {
 	if (tlapack_detail::double_route<T>::on) {
@@ -404,7 +404,7 @@ L10:
 		l = lendsv;
 	}
 	if (lend >= l) {
-		// QL 反復 (下から上)
+		// QL iteration (from bottom to top)
 	L50:
 		{
 			int m = lend;
@@ -479,7 +479,7 @@ L10:
 		}
 	}
 	else {
-		// QR 反復 (上から下)
+		// QR iteration (from top to bottom)
 	L100:
 		{
 			int m = lend;
@@ -570,9 +570,9 @@ L150:
 	return info;
 }
 
-// 対称三重対角行列の固有値・固有 vector (implicit QL/QR)
-// compz: 'N' 固有値のみ, 'V' Z に三重対角化の Q を渡して元行列の固有 vector,
-//        'I' Z を単位行列で初期化して三重対角行列の固有 vector
+// Eigenvalues and eigenvectors of a symmetric tridiagonal matrix (implicit QL/QR)
+// compz: 'N' eigenvalues only, 'V' pass Q of the tridiagonal reduction in Z to get the eigenvectors of the original matrix,
+//        'I' initialize Z to the identity matrix to get the eigenvectors of the tridiagonal matrix
 template <typename T>
 inline int tsteqr(const char compz, const int n, T* d, T* e,
 	T* Z, const int ldz) {
@@ -676,7 +676,7 @@ L10:
 		l = lendsv;
 	}
 	if (lend > l) {
-		// QL 反復 (下から上)
+		// QL iteration (from bottom to top)
 	L40:
 		{
 			int m = lend;
@@ -760,7 +760,7 @@ L10:
 		}
 	}
 	else {
-		// QR 反復 (上から下)
+		// QR iteration (from top to bottom)
 	L90:
 		{
 			int m = lend;
@@ -864,7 +864,7 @@ L140:
 	return info;
 
 L160:
-	// 固有値を昇順に sort (vector 付きは選択 sort で Z の列も入れ替え)
+	// Sort the eigenvalues in ascending order (with vectors, a selection sort that also swaps the columns of Z)
 	if (icompz == 0) {
 		tlasrt('I', n, d);
 	}
@@ -889,9 +889,9 @@ L160:
 	return info;
 }
 
-// 対称行列の固有値・固有 vector (driver)
-// jobz: 'N' 固有値のみ, 'V' 固有 vector も計算 (A に上書き)
-// w: 固有値 (昇順, n 個)
+// Eigenvalues and eigenvectors of a symmetric matrix (driver)
+// jobz: 'N' eigenvalues only, 'V' also compute eigenvectors (overwriting A)
+// w: eigenvalues (ascending order, n values)
 template <typename T>
 inline int tsyev(const char jobz, const char uplo, const int n, T* A, const int lda,
 	T* w) {

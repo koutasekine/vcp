@@ -3,38 +3,26 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-8R.2: Supernodal storage bootstrap from CSC L/U -- internal implementation.
+// Supernodal storage bootstrap from CSC L/U -- internal implementation.
 //
 // Provides bootstrap_supernodal_storage_from_csc in namespace sparse_lu_detail.
 //
-// This is a TRANSITIONAL bootstrap helper: it populates supernodal_lu_storage
+// This is a bootstrap helper: it populates supernodal_lu_storage
 // from the baseline CSC L/U result produced by baseline_sparse_gp_lu_factorize.
 // The resulting storage is flagged as:
-//   bootstrapped_from_csc = true  (values came from CSC L/U, not §17.2)
+//   bootstrapped_from_csc = true  (values came from CSC L/U, not from the supernodal factorization)
 //   source_of_truth_storage = true (factor owns this as supernodal storage)
-//   true_numeric_source = false    (§17.2(A)/(B) NOT yet implemented)
+//   true_numeric_source = false
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER:
 //   - all storage type definitions (csc_storage, baseline_lu_storage,
 //     supernode_desc, supernodal_lu_storage, u_segment_storage)
 //   - sparse_lu_supernode_numeric<T, Index>
-//   - sparse_lu_is_valid_csc_storage (from SLU-10.1 numeric section)
+//   - sparse_lu_is_valid_csc_storage
 // It has no "namespace vcp { }" wrapper; it is injected by tsparse_sparse_lu.hpp.
 //
 // Do NOT include this file directly.  Include:
 //   <vcp/tsparse/tsparse_sparse_lu.hpp>
-//
-// SLU-8 Gate status after SLU-8R.2:
-//   Gate 1: PASS
-//   Gate 2: PENDING
-//   Gate 3: PENDING-REQUIRED
-//   Gate 4: PASS
-//   Gate 5: PENDING-REQUIRED
-//   Gate 6: PENDING (baseline_sparse_gp still used as numeric source)
-//
-// §17.2(A)/(B) supernode-panel update / within-panel factorization: PENDING.
-// §18.2 storage-native supernodal solve: PENDING.
-// issue_SLU8_contract_violation.md: OPEN.
 
 #ifndef VCP_TSPARSE_SPARSE_LU_SUPERNODAL_STORAGE_BOOTSTRAP_IMPL_HPP
 #define VCP_TSPARSE_SPARSE_LU_SUPERNODAL_STORAGE_BOOTSTRAP_IMPL_HPP
@@ -80,7 +68,7 @@ T csc_lookup_value(
 // ---------------------------------------------------------------------------
 // bootstrap_supernodal_storage_from_csc
 //
-// SLU-8R.2 transitional bootstrap: builds a supernodal_lu_storage<T, Index>
+// Builds a supernodal_lu_storage<T, Index>
 // from the baseline CSC L/U factors produced by baseline_sparse_gp_lu_factorize.
 //
 // This bootstrap:
@@ -92,13 +80,13 @@ T csc_lookup_value(
 //   - populates U_segments with off-diagonal U entries (rows < first_col)
 //     stored column-by-column within each supernode's segment
 //
-// SLU-8R.2 status flags:
+// Status flags:
 //   bootstrapped_from_csc = true
 //   source_of_truth_storage = true
-//   true_numeric_source = false  (§17.2 NOT implemented, Gate 6 PENDING)
+//   true_numeric_source = false
 //   valid = true on success
 //
-// §18.2 storage-native solve PENDING: U_segments column association is implicit
+// U_segments column association is implicit
 // (entries ordered col_begin first, then col_begin+1, etc. within each segment).
 //
 // Returns invalid storage (valid == false) if sn_num.valid is false or n <= 0.
@@ -115,10 +103,10 @@ bootstrap_supernodal_storage_from_csc(
                   "bootstrap_supernodal_storage_from_csc: Index must be signed");
 
     supernodal_lu_storage<T, Index> result;
-    // SLU-8R.2 transition flags.
+    // Status flags.
     result.bootstrapped_from_csc   = true;
     result.source_of_truth_storage = false; // set true on success
-    result.true_numeric_source     = false; // §17.2 NOT implemented
+    result.true_numeric_source     = false;
     result.valid                   = false;
 
     if (!sn_num.valid || n <= Index(0)) return result;
@@ -144,7 +132,6 @@ bootstrap_supernodal_storage_from_csc(
     // Layout: seg_ptr[s]..seg_ptr[s+1] indexes the entries for supernode s.
     // Within each segment, entries are stored column-by-column:
     //   first all (row, val) for col_begin, then for col_begin+1, etc.
-    // §18.2 storage-native solve PENDING: explicit column sub-partition not stored.
     result.U_segments.seg_ptr.resize(nsup + 1u, Index(0));
 
     for (std::size_t s = 0u; s < nsup; ++s) {
@@ -237,7 +224,7 @@ bootstrap_supernodal_storage_from_csc(
         desc.u_segment_count =
             result.U_segments.seg_ptr[s + 1u] - result.U_segments.seg_ptr[s];
 
-        // SLU-8R.3.1: build per-column entry offset within this supernode's U_segment.
+        // Build per-column entry offset within this supernode's U_segment.
         // u_seg_col_ptr[c] = cumulative U entries for local cols 0..c-1.
         // Mirrors the column-by-column fill order used above in U_segments population.
         {

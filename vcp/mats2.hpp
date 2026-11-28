@@ -59,8 +59,8 @@ namespace vcp {
 			}
 		}
 
-		// MATS-N64-B (ii): scale n contiguous elements (incx == 1) by alpha.
-		// n <= INT_MAX: exactly the former single tscal call (bit-identical path).
+		// Scale n contiguous elements (incx == 1) by alpha.
+		// n <= INT_MAX: a single tscal call.
 		// n >  INT_MAX: 2^30-element slices; scal is element-wise (no reduction), so
 		// every element is still computed as the same single product.
 		static void scal_all(const vcp::index_t n, const _T& alpha, _T* x) {

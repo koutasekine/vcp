@@ -5,7 +5,7 @@
 
 // vcp/tsparse/tsparse_projected_eigensolver.hpp
 //
-// Phase 8: internal helper for small dense projected eigenproblems.
+// Internal helper for small dense projected eigenproblems.
 //
 // Provides:
 //   - projected_eigenpair<T>          internal result type (NOT eig_result<T>)
@@ -96,7 +96,7 @@ compute_projected_residuals(
     std::vector<R> residuals;
     residuals.reserve(m);
     for (std::size_t p = 0; p < m; p++) {
-        // SLU-GT1 D5: R(0) entries for malformed pairs are defensive
+        // R(0) entries for malformed pairs are defensive
         // placeholders (invalid values), NOT computed residuals.  Callers
         // must not treat them as convergence evidence; well-formedness of
         // the pair is the validity witness.
@@ -236,7 +236,7 @@ projected_eigensolver_result<T> solve_real_symmetric_projected(
             result.pairs[i].vector.assign(n, T(0));
         }
 
-        // SLU-GT1 D5: R(0) for a missing residual entry is a defensive
+        // R(0) for a missing residual entry is a defensive
         // placeholder (invalid value), not a computed residual; callers must
         // not read residual_estimate for pairs without a res_vec entry.
         result.pairs[i].residual_estimate = (i < res_vec.size())
@@ -319,8 +319,8 @@ std::vector<T> reconstruct_ritz_vector_safe(
 // select_projected_indices
 //
 // Returns indices into pairs[] sorted by target (best first).
-// k == 0            → empty vector
-// k > pairs.size()  → clamped to pairs.size() (all indices returned)
+// k == 0            -> empty vector
+// k > pairs.size()  -> clamped to pairs.size() (all indices returned)
 // Repeated eigenvalues are NOT deduped; tie-breaking is deterministic
 // (stable by original index).
 // ---------------------------------------------------------------------------

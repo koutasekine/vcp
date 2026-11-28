@@ -1,20 +1,19 @@
 // vcp/bfem/meshgen3.hpp
-// MG-1 Phase C: tetrahedral meshing of an extruded domain (2D cross-section
-// x z-interval, common h -- ruling Q4), design section 5.4.
+// Tetrahedral meshing of an extruded domain (2D cross-section
+// x z-interval, common h).
 //
 // Dependencies: meshgen.hpp (the base layer never includes this header).
 // meshgen_delaunay.hpp is additionally included ONLY to provide the
-// Delaunay-cross-section entry required by design section 6 / directive
-// Phase 5; the base remains ignorant of both (recorded in the report).
+// Delaunay-cross-section entry; the base remains ignorant of both.
 //
 // Size contract: every edge of the produced tetrahedra satisfies
 // len^2 <= h^2. Since prism-splitting diagonals combine a cross-section
 // edge with a layer rise, BOTH the cross-section refinement and the layer
 // thickness use the squared threshold (h*h)/2, which keeps the stated
 // section properties (cross-section edges^2 <= h^2, thickness^2 <= h^2)
-// AND the all-edge contract of design section 3.3 (recorded in the report).
+// AND the all-edge contract above.
 //
-// facet_source encoding for D = 3 (recorded in the report):
+// facet_source encoding for D = 3:
 //   side faces:   loop = 2D loop (0 = outer, 1.. = holes), segment = the 2D
 //                 segment index (inherited from the cross-section boundary)
 //   bottom z=z0:  loop = -1, segment = cross-section triangle index
@@ -30,7 +29,7 @@ namespace vcp {
 namespace bfem {
 
 template <typename T>
-struct extruded_domain {                                   // D = 3 (Phase C)
+struct extruded_domain {                                   // D = 3
     polygon_domain<T> base;   // cross-section (non-convex, holes allowed)
     T z0;                     // extrusion interval [z0, z1]
     T z1;
@@ -167,7 +166,7 @@ void extrude_and_finalize(coarse_mesh<T>& cm2, const T& z0, const T& z1,
             meshgen_facet_source(-2, static_cast<int>(t));       // top
     }
 
-    // 6) boundary facets: faces with adjacency count == 1 (F2 counting)
+    // 6) boundary facets: faces with adjacency count == 1
     std::map<std::array<int, 3>, int> cnt;
     for (std::size_t t = 0; t < elements.size(); ++t) {
         const std::array<int, 4>& e = elements[t];
@@ -203,7 +202,7 @@ void extrude_and_finalize(coarse_mesh<T>& cm2, const T& z0, const T& z1,
 } // namespace meshgen_detail
 
 // ---------------------------------------------------------------------------
-// public entry points, Phase C (design section 6; same 3 forms as 2D plus
+// public entry points (same 3 forms as 2D plus
 // the Delaunay-cross-section form)
 // ---------------------------------------------------------------------------
 template <typename T>

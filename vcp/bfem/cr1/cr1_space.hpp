@@ -1,16 +1,13 @@
 // vcp/bfem/cr1/cr1_space.hpp
-// CR1-1 (P1 Crouzeix-Raviart nonconforming element, D = 2, 3): the global
+// P1 Crouzeix-Raviart nonconforming element (D = 2, 3): the global
 // layer cr1_space<D,T,P,SP> -- broken H^1 stiffness M_h(.,.), mass N(.,.),
 // the facet-mean interpolation entry points and the mesh size h^2.
-//
-// Conforms to: CR1-1 design v1.0 (sections 2, 3.3) and
-//              CR1-1 implementation directive v1.0 (phase P3).
 //
 // ---------------------------------------------------------------------------
 // (i) The design intent that runs through the intended uses
 // ---------------------------------------------------------------------------
 // One space serves three uses: the 2D eigenvalue lower bound, the 3D
-// eigenvalue lower bound and (later) Stokes.  What they share is the SPACE,
+// eigenvalue lower bound and Stokes.  What they share is the SPACE,
 // not the constants: every one of them needs the same broken-gradient bilinear
 // form, the same facet-mean degrees of freedom and the same Dirichlet facet
 // list, but each attaches its own constant estimate on top.  This header
@@ -21,17 +18,17 @@
 // vcp/bfem/space_traits.hpp (h1_conforming == false).
 //
 // ---------------------------------------------------------------------------
-// (ii) Rulings this header implements (design 0)
+// (ii) Rules this header implements
 // ---------------------------------------------------------------------------
 //  R1  the master degree of freedom is the facet PARAMETER MEAN (integral
 //      form); the midpoint / centroid value is only an equivalent expression
 //      ON P1 and appears nowhere in the code.
 //  R2  space_traits is a separate, centrally placed header; no static_assert
-//      is planted in any consumer here (that belongs to the constants track).
+//      is planted in any consumer here.
 //  R3  the name fixes the degree: cr1_space, and the constructor takes NO
 //      degree argument.
 //  R4  max_edge_length_sq() (h^2) is the master API and is exact for every T
-//      (made sound for EVERY T in CR1-1.1: the running maximum folds with the
+//      (sound for EVERY T: the running maximum folds with the
 //      max of T, which for kv::interval is the endpoint max, so the result
 //      encloses the true maximum even when candidate enclosures overlap);
 //      max_edge_length() applies a square root and is a convenience for
@@ -39,9 +36,7 @@
 //      member it is instantiated only when called, so an exact rational T
 //      without a usable square root still compiles.
 //  R5  no constant expression, no assist layer, no vector-valued CR, no local
-//      divergence-free constraint: all of that is a later track.
-//  R6  bfem gains this directory and nothing else -- not one existing header
-//      is modified.
+//      divergence-free constraint in this header.
 //
 // ---------------------------------------------------------------------------
 // (iii) Integral master form and its pointwise equivalent
@@ -55,7 +50,7 @@
 // reading aid; the code implements the integral form only.
 //
 // ---------------------------------------------------------------------------
-// (iv) Sources (design 1; verbatim-verified against the primary sources)
+// (iv) Sources (verbatim-verified against the primary sources)
 // ---------------------------------------------------------------------------
 //  - degree of freedom int_{S_i} (Pi_h u - u) ds = 0: Liu 2015 equation (12),
 //    Liu 2020 equation (15);
@@ -66,15 +61,15 @@
 //    section 3.2;
 //  - h = the longest edge of the simplicial subdivision: Liu 2015 section 5,
 //    theorem 3.4.
-//  - the local basis phi_i = 1 - D lambda_i is [self-derived]; gate R-G2
-//    verifies dof_{e_j}(phi_i) == delta_ij exactly.
+//  - the local basis phi_i = 1 - D lambda_i is [self-derived]:
+//    dof_{e_j}(phi_i) == delta_ij exactly.
 //
 // ---------------------------------------------------------------------------
 // Assembly
 // ---------------------------------------------------------------------------
 // Element order accumulation into detail::coo_buffer, deterministic duplicate
 // combination, detail::spm_adapter build -- the same vessel fe_space uses, reached
-// through the FROZEN Y2 identity scatter kernels (family tag pn_family_tag;
+// through the identity scatter kernels of dofmap.hpp (family tag pn_family_tag;
 // the CR1 local-to-global weight is identically +1 because a facet mean does
 // not depend on the facet parameterization).  No hand-written sparse
 // construction and no OpenMP pragma live in this header.
@@ -121,7 +116,7 @@ public:
     // at exactly one per element (the element_geometry contract).
     explicit cr1_space(const mesh<D, T>& msh)
         : mesh_(msh), topo_(), dm_(), geom_() {
-        bfem_scalar_traits<T>::require();       // C-1 scalar contract
+        bfem_scalar_traits<T>::require();       // the scalar contract
         topo_ = topology_type::build(msh);
         dm_ = dofmap_type::from_topology(topo_);
         geom_.reserve(static_cast<std::size_t>(topo_.nt));
@@ -198,14 +193,11 @@ public:
     // exactly this trap and supplies the remedy: max([a,b],[c,d]) =
     // [max(a,c), max(b,d)] (kv manual section 5.11; kv::interval's friend max).
     // The endpoint max is a valid enclosure of the maximum of the true values
-    // because max is monotone in each argument [self-derived; gate I-G6
-    // verifies it against an independently folded endpoint max on a mesh whose
-    // two longest candidates provably overlap].
+    // because max is monotone in each argument [self-derived].
     //
     // For a totally ordered T (an exact rational, a floating point type) the
-    // unqualified call resolves to std::max and the returned VALUE is exactly
-    // what the previous comparison form produced -- the exact maximum.  That
-    // equivalence is a contract: gate R-G8 is unchanged and must stay green.
+    // unqualified call resolves to std::max and the returned VALUE is the
+    // exact maximum.
     T max_edge_length_sq() const {
         T best(0);
         for (int e = 0; e < topo_.nt; ++e) {

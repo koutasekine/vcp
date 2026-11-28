@@ -104,7 +104,7 @@ namespace vcp {
 	//   bool is_symmetric(const real_type& tol) const;
 	//   bool is_symmetric() const;
 	//
-	// Phase 7.7: policy methods for to_dense / is_symmetric forwarding.
+	// Policy methods for to_dense / is_symmetric forwarding.
 	// spmatrix<T,P> calls these instead of implementing the logic itself.
 	// A custom policy P may override them to change semantics
 	// (e.g. verified dense enclosure, inconclusive symmetry check).

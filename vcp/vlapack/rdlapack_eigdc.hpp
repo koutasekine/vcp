@@ -48,16 +48,16 @@
 #ifndef VBLAS_RDLAPACK_EIGDC_HPP
 #define VBLAS_RDLAPACK_EIGDC_HPP
 
-// 対称固有値問題の分割統治法 (丸めモード指定付き)．
-// reference LAPACK 3.12.1 の dlamrg/dlaed5/dlaed6/dlaed4/dlaed2/dlaed3/dlaed1/
-// dlaeda/dlaed8/dlaed9/dlaed7/dlaed0/dstedc/dsyevd/dsygvd を移植．
+// Divide and conquer for the symmetric eigenvalue problem (with a specified rounding mode).
+// Ported from dlamrg/dlaed5/dlaed6/dlaed4/dlaed2/dlaed3/dlaed1/
+// dlaeda/dlaed8/dlaed9/dlaed7/dlaed0/dstedc/dsyevd/dsygvd of reference LAPACK 3.12.1.
 //
-// - 元の goto 構造と作業領域内の位置 (IQ, IZ など) を保つため 1-based の
-//   局所 index で記述している (配列 access は [idx-1])．
-// - dlamrg は浮動小数点演算を含まない (比較のみ) ので r と rounding_mode を
-//   付けない．index (dlamrg の出力，indxq, perm, givcol など) は 1-based．
-// - WORK/IWORK 引数は持たず，各 routine の内部で確保する．
-// - ILAENV(9) (分割統治から QR 法へ切り替える大きさ) は 25．
+// - Written with 1-based local indices to keep the original goto structure and the positions
+//   within the workspace (IQ, IZ and so on) (array access is [idx-1]).
+// - dlamrg contains no floating-point operations (comparisons only), so r and rounding_mode are
+//   not added. Indices (the output of dlamrg, indxq, perm, givcol and so on) are 1-based.
+// - There are no WORK/IWORK arguments; they are allocated inside each routine.
+// - ILAENV(9) (the size at which divide and conquer switches to the QR method) is 25.
 
 #include <vcp/vlapack/rdlapack_sy.hpp>
 
@@ -65,15 +65,15 @@
 
 namespace vblas_rdlapack_detail {
 
-// LAPACK の ILAENV( 9, ... ) の既定値 (reference LAPACK 3.12.1)
+// Default value of LAPACK ILAENV( 9, ... ) (reference LAPACK 3.12.1)
 const int eigdc_smlsiz = 25;
 
 } // namespace vblas_rdlapack_detail
 
 namespace vcp {
 
-// 昇順または降順に整列済みの 2 つの列 a(1:n1), a(n1+1:n1+n2) を昇順に併合する置換を作る．
-// dtrd1, dtrd2: 1 なら昇順，-1 なら降順に格納されている．index は 1-based
+// Create the permutation that merges two lists a(1:n1), a(n1+1:n1+n2), each sorted in ascending or descending order, into ascending order.
+// dtrd1, dtrd2: 1 if stored in ascending order, -1 if in descending order. Indices are 1-based
 inline void dlamrg(const int n1, const int n2, const double* a, const int dtrd1, const int dtrd2, int* index) {
 	int n1sv = n1;
 	int n2sv = n2;
@@ -123,7 +123,7 @@ L10:
 	}
 }
 
-// 2x2 の secular 方程式の i 番目の根 (diag(d) + rho*z*z^T, d(1) < d(2), rho > 0)
+// The i-th root of the 2x2 secular equation (diag(d) + rho*z*z^T, d(1) < d(2), rho > 0)
 inline void rdlaed5(const int i, const double* d, const double* z, double* delta,
 	const double rho, double& dlam, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -175,9 +175,9 @@ inline void rdlaed5(const int i, const double* d, const double* z, double* delta
 	}
 }
 
-// rdlaed4 の中で使う 3 項の secular 方程式
+// Root of the three-term secular equation
 //   f(x) = rho + z(1)/(d(1)-x) + z(2)/(d(2)-x) + z(3)/(d(3)-x)
-// の根．返り値 1 は収束しなかったことを表す
+// used inside rdlaed4. A return value of 1 means that it did not converge
 inline int rdlaed6(const int kniter, const bool orgati, const double rho, const double* d,
 	const double* z, const double finit, double& tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -257,7 +257,7 @@ inline int rdlaed6(const int kniter, const bool orgati, const double rho, const 
 		}
 	}
 
-	// 値が小さすぎるときに拡大するための，しきい値と倍率
+	// Threshold and factor for scaling up when the values are too small
 	eps = DBL_EPSILON * 0.5;
 	base = 2.0;
 	small1 = std::pow(base, static_cast<double>(static_cast<int>(std::log(DBL_MIN) / std::log(base) / 3.0)));
@@ -394,15 +394,15 @@ inline int rdlaed6(const int kniter, const bool orgati, const double rho, const 
 	info = 1;
 L60:
 
-	// 拡大していたら戻す
+	// Undo the scaling if it was applied
 	if (scale) {
 		tau = tau * sclinv;
 	}
 	return info;
 }
 
-// secular 方程式の i 番目の根 (diag(d) + rho*z*z^T の i 番目の固有値, d は昇順, rho > 0)．
-// delta(j) には d(j) - dlam が入る．返り値 1 は収束しなかったことを表す
+// The i-th root of the secular equation (the i-th eigenvalue of diag(d) + rho*z*z^T, d in ascending order, rho > 0).
+// delta(j) receives d(j) - dlam. A return value of 1 means that it did not converge
 inline int rdlaed4(const int n, const int i, const double* d, const double* z, double* delta,
 	const double rho, double& dlam, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -417,7 +417,7 @@ inline int rdlaed4(const int n, const int i, const double* d, const double* z, d
 	int info = 0;
 
 	if (n == 1) {
-		// n = 1 のとき
+		// Case n = 1
 		dlam = d[0] + rho * z[0] * z[0];
 		delta[0] = 1.0;
 		return info;
@@ -431,7 +431,7 @@ inline int rdlaed4(const int n, const int i, const double* d, const double* z, d
 	rhoinv = 1.0 / rho;
 
 	if (i == n) {
-		// 最後の根 (i = n)
+		// The last root (i = n)
 		ii = n - 1;
 		niter = 1;
 
@@ -487,7 +487,7 @@ inline int rdlaed4(const int n, const int i, const double* d, const double* z, d
 			delta[j - 1] = (d[j - 1] - d[i - 1]) - tau;
 		}
 
-		// secular 方程式の値 w と誤差の見積もり
+		// Value w of the secular equation and the error estimate
 		dpsi = 0.0;
 		psi = 0.0;
 		erretm = 0.0;
@@ -638,13 +638,13 @@ inline int rdlaed4(const int n, const int i, const double* d, const double* z, d
 			w = rhoinv + phi + psi;
 		}
 
-		// 収束しなかった
+		// Did not converge
 		info = 1;
 		dlam = d[i - 1] + tau;
 		goto L250;
 	}
 	else {
-		// i < n のとき
+		// Case i < n
 		niter = 1;
 		ip1 = i + 1;
 
@@ -668,7 +668,7 @@ inline int rdlaed4(const int n, const int i, const double* d, const double* z, d
 			z[ip1 - 1] * z[ip1 - 1] / delta[ip1 - 1];
 
 		if (w > 0.0) {
-			// d(i) < 根 < (d(i)+d(i+1))/2．原点を d(i) に取る
+			// d(i) < root < (d(i)+d(i+1))/2. Take the origin at d(i)
 			orgati = true;
 			a = c * del + z[i - 1] * z[i - 1] + z[ip1 - 1] * z[ip1 - 1];
 			b = z[i - 1] * z[i - 1] * del;
@@ -682,7 +682,7 @@ inline int rdlaed4(const int n, const int i, const double* d, const double* z, d
 			dltub = midpt;
 		}
 		else {
-			// (d(i)+d(i+1))/2 <= 根 < d(i+1)．原点を d(i+1) に取る
+			// (d(i)+d(i+1))/2 <= root < d(i+1). Take the origin at d(i+1)
 			orgati = false;
 			a = c * del - z[i - 1] * z[i - 1] - z[ip1 - 1] * z[ip1 - 1];
 			b = z[ip1 - 1] * z[ip1 - 1] * del;
@@ -715,7 +715,7 @@ inline int rdlaed4(const int n, const int i, const double* d, const double* z, d
 		iim1 = ii - 1;
 		iip1 = ii + 1;
 
-		// secular 方程式の値 w と誤差の見積もり
+		// Value w of the secular equation and the error estimate
 		dpsi = 0.0;
 		psi = 0.0;
 		erretm = 0.0;
@@ -738,7 +738,7 @@ inline int rdlaed4(const int n, const int i, const double* d, const double* z, d
 
 		w = rhoinv + phi + psi;
 
-		// w の符号が見込みと逆なら，3 項の補間 (rdlaed6) に切り替える
+		// If the sign of w is opposite to the expected one, switch to the three-term interpolation (rdlaed6)
 		swtch3 = false;
 		if (orgati) {
 			if (w < 0.0) {
@@ -814,7 +814,7 @@ inline int rdlaed4(const int n, const int i, const double* d, const double* z, d
 			}
 		}
 		else {
-			// 3 項の補間
+			// Three-term interpolation
 			temp = rhoinv + psi + phi;
 			if (orgati) {
 				temp1 = z[iim1 - 1] / delta[iim1 - 1];
@@ -974,7 +974,7 @@ inline int rdlaed4(const int n, const int i, const double* d, const double* z, d
 				}
 			}
 			else {
-				// 3 項の補間
+				// Three-term interpolation
 				temp = rhoinv + psi + phi;
 				if (swtch) {
 					c = temp - delta[iim1 - 1] * dpsi - delta[iip1 - 1] * dphi;
@@ -1058,7 +1058,7 @@ inline int rdlaed4(const int n, const int i, const double* d, const double* z, d
 			}
 		}
 
-		// 収束しなかった
+		// Did not converge
 		info = 1;
 		if (orgati) {
 			dlam = d[i - 1] + tau;
@@ -1072,9 +1072,9 @@ L250:
 	return info;
 }
 
-// 併合の前処理 (deflation)．2 つの部分問題の固有値を整列し，z の成分が小さいもの，
-// 固有値が近いものを取り除いて secular 方程式の大きさ k を決める (compz = I の経路)．
-// 終了時の coltyp(1:4) は 4 種類の列の本数
+// Preprocessing of the merge (deflation). Sorts the eigenvalues of the two subproblems, removes those with a small
+// component of z and those with close eigenvalues, and determines the size k of the secular equation (path for compz = I).
+// On exit, coltyp(1:4) holds the numbers of columns of the four types
 inline int rdlaed2(int& k, const int n, const int n1, double* d, double* Q, const int ldq,
 	int* indxq, double& rho, double* z, double* dlambda, double* w, double* q2,
 	int* indx, int* indxc, int* indxp, int* coltyp, const int rounding_mode) {
@@ -1106,14 +1106,14 @@ inline int rdlaed2(int& k, const int n, const int n1, double* d, double* Q, cons
 		rdscal(n2, -1.0, z + (n1p1 - 1), 1, rm);
 	}
 
-	// z を正規化する (2 つの部分問題の z はそれぞれノルム 1 なので，全体は sqrt(2))
+	// Normalize z (z of each of the two subproblems has norm 1, so the whole has norm sqrt(2))
 	t = 1.0 / std::sqrt(2.0);
 	rdscal(n, t, z, 1, rm);
 
 	// rho = |2 * rho|
 	rho = std::fabs(2.0 * rho);
 
-	// 2 つの部分問題の固有値を昇順に並べる
+	// Arrange the eigenvalues of the two subproblems in ascending order
 	for (i = n1p1; i <= n; i++) {
 		indxq[i - 1] = indxq[i - 1] + n1;
 	}
@@ -1126,13 +1126,13 @@ inline int rdlaed2(int& k, const int n, const int n1, double* d, double* Q, cons
 		indx[i - 1] = indxq[indxc[i - 1] - 1];
 	}
 
-	// deflation の許容値
+	// Tolerance for deflation
 	imax = idamax(n, z, 1) + 1;
 	jmax = idamax(n, d, 1) + 1;
 	eps = DBL_EPSILON * 0.5;
 	tol = 8.0 * eps * std::max(std::fabs(d[jmax - 1]), std::fabs(z[imax - 1]));
 
-	// rho が小さければ，並べ替えるだけで終わる
+	// If rho is small, finish by only reordering
 	if (rho * std::fabs(z[imax - 1]) <= tol) {
 		k = 0;
 		iq2 = 1;
@@ -1147,7 +1147,7 @@ inline int rdlaed2(int& k, const int n, const int n1, double* d, double* Q, cons
 		goto L190;
 	}
 
-	// 列の種類: 1 上半分だけ非零, 2 密, 3 下半分だけ非零, 4 deflation 済み
+	// Column types: 1 nonzero in the upper half only, 2 dense, 3 nonzero in the lower half only, 4 deflated
 	for (i = 1; i <= n1; i++) {
 		coltyp[i - 1] = 1;
 	}
@@ -1160,7 +1160,7 @@ inline int rdlaed2(int& k, const int n, const int n1, double* d, double* Q, cons
 	for (j = 1; j <= n; j++) {
 		nj = indx[j - 1];
 		if (rho * std::fabs(z[nj - 1]) <= tol) {
-			// z の成分が小さいので deflation する
+			// Deflate because the component of z is small
 			k2 = k2 - 1;
 			coltyp[nj - 1] = 4;
 			indxp[k2 - 1] = nj;
@@ -1180,13 +1180,13 @@ L80:
 	}
 	nj = indx[j - 1];
 	if (rho * std::fabs(z[nj - 1]) <= tol) {
-		// z の成分が小さいので deflation する
+		// Deflate because the component of z is small
 		k2 = k2 - 1;
 		coltyp[nj - 1] = 4;
 		indxp[k2 - 1] = nj;
 	}
 	else {
-		// 固有値が近ければ，Givens 回転で z の成分を 1 つ消して deflation する
+		// If the eigenvalues are close, eliminate one component of z by a Givens rotation and deflate
 		s = z[pj - 1];
 		c = z[nj - 1];
 		tau = rdlapy2(c, s, rm);
@@ -1234,13 +1234,13 @@ L90:
 	goto L80;
 L100:
 
-	// 最後の固有値を記録する
+	// Record the last eigenvalue
 	k = k + 1;
 	dlambda[k - 1] = d[pj - 1];
 	w[k - 1] = z[pj - 1];
 	indxp[k - 1] = pj;
 
-	// 列の種類ごとの本数と，種類ごとにまとめる置換
+	// Number of columns of each type, and the permutation that groups them by type
 	for (j = 1; j <= 4; j++) {
 		ctot[j - 1] = 0;
 	}
@@ -1263,7 +1263,7 @@ L100:
 		psm[ct - 1] = psm[ct - 1] + 1;
 	}
 
-	// 固有 vector を種類ごとに q2 に詰め，固有値を z に並べる
+	// Pack the eigenvectors into q2 by type, and arrange the eigenvalues in z
 	i = 1;
 	iq1 = 1;
 	iq2 = 1 + (ctot[0] + ctot[1]) * n1;
@@ -1302,13 +1302,13 @@ L100:
 		i = i + 1;
 	}
 
-	// deflation した固有値と固有 vector を，d と Q の後ろに戻す
+	// Put the deflated eigenvalues and eigenvectors back at the end of d and Q
 	if (k < n) {
 		dlacpy('A', n, ctot[3], q2 + (iq1 - 1), n, Q + LQ * k, ldq);
 		dcopy(n - k, z + k, 1, d + k, 1);
 	}
 
-	// rdlaed3 に渡すため，種類ごとの本数を coltyp に入れる
+	// Put the numbers of columns per type into coltyp to pass them to rdlaed3
 	for (j = 1; j <= 4; j++) {
 		coltyp[j - 1] = ctot[j - 1];
 	}
@@ -1317,8 +1317,8 @@ L190:
 	return 0;
 }
 
-// secular 方程式の根 (rdlaed4) から，併合した問題の固有値と固有 vector を作る
-// (compz = I の経路)．返り値 1 は固有値が収束しなかったことを表す
+// From the roots of the secular equation (rdlaed4), form the eigenvalues and eigenvectors of the merged problem
+// (path for compz = I). A return value of 1 means that an eigenvalue did not converge
 inline int rdlaed3(const int k, const int n, const int n1, double* d, double* Q, const int ldq,
 	const double rho, const double* dlambda, const double* q2, const int* indx, const int* ctot,
 	double* w, double* s, const int rounding_mode) {
@@ -1344,7 +1344,7 @@ inline int rdlaed3(const int k, const int n, const int n1, double* d, double* Q,
 
 	for (j = 1; j <= k; j++) {
 		info = rdlaed4(k, j, dlambda, w, Q + LQ * (j - 1), rho, d[j - 1], rm);
-		// 収束しなければ戻る
+		// Return if it did not converge
 		if (info != 0) {
 			goto L120;
 		}
@@ -1365,10 +1365,10 @@ inline int rdlaed3(const int k, const int n, const int n1, double* d, double* Q,
 		goto L110;
 	}
 
-	// z を作り直す (Gu-Eisenstat)
+	// Recompute z (Gu-Eisenstat)
 	dcopy(k, w, 1, s, 1);
 
-	// w を Q の対角で初期化する
+	// Initialize w with the diagonal of Q
 	dcopy(k, Q, ldq + 1, w, 1);
 	for (j = 1; j <= k; j++) {
 		for (i = 1; i <= j - 1; i++) {
@@ -1382,7 +1382,7 @@ inline int rdlaed3(const int k, const int n, const int n1, double* d, double* Q,
 		w[i - 1] = detail::f_sign(std::sqrt(-w[i - 1]), s[i - 1]);
 	}
 
-	// 併合した問題の固有 vector (secular 方程式の側)
+	// Eigenvectors of the merged problem (on the secular equation side)
 	for (j = 1; j <= k; j++) {
 		for (i = 1; i <= k; i++) {
 			s[i - 1] = w[i - 1] / Q[(i - 1) + LQ * (j - 1)];
@@ -1394,7 +1394,7 @@ inline int rdlaed3(const int k, const int n, const int n1, double* d, double* Q,
 		}
 	}
 
-	// 元の問題の固有 vector に戻す
+	// Transform back to the eigenvectors of the original problem
 L110:
 
 	n2 = n - n1;
@@ -1422,9 +1422,9 @@ L120:
 	return info;
 }
 
-// 併合 1 回 (compz = I の経路)．隣り合う 2 つの部分問題の固有分解から，
-// 階数 1 の修正 (rho) を加えた問題の固有分解を作る．
-// indxq は入力で 2 つの部分問題を，出力で併合した問題を昇順に並べる置換 (1-based)
+// One merge (path for compz = I). From the eigendecompositions of two adjacent subproblems,
+// forms the eigendecomposition of the problem with the rank-one modification (rho) added.
+// indxq is the permutation (1-based) that arranges, on input, the two subproblems and, on output, the merged problem in ascending order
 inline int rdlaed1(const int n, double* d, double* Q, const int ldq, int* indxq, double& rho,
 	const int cutpnt, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -1448,7 +1448,7 @@ inline int rdlaed1(const int n, double* d, double* Q, const int ldq, int* indxq,
 	int coltyp, i, idlmda, indx, indxc, indxp, iq2, is, iw, iz, k, n1, n2, zpp1;
 	int info = 0;
 
-	// 作業領域の中の位置
+	// Positions within the workspace
 	iz = 1;
 	idlmda = iz + n;
 	iw = idlmda + n;
@@ -1459,7 +1459,7 @@ inline int rdlaed1(const int n, double* d, double* Q, const int ldq, int* indxq,
 	coltyp = indxc + n;
 	indxp = coltyp + n;
 
-	// z vector: 上の部分問題の固有 vector の最後の行と，下の部分問題の最初の行
+	// z vector: the last row of the eigenvectors of the upper subproblem and the first row of the lower subproblem
 	dcopy(cutpnt, Q + (cutpnt - 1), ldq, work.data() + (iz - 1), 1);
 	zpp1 = cutpnt + 1;
 	dcopy(n - cutpnt, Q + (zpp1 - 1) + LQ * (zpp1 - 1), ldq, work.data() + (iz + cutpnt - 1), 1);
@@ -1474,7 +1474,7 @@ inline int rdlaed1(const int n, double* d, double* Q, const int ldq, int* indxq,
 		goto L20;
 	}
 
-	// secular 方程式を解く
+	// Solve the secular equation
 	if (k != 0) {
 		is = (iwork[coltyp - 1] + iwork[coltyp]) * cutpnt +
 			(iwork[coltyp] + iwork[coltyp + 1]) * (n - cutpnt) + iq2;
@@ -1485,7 +1485,7 @@ inline int rdlaed1(const int n, double* d, double* Q, const int ldq, int* indxq,
 			goto L20;
 		}
 
-		// 併合した問題を昇順に並べる置換
+		// Permutation that arranges the merged problem in ascending order
 		n1 = k;
 		n2 = n - k;
 		dlamrg(n1, n2, d, 1, -1, indxq);
@@ -1500,8 +1500,8 @@ L20:
 	return info;
 }
 
-// 併合に使う z vector を，下の階で記録した変換 (Givens 回転，置換，固有 vector) から作る
-// (rdlaed7 の経路)．givcol, givnum は 2 行の配列 (column-major)
+// Form the z vector used in the merge from the transformations recorded at the lower levels (Givens rotations, permutations, eigenvectors)
+// (path for rdlaed7). givcol, givnum are two-row arrays (column-major)
 inline int rdlaeda(const int n, const int tlvls, const int curlvl, const int curpbm,
 	const int* prmptr, const int* perm, const int* givptr, const int* givcol, const double* givnum,
 	const double* q, const int* qptr, double* z, double* ztemp, const int rounding_mode) {
@@ -1516,15 +1516,15 @@ inline int rdlaeda(const int n, const int tlvls, const int curlvl, const int cur
 	const int rm = rounding_mode;
 	int bsiz1, bsiz2, curr, i, k, mid, psiz1, psiz2, ptr, zptr1;
 
-	// 中央の位置
+	// Position of the middle
 	mid = n / 2 + 1;
 
-	// 現在の問題の，一番下の階での位置
+	// Position of the current problem at the lowest level
 	ptr = 1;
 	curr = ptr + curpbm * (1 << curlvl) + (1 << (curlvl - 1)) - 1;
 
-	// 一番下の階の 2 つの固有 vector の行列から，上の最後の行と下の最初の行を取り出す．
-	// 行列の大きさは，記録してある「大きさの 2 乗」から戻す
+	// From the two eigenvector matrices at the lowest level, take the last row of the upper one and the first row of the lower one.
+	// The size of each matrix is recovered from the recorded "square of the size"
 	bsiz1 = static_cast<int>(0.5 + std::sqrt(static_cast<double>(qptr[curr] - qptr[curr - 1])));
 	bsiz2 = static_cast<int>(0.5 + std::sqrt(static_cast<double>(qptr[curr + 1] - qptr[curr])));
 	for (k = 1; k <= mid - bsiz1 - 1; k++) {
@@ -1536,7 +1536,7 @@ inline int rdlaeda(const int n, const int tlvls, const int curlvl, const int cur
 		z[k - 1] = 0.0;
 	}
 
-	// 上の階へ順に，回転・置換を掛け，その階の固有 vector の行列を掛ける
+	// Going up level by level, apply the rotations and permutations, and multiply by the eigenvector matrix of that level
 	ptr = (1 << tlvls) + 1;
 	for (k = 1; k <= curlvl - 1; k++) {
 		curr = ptr + curpbm * (1 << (curlvl - k)) + (1 << (curlvl - k - 1)) - 1;
@@ -1544,7 +1544,7 @@ inline int rdlaeda(const int n, const int tlvls, const int curlvl, const int cur
 		psiz2 = prmptr[curr + 1] - prmptr[curr];
 		zptr1 = mid - psiz1;
 
-		// Givens 回転を掛ける
+		// Apply the Givens rotations
 		for (i = givptr[curr - 1]; i <= givptr[curr] - 1; i++) {
 			rdrot(1, z + (zptr1 + givcol[2 * (i - 1)] - 2), 1,
 				z + (zptr1 + givcol[1 + 2 * (i - 1)] - 2), 1, givnum[2 * (i - 1)],
@@ -1564,7 +1564,7 @@ inline int rdlaeda(const int n, const int tlvls, const int curlvl, const int cur
 			ztemp[psiz1 + i] = z[mid + perm[prmptr[curr] + i - 1] - 2];
 		}
 
-		// 固有 vector の行列 (deflation していない部分) を掛ける
+		// Multiply by the eigenvector matrix (the part that is not deflated)
 		bsiz1 = static_cast<int>(0.5 + std::sqrt(static_cast<double>(qptr[curr] - qptr[curr - 1])));
 		bsiz2 = static_cast<int>(0.5 + std::sqrt(static_cast<double>(qptr[curr + 1] - qptr[curr])));
 		if (bsiz1 > 0) {
@@ -1584,8 +1584,8 @@ inline int rdlaeda(const int n, const int tlvls, const int curlvl, const int cur
 	return 0;
 }
 
-// 併合の前処理 (deflation)．rdlaed7 の経路で，置換 perm と Givens 回転
-// (givptr, givcol, givnum) を記録する．icompq: 0 固有値だけ, 1 固有 vector も
+// Preprocessing of the merge (deflation). On the path for rdlaed7, records the permutation perm and the Givens rotations
+// (givptr, givcol, givnum). icompq: 0 eigenvalues only, 1 eigenvectors as well
 inline int rdlaed8(const int icompq, int& k, const int n, const int qsiz, double* d, double* Q,
 	const int ldq, int* indxq, double& rho, const int cutpnt, double* z, double* dlambda,
 	double* q2, const int ldq2, double* w, int* perm, int& givptr, int* givcol, double* givnum,
@@ -1610,7 +1610,7 @@ inline int rdlaed8(const int icompq, int& k, const int n, const int qsiz, double
 		detail::rdlapack_error("rdlaed8: invalid ldq2");
 	}
 
-	// n = 0 のときにも値を持たせる
+	// Give values also when n = 0
 	givptr = 0;
 
 	if (n == 0) {
@@ -1632,7 +1632,7 @@ inline int rdlaed8(const int icompq, int& k, const int n, const int qsiz, double
 		rdscal(n2, -1.0, z + (n1p1 - 1), 1, rm);
 	}
 
-	// z を正規化する
+	// Normalize z
 	t = 1.0 / std::sqrt(2.0);
 	for (j = 1; j <= n; j++) {
 		indx[j - 1] = j;
@@ -1640,7 +1640,7 @@ inline int rdlaed8(const int icompq, int& k, const int n, const int qsiz, double
 	rdscal(n, t, z, 1, rm);
 	rho = std::fabs(2.0 * rho);
 
-	// 2 つの部分問題の固有値を昇順に並べる
+	// Arrange the eigenvalues of the two subproblems in ascending order
 	for (i = cutpnt + 1; i <= n; i++) {
 		indxq[i - 1] = indxq[i - 1] + cutpnt;
 	}
@@ -1656,13 +1656,13 @@ inline int rdlaed8(const int icompq, int& k, const int n, const int qsiz, double
 		z[i - 1] = w[indx[i - 1] - 1];
 	}
 
-	// deflation の許容値
+	// Tolerance for deflation
 	imax = idamax(n, z, 1) + 1;
 	jmax = idamax(n, d, 1) + 1;
 	eps = DBL_EPSILON * 0.5;
 	tol = 8.0 * eps * std::fabs(d[jmax - 1]);
 
-	// rho が小さければ，並べ替えるだけで終わる
+	// If rho is small, finish by only reordering
 	if (rho * std::fabs(z[imax - 1]) <= tol) {
 		k = 0;
 		if (icompq == 0) {
@@ -1684,7 +1684,7 @@ inline int rdlaed8(const int icompq, int& k, const int n, const int qsiz, double
 	k2 = n + 1;
 	for (j = 1; j <= n; j++) {
 		if (rho * std::fabs(z[j - 1]) <= tol) {
-			// z の成分が小さいので deflation する
+			// Deflate because the component of z is small
 			k2 = k2 - 1;
 			indxp[k2 - 1] = j;
 			if (j == n) {
@@ -1702,12 +1702,12 @@ L80:
 		goto L100;
 	}
 	if (rho * std::fabs(z[j - 1]) <= tol) {
-		// z の成分が小さいので deflation する
+		// Deflate because the component of z is small
 		k2 = k2 - 1;
 		indxp[k2 - 1] = j;
 	}
 	else {
-		// 固有値が近ければ，Givens 回転で z の成分を 1 つ消して deflation する
+		// If the eigenvalues are close, eliminate one component of z by a Givens rotation and deflate
 		s = z[jlam - 1];
 		c = z[j - 1];
 		tau = rdlapy2(c, s, rm);
@@ -1718,7 +1718,7 @@ L80:
 			z[j - 1] = tau;
 			z[jlam - 1] = 0.0;
 
-			// 回転を記録する
+			// Record the rotation
 			givptr = givptr + 1;
 			givcol[2 * (givptr - 1)] = indxq[indx[jlam - 1] - 1];
 			givcol[1 + 2 * (givptr - 1)] = indxq[indx[j - 1] - 1];
@@ -1761,7 +1761,7 @@ L90:
 	goto L80;
 L100:
 
-	// 最後の固有値を記録する
+	// Record the last eigenvalue
 	k = k + 1;
 	w[k - 1] = z[jlam - 1];
 	dlambda[k - 1] = d[jlam - 1];
@@ -1769,7 +1769,7 @@ L100:
 
 L110:
 
-	// 固有値と固有 vector を，deflation していないものが前に来る順に並べる
+	// Arrange the eigenvalues and eigenvectors so that the non-deflated ones come first
 	if (icompq == 0) {
 		for (j = 1; j <= n; j++) {
 			jp = indxp[j - 1];
@@ -1786,7 +1786,7 @@ L110:
 		}
 	}
 
-	// deflation した固有値と固有 vector を，d と Q の後ろに戻す
+	// Put the deflated eigenvalues and eigenvectors back at the end of d and Q
 	if (k < n) {
 		if (icompq == 0) {
 			dcopy(n - k, dlambda + k, 1, d + k, 1);
@@ -1800,8 +1800,8 @@ L110:
 	return 0;
 }
 
-// secular 方程式の根 (rdlaed4) から，併合した問題の固有値と，secular 方程式の側の
-// 固有 vector (S) を作る (rdlaed7 の経路)．返り値 1 は固有値が収束しなかったことを表す
+// From the roots of the secular equation (rdlaed4), form the eigenvalues of the merged problem and the eigenvectors
+// (S) on the secular equation side (path for rdlaed7). A return value of 1 means that an eigenvalue did not converge
 inline int rdlaed9(const int k, const int kstart, const int kstop, const int n, double* d,
 	double* Q, const int ldq, const double rho, const double* dlambda, double* w,
 	double* S, const int lds, const int rounding_mode) {
@@ -1837,7 +1837,7 @@ inline int rdlaed9(const int k, const int kstart, const int kstop, const int n, 
 
 	for (j = kstart; j <= kstop; j++) {
 		info = rdlaed4(k, j, dlambda, w, Q + LQ * (j - 1), rho, d[j - 1], rm);
-		// 収束しなければ戻る
+		// Return if it did not converge
 		if (info != 0) {
 			goto L120;
 		}
@@ -1852,10 +1852,10 @@ inline int rdlaed9(const int k, const int kstart, const int kstop, const int n, 
 		goto L120;
 	}
 
-	// z を作り直す (Gu-Eisenstat)
+	// Recompute z (Gu-Eisenstat)
 	dcopy(k, w, 1, S, 1);
 
-	// w を Q の対角で初期化する
+	// Initialize w with the diagonal of Q
 	dcopy(k, Q, ldq + 1, w, 1);
 	for (j = 1; j <= k; j++) {
 		for (i = 1; i <= j - 1; i++) {
@@ -1869,7 +1869,7 @@ inline int rdlaed9(const int k, const int kstart, const int kstop, const int n, 
 		w[i - 1] = detail::f_sign(std::sqrt(-w[i - 1]), S[i - 1]);
 	}
 
-	// 併合した問題の固有 vector (secular 方程式の側)
+	// Eigenvectors of the merged problem (on the secular equation side)
 	for (j = 1; j <= k; j++) {
 		for (i = 1; i <= k; i++) {
 			Q[(i - 1) + LQ * (j - 1)] = w[i - 1] / Q[(i - 1) + LQ * (j - 1)];
@@ -1884,9 +1884,9 @@ L120:
 	return info;
 }
 
-// 併合 1 回 (compz = V の経路と，固有値だけの経路)．変換を qstore, qptr, prmptr, perm,
-// givptr, givcol, givnum に記録し，上の階の併合 (rdlaeda) で使う．
-// icompq: 0 固有値だけ, 1 元の密行列の固有 vector も
+// One merge (path for compz = V and the eigenvalues-only path). The transformations are recorded in qstore, qptr, prmptr, perm,
+// givptr, givcol, givnum and used in the merges at the upper levels (rdlaeda).
+// icompq: 0 eigenvalues only, 1 eigenvectors of the original dense matrix as well
 inline int rdlaed7(const int icompq, const int n, const int qsiz, const int tlvls, const int curlvl,
 	const int curpbm, double* d, double* Q, const int ldq, int* indxq, double& rho, const int cutpnt,
 	double* qstore, int* qptr, int* prmptr, int* perm, int* givptr, int* givcol, double* givnum,
@@ -1915,7 +1915,7 @@ inline int rdlaed7(const int icompq, const int n, const int qsiz, const int tlvl
 	int coltyp, curr, i, idlmda, indx, indxc, indxp, iq2, is, iw, iz, k, ldq2, n1, n2, ptr;
 	int info = 0;
 
-	// 作業領域の中の位置
+	// Positions within the workspace
 	if (icompq == 1) {
 		ldq2 = qsiz;
 	}
@@ -1941,7 +1941,7 @@ inline int rdlaed7(const int icompq, const int n, const int qsiz, const int tlvl
 		static_cast<std::size_t>(n) * static_cast<std::size_t>(n));
 	std::vector<int> iwork(4 * static_cast<std::size_t>(n));
 
-	// z vector を作る．現在の問題の記録の位置は curr
+	// Form the z vector. The position of the record of the current problem is curr
 	ptr = 1 + (1 << tlvls);
 	for (i = 1; i <= curlvl - 1; i++) {
 		ptr = ptr + (1 << (tlvls - i));
@@ -1950,7 +1950,7 @@ inline int rdlaed7(const int icompq, const int n, const int qsiz, const int tlvl
 	rdlaeda(n, tlvls, curlvl, curpbm, prmptr, perm, givptr, givcol, givnum, qstore, qptr,
 		work.data() + (iz - 1), work.data() + (iz + n - 1), rm);
 
-	// 一番上の階では，下の階の記録はもう要らないので，先頭から書く
+	// At the top level, the records of the lower levels are no longer needed, so write from the beginning
 	if (curlvl == tlvls) {
 		qptr[curr - 1] = 1;
 		prmptr[curr - 1] = 1;
@@ -1965,7 +1965,7 @@ inline int rdlaed7(const int icompq, const int n, const int qsiz, const int tlvl
 	prmptr[curr] = prmptr[curr - 1] + n;
 	givptr[curr] = givptr[curr] + givptr[curr - 1];
 
-	// secular 方程式を解く
+	// Solve the secular equation
 	if (k != 0) {
 		info = rdlaed9(k, 1, k, n, d, work.data() + (is - 1), k, rho, work.data() + (idlmda - 1),
 			work.data() + (iw - 1), qstore + (qptr[curr - 1] - 1), k, rm);
@@ -1978,7 +1978,7 @@ inline int rdlaed7(const int icompq, const int n, const int qsiz, const int tlvl
 		}
 		qptr[curr] = qptr[curr - 1] + k * k;
 
-		// 併合した問題を昇順に並べる置換
+		// Permutation that arranges the merged problem in ascending order
 		n1 = k;
 		n2 = n - k;
 		dlamrg(n1, n2, d, 1, -1, indxq);
@@ -1994,13 +1994,13 @@ L30:
 	return info;
 }
 
-// 分割統治の本体．三重対角行列 (d, e) を eigdc_smlsiz 以下の部分問題に分け，
-// 下の階から順に併合する．
-// icompq: 0 固有値だけ, 1 Q (qsiz 行) に三重対角化の直交行列を渡して元の密行列の
-//         固有 vector, 2 三重対角行列の固有 vector (Q は n x n)．
-// qstore は icompq = 1 のときだけ使う (qsiz 行 n 列)．
-// 返り値 > 0 は，部分問題の固有値が求まらなかったことを表す
-// (行と列が info/(n+1) から info%(n+1) の部分行列)
+// Main body of divide and conquer. Splits the tridiagonal matrix (d, e) into subproblems of size at most eigdc_smlsiz and
+// merges them in order from the lowest level.
+// icompq: 0 eigenvalues only, 1 pass the orthogonal matrix of the tridiagonal reduction in Q (qsiz rows) to get the
+//         eigenvectors of the original dense matrix, 2 eigenvectors of the tridiagonal matrix (Q is n x n).
+// qstore is used only when icompq = 1 (qsiz rows, n columns).
+// A return value > 0 means that the eigenvalues of a subproblem could not be computed
+// (the submatrix whose rows and columns run from info/(n+1) to info%(n+1))
 inline int rdlaed0(const int icompq, const int qsiz, const int n, double* d, double* e,
 	double* Q, const int ldq, double* qstore, const int ldqs, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -2045,7 +2045,7 @@ inline int rdlaed0(const int icompq, const int qsiz, const int n, double* d, dou
 
 	smlsiz = detail::eigdc_smlsiz;
 
-	// 部分問題の大きさを決める (iwork(1:subpbs) に，はじめ大きさ，後で末尾の位置)
+	// Determine the sizes of the subproblems (iwork(1:subpbs) holds the sizes at first and the end positions later)
 	iwork[0] = n;
 	subpbs = 1;
 	tlvls = 0;
@@ -2063,7 +2063,7 @@ L10:
 		iwork[j - 1] = iwork[j - 1] + iwork[j - 2];
 	}
 
-	// 階数 1 の修正を引いて，部分問題に分ける
+	// Subtract the rank-one modifications to split into subproblems
 	spm1 = subpbs - 1;
 	for (i = 1; i <= spm1; i++) {
 		submat = iwork[i - 1] + 1;
@@ -2074,7 +2074,7 @@ L10:
 
 	indxq = 4 * n + 3;
 	if (icompq != 2) {
-		// 作業領域の中の位置．lgn は 2^lgn >= n となる最小の整数
+		// Positions within the workspace. lgn is the smallest integer with 2^lgn >= n
 		lgn = 0;
 		while ((1 << lgn) < n) {
 			lgn = lgn + 1;
@@ -2090,7 +2090,7 @@ L10:
 		iwork.resize(6 + 6 * NZ + 5 * NZ * static_cast<std::size_t>(lgn));
 		work.resize(2 * NZ * static_cast<std::size_t>(lgn) + NZ * NZ + 1);
 
-		// 記録の先頭の位置を初期化する
+		// Initialize the starting positions of the records
 		for (i = 0; i <= subpbs; i++) {
 			iwork[iprmpt + i - 1] = 1;
 			iwork[igivpt + i - 1] = 1;
@@ -2101,7 +2101,7 @@ L10:
 		work.resize(NZ + NZ * NZ);
 	}
 
-	// 一番下の階の部分問題を QR 法で解く
+	// Solve the subproblems at the lowest level by the QR method
 	curr = 0;
 	for (i = 0; i <= spm1; i++) {
 		if (i == 0) {
@@ -2140,7 +2140,7 @@ L10:
 		}
 	}
 
-	// 隣り合う部分問題を 2 つずつ併合することを，1 つになるまで繰り返す
+	// Repeat merging adjacent subproblems two at a time until one remains
 	curlvl = 1;
 L80:
 	if (subpbs > 1) {
@@ -2159,7 +2159,7 @@ L80:
 				curprb = curprb + 1;
 			}
 
-			// 併合する．icompq = 2 は rdlaed1，それ以外は変換を記録する rdlaed7
+			// Merge. icompq = 2 uses rdlaed1; otherwise rdlaed7, which records the transformations
 			if (icompq == 2) {
 				info = rdlaed1(matsiz, d + (submat - 1), Q + (submat - 1) + LQ * (submat - 1),
 					ldq, iwork.data() + (indxq + submat - 1), e[submat + msd2 - 2], msd2, rm);
@@ -2183,7 +2183,7 @@ L80:
 		goto L80;
 	}
 
-	// 固有値を昇順に並べ，固有 vector も同じ順に並べる
+	// Arrange the eigenvalues in ascending order and the eigenvectors in the same order
 	if (icompq == 1) {
 		for (i = 1; i <= n; i++) {
 			j = iwork[indxq + i - 1];
@@ -2217,11 +2217,11 @@ L140:
 	return info;
 }
 
-// 対称三重対角行列の固有値・固有 vector (分割統治法)
-// compz: 'N' 固有値のみ, 'V' Z に三重対角化の Q を渡して元行列の固有 vector,
-//        'I' Z を単位行列で初期化して三重対角行列の固有 vector
-// 返り値 > 0 は，行と列が info/(n+1) から info%(n+1) の部分行列の固有値が
-// 求まらなかったことを表す
+// Eigenvalues and eigenvectors of a symmetric tridiagonal matrix (divide and conquer)
+// compz: 'N' eigenvalues only, 'V' pass Q of the tridiagonal reduction in Z to get the eigenvectors of the original matrix,
+//        'I' initialize Z to the identity matrix to get the eigenvectors of the tridiagonal matrix
+// A return value > 0 means that the eigenvalues of the submatrix whose rows and columns run from info/(n+1) to info%(n+1)
+// could not be computed
 inline int rdstedc(const char compz, const int n, double* d, double* e,
 	double* Z, const int ldz, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -2261,18 +2261,18 @@ inline int rdstedc(const char compz, const int n, double* d, double* e,
 	int info = 0;
 	std::vector<double> work;
 
-	// 固有値だけなら dsterf を使う
+	// Use dsterf for eigenvalues only
 	if (icompz == 0) {
 		info = rdsterf(n, d, e, rm);
 		goto L50;
 	}
 
-	// 小さい問題は QR 法 (dsteqr) で解く
+	// Solve small problems by the QR method (dsteqr)
 	if (n <= smlsiz) {
 		info = rdsteqr(compz, n, d, e, Z, ldz, rm);
 	}
 	else {
-		// compz = 'V' のとき，作業領域の前半 (n x n) に固有 vector を置く
+		// When compz = 'V', place the eigenvectors in the first half (n x n) of the workspace
 		if (icompz == 1) {
 			storez = 1 + n * n;
 			work.resize(NZ * NZ + NZ * static_cast<std::size_t>(smlsiz));
@@ -2285,7 +2285,7 @@ inline int rdstedc(const char compz, const int n, double* d, double* e,
 			dlaset('F', n, n, 0.0, 1.0, Z, ldz);
 		}
 
-		// 零行列なら終わり
+		// Done if it is the zero matrix
 		orgnrm = rdlanst('M', n, d, e, rm);
 		if (orgnrm == 0.0) {
 			goto L50;
@@ -2297,7 +2297,7 @@ inline int rdstedc(const char compz, const int n, double* d, double* e,
 
 L10:
 		if (start <= n) {
-			// 副対角が小さいところで，独立な部分行列に分ける
+			// Split into independent submatrices where the subdiagonal is small
 			finish = start;
 L20:
 			if (finish < n) {
@@ -2309,14 +2309,14 @@ L20:
 				}
 			}
 
-			// 部分行列 (start から finish) を解く
+			// Solve the submatrix (start to finish)
 			m = finish - start + 1;
 			if (m == 1) {
 				start = finish + 1;
 				goto L10;
 			}
 			if (m > smlsiz) {
-				// 最大絶対値が 1 になるように scaling して，分割統治で解く
+				// Scale so that the maximum absolute value is 1, and solve by divide and conquer
 				orgnrm = rdlanst('M', m, d + (start - 1), e + (start - 1), rm);
 				rdlascl('G', 0, 0, orgnrm, 1.0, m, 1, d + (start - 1), m, rm);
 				rdlascl('G', 0, 0, orgnrm, 1.0, m - 1, 1, e + (start - 1), m - 1, rm);
@@ -2335,12 +2335,12 @@ L20:
 					goto L50;
 				}
 
-				// scaling を戻す
+				// Undo the scaling
 				rdlascl('G', 0, 0, 1.0, orgnrm, m, 1, d + (start - 1), m, rm);
 			}
 			else {
 				if (icompz == 1) {
-					// 小さい部分行列は QR 法で解き，Z の対応する列に固有 vector を掛ける
+					// Solve a small submatrix by the QR method and multiply the corresponding columns of Z by the eigenvectors
 					info = rdsteqr('I', m, d + (start - 1), e + (start - 1), work.data(), m, rm);
 					dlacpy('A', n, m, Z + LZ * (start - 1), ldz, work.data() + (storez - 1), n);
 					rdgemm('N', 'N', n, m, m, 1.0, work.data() + (storez - 1), n, work.data(), m,
@@ -2364,11 +2364,11 @@ L20:
 		}
 
 		if (icompz == 0) {
-			// 固有値を昇順に並べる
+			// Arrange the eigenvalues in ascending order
 			dlasrt('I', n, d);
 		}
 		else {
-			// 固有値を昇順に並べ，固有 vector も入れ替える (選択法)
+			// Arrange the eigenvalues in ascending order and swap the eigenvectors as well (selection sort)
 			for (ii = 2; ii <= n; ii++) {
 				i = ii - 1;
 				k = i;
@@ -2392,9 +2392,9 @@ L50:
 	return info;
 }
 
-// 対称行列の固有値・固有 vector (driver，固有 vector は分割統治法)
-// jobz: 'N' 固有値のみ, 'V' 固有 vector も計算 (A に上書き)
-// w: 固有値 (昇順, n 個)
+// Eigenvalues and eigenvectors of a symmetric matrix (driver, eigenvectors by divide and conquer)
+// jobz: 'N' eigenvalues only, 'V' also compute eigenvectors (overwriting A)
+// w: eigenvalues (ascending order, n values)
 inline int rdsyevd(const char jobz, const char uplo, const int n, double* A, const int lda,
 	double* w, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -2449,7 +2449,7 @@ inline int rdsyevd(const char jobz, const char uplo, const int n, double* A, con
 		info = rdsterf(n, w, e.data(), rm);
 	}
 	else {
-		// 三重対角行列の固有 vector を分割統治で求め，三重対角化の Q を掛ける
+		// Compute the eigenvectors of the tridiagonal matrix by divide and conquer and multiply by Q of the tridiagonal reduction
 		std::vector<double> work(static_cast<std::size_t>(n) * static_cast<std::size_t>(n));
 		info = rdstedc('I', n, w, e.data(), work.data(), n, rm);
 		rdormtr('L', uplo, 'N', n, n, A, lda, tau.data(), work.data(), n, rm);
@@ -2461,8 +2461,8 @@ inline int rdsyevd(const char jobz, const char uplo, const int n, double* A, con
 	return info;
 }
 
-// 一般化対称固有値問題 A*x = lambda*B*x (itype=1), A*B*x = lambda*x (2),
-// B*A*x = lambda*x (3) の driver (固有 vector は分割統治法．B は対称正定値，上書きされる)
+// Driver for the generalized symmetric eigenvalue problem A*x = lambda*B*x (itype=1), A*B*x = lambda*x (2),
+// B*A*x = lambda*x (3) (eigenvectors by divide and conquer. B is symmetric positive definite and is overwritten)
 inline int rdsygvd(const int itype, const char jobz, const char uplo, const int n,
 	double* A, const int lda, double* B, const int ldb, double* w, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;

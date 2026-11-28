@@ -237,7 +237,7 @@ int main(void) {
     // full coefficient vector (large: ~3e5 entries at the default settings)
     // std::cout << uh_full << std::endl;
 
-    // graphics output (GRF-2): (x, y, uh) samples + triangle connectivity,
+    // graphics output: (x, y, uh) samples + triangle connectivity,
     // ready for matplotlib Triangulation / MATLAB trisurf (indices are
     // 0-based; MATLAB needs cells + 1).  div = 1 samples the vertices only;
     // raise it to see the P^k shape inside the elements.

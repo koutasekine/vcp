@@ -11,8 +11,7 @@
 // finalized CSC copy whose vectors are handed to UMFPACK as raw pointers.
 //
 // This header is part of the spumar delegation layer: it may include vcp
-// core headers, but no vcp core header may include it (dependency isolation,
-// spumar design v1.1 G4 / B-2).
+// core headers, but no vcp core header may include it (dependency isolation).
 
 #pragma once
 

@@ -1,19 +1,16 @@
 // vcp/bfem/c1/c1_tables.hpp
-// Phase 6 (2D C1 Argyris family): exact rational reference tables of the
+// 2D C1 Argyris family: exact rational reference tables of the
 // C1 element for general k >= 5 -- DOF application matrix, dual basis,
 // contracted stiffness / second-derivative (R2) / mass / load tables, the
-// 1D Hermite inverse table (T-C3), and the two-stage registry
+// 1D Hermite inverse table, and the two-stage registry
 // c1_registry / c1_typed_registry<T>.
-//
-// Conforms to: C1 external design v0.2 (sections 2, 3, 5) and
-//              C1 internal design v0.2 (section 2).
 //
 // Normative conventions implemented here:
 //  - reference vertices (0,0), (1,0), (0,1); edge e runs (e+1)%3 -> (e+2)%3;
 //    nu_hat_e = R_{-90}(edge vector) and grad-hat lambda are the RT constants
-//    (rt_edge_normal / rt_grad_lambda -- rt_tables machinery reuse, C1-2);
-//  - reference DOFs are built from REFERENCE CARTESIAN derivatives (v0.2,
-//    A-1): d/dx_hat_d = sum_i (grad-hat lambda_i)_d d/dlambda_i with integer
+//    (rt_edge_normal / rt_grad_lambda -- rt_tables machinery reuse);
+//  - reference DOFs are built from REFERENCE CARTESIAN derivatives:
+//    d/dx_hat_d = sum_i (grad-hat lambda_i)_d d/dlambda_i with integer
 //    grad-hat lambda, realized as derivative_map index shifts with integer
 //    factors (the RT div construction transplanted; Hessian = two shifts);
 //  - local DOF order (normative): vertex blocks (value, d1, d2, d11, d12,
@@ -22,17 +19,17 @@
 //    t = j/(k-3), j = 1..k-4, local edges 0, 1, 2), interior point values
 //    (degree k-3 lattice interior points, canonical L0 order);
 //  - point evaluation is the closed form B^k_alpha(p) = multinomial(k,
-//    alpha) * lambda(p)^alpha (v0.2, B-1 -- the rational-stage point
+//    alpha) * lambda(p)^alpha (the rational-stage point
 //    evaluation helper that the rt machinery does not have; the 1D version
-//    B^k_j(t) = C(k,j) t^j (1-t)^{k-j} serves the edge rows and T-C3);
+//    B^k_j(t) = C(k,j) t^j (1-t)^{k-j} serves the edge rows and the Hermite table);
 //  - all geometry-free contractions happen at the RATIONAL stage; the typed
-//    stage is a pure convert_traits image (enclose-once, S-C1-3);
+//    stage is a pure convert_traits image (enclose-once);
 //  - generation-time duality checks: L C == I (element Vandermonde) and
-//    H H^{-1} == I (T-C3 Hermite table) raise vcp::error on failure.
+//    H H^{-1} == I (Hermite table) raise vcp::error on failure.
 //
 // No floating point appears in this header. No division operator appears in
-// this header (G-C1-1: the single c1/ division is the edge cache of
-// c1_geometry.hpp); rational divisions run inside the frozen rational_la.
+// this header (the single c1/ division is the edge cache of
+// c1_geometry.hpp); rational divisions run inside rational_la.
 
 #ifndef VCP_BFEM_C1_C1_TABLES_HPP
 #define VCP_BFEM_C1_C1_TABLES_HPP
@@ -116,7 +113,7 @@ inline std::vector<multi_index<2> > c1_interior_indices(int k) {
 }
 
 // ---------------------------------------------------------------------------
-// rational-stage point evaluation helpers (v0.2, B-1)
+// rational-stage point evaluation helpers
 // ---------------------------------------------------------------------------
 
 inline rational c1_pow(const rational& x, int p) {
@@ -215,7 +212,7 @@ inline void c1_row_cart2(rmat& L, int row, int k, int c, int d,
 // ---------------------------------------------------------------------------
 // c1_dof_matrix: the DOF application matrix L (dim x N_k) acting on degree-k
 // Bernstein coefficients, rows in the normative local DOF order. The element
-// Vandermonde IS L (the spanning set is the P_k identity, C1-2); the dual
+// Vandermonde IS L (the spanning set is the P_k identity); the dual
 // basis is C = L^{-1}.
 // ---------------------------------------------------------------------------
 inline rmat c1_dof_matrix(int k) {
@@ -263,7 +260,7 @@ inline rmat c1_dof_matrix(int k) {
 }
 
 // ---------------------------------------------------------------------------
-// 1D Hermite table (T-C3, v0.2 B-2): the data functionals of the edge trace
+// 1D Hermite table: the data functionals of the edge trace
 //   d = (p(0), p'(0), p''(0), p(1), p'(1), p''(1), p(i/(k-4)) i = 1..k-5)
 // determine the degree-k trace polynomial; W (k-4 x k+1) gives the tangential
 // parameter derivative at the ND points: p'(j/(k-3)) = sum_r W[j-1][r] d_r.
@@ -313,7 +310,7 @@ inline rmat c1_hermite_w(int k) {
     rmat H = c1_hermite_matrix(k);
     rmat Hkeep = H;                                  // solve_exact consumes H
     rmat Hinv = solve_exact(std::move(H), rmat::identity(k + 1));
-    // generation-time duality check (T-C3)
+    // generation-time duality check
     rmat P = mul(Hkeep, Hinv);
     for (int i = 0; i <= k; ++i)
         for (int j = 0; j <= k; ++j)
@@ -499,7 +496,7 @@ public:
         });
     }
 
-    // T-C3: tangential-derivative combination table W ((k-4) x (k+1))
+    // tangential-derivative combination table W ((k-4) x (k+1))
     static const rt_mat_table& hermite_w(int k) {
         detail::c1_check_k(k, "hermite_w");
         state& s = st();
@@ -513,7 +510,7 @@ public:
     }
 
 private:
-    // L4: shared detail::table_cache vessel (one mutex, unchanged granularity)
+    // shared detail::table_cache vessel (one mutex)
     struct maps {
         detail::table_cache<int, rt_mat_table> dofm;
         detail::table_cache<int, rt_mat_table> basis;
@@ -550,7 +547,7 @@ private:
             detail::rmat Lkeep = L;
             detail::rmat C = detail::solve_exact(std::move(L),
                                                  detail::rmat::identity(dim));
-            // generation-time duality check (C-T1 at the source)
+            // generation-time duality check
             detail::rmat P = detail::mul(Lkeep, C);
             for (int i = 0; i < dim; ++i)
                 for (int j = 0; j < dim; ++j)
@@ -691,7 +688,7 @@ private:
 
 // ---------------------------------------------------------------------------
 // c1_typed_registry<T>: T stage. Every entry is the convert_traits image of
-// the rational-stage value exactly once (enclose-once, S-C1-3); no T
+// the rational-stage value exactly once (enclose-once); no T
 // arithmetic beyond the conversion occurs here.
 // ---------------------------------------------------------------------------
 template <typename T>
@@ -764,7 +761,7 @@ public:
     }
 
 private:
-    // L4: shared detail::table_cache vessel (one mutex per T, unchanged)
+    // shared detail::table_cache vessel (one mutex per T)
     struct maps {
         detail::table_cache<int, mat_table> dofm;
         detail::table_cache<int, mat_table> basis;

@@ -5,25 +5,25 @@
 //
 // spmats_fsai_impl.hpp
 // Out-of-line policy method definitions for the static FSAI factored sparse
-// approximate inverse (FSAI-1; design sandbox/docs/design/fsai_design_v0.md).
+// approximate inverse.
 // Static FSAI after [JFSG15] (Janna/Ferronato/Sartoretto/Gambolati, ACM TOMS
 // 41(2), 2015): pattern generation ([JFSG15] Algorithm 2), per-row dense
 // solves A_p[P_i,P_i] g_i = e_m ([JFSG15] Algorithm 1, eq. (11)),
 // post-filtration ([JFSG15] Algorithm 5), output as the sqrt-free triple
 //   U (unit upper triangular, = Ghat^T), Dhat (diagonal), perm (new->old)
-// with R := P U Dhat^{-1} U^T P^T ~ A^{-1} NEVER materialized (design SS3.3;
-// the sqrt-free conversion is THIS DESIGN'S derivation, not in [JFSG15]).
+// with R := P U Dhat^{-1} U^T P^T ~ A^{-1} NEVER materialized
+// (the sqrt-free conversion is THIS DESIGN'S derivation, not in [JFSG15]).
 //   policy_fsai_with_info               construction (factors only)
 //   policy_fsai_residual_norm_estimate  non-guaranteed ||I - R A||_inf,
 //                                       delegated to the AINV helper with
-//                                       Z = W = U (F-D10)
+//                                       Z = W = U
 //   policy_fsai_apply                   z = R r, delegated likewise
 // This file is included inside spmats.hpp AFTER the closing brace of
 // spmats<_T,_Index>, alongside spmats_ainv_impl.hpp.  The types live in
 // spmats_base/spmats_fsai.hpp (included before the class body), which also
-// hosts the sparse-layer OpenMP guard VCP_SPMATS_USE_OPENMP (design SS6.1).
+// hosts the sparse-layer OpenMP guard VCP_SPMATS_USE_OPENMP.
 //
-// OpenMP contract (design SS6.3): the parallel row loops below are
+// OpenMP contract: the parallel row loops below are
 // BIT-IDENTICAL to the serial execution by construction -- every row reads
 // only A_p and the pattern S, and writes only its own slice fixed by pass 1;
 // there is no shared accumulation, no atomic, no reduction, and no
@@ -49,7 +49,7 @@ namespace spmats_fsai_detail {
 
 	// -----------------------------------------------------------------------
 	// fsai_from_ainv_status_: status mapping for the AINV delegation (the two
-	// enums are isomorphic by design, OPEN-F10).
+	// enums are isomorphic by design).
 	// -----------------------------------------------------------------------
 	inline fsai_status fsai_from_ainv_status_(const ainv_status s) {
 		switch (s) {
@@ -61,8 +61,8 @@ namespace spmats_fsai_detail {
 	}
 
 	// -----------------------------------------------------------------------
-	// fsai_perm_is_bijection_: O(n) permutation validation (chol SS7.5-1
-	// firewall precedent; also the consumer-side perm check of the estimate /
+	// fsai_perm_is_bijection_: O(n) permutation validation (also
+	// the consumer-side perm check of the estimate /
 	// apply wrappers).
 	// -----------------------------------------------------------------------
 	template <typename _Index>
@@ -91,8 +91,8 @@ namespace spmats_fsai_detail {
 	}
 
 	// -----------------------------------------------------------------------
-	// fsai_build_permuted_copy_: A_p = P^T A P built EXPLICITLY (design F2-1:
-	// one reordering copy of nnz(A) size -- unlike R, this does not destroy
+	// fsai_build_permuted_copy_: A_p = P^T A P built EXPLICITLY
+	// (one reordering copy of nnz(A) size -- unlike R, this does not destroy
 	// sparsity).  perm is new->old with P(perm[k],k) = 1 (chol convention),
 	// so entry (r,c) of A lands at (pinv[r], pinv[c]).  Entries are unique,
 	// therefore the COO finalize produces a canonical result independent of
@@ -131,10 +131,10 @@ namespace spmats_fsai_detail {
 	// eq. (17) prefiltration).  The drop test is the SQUARED comparison
 	//   |a_ij|^2 < tau_pre^2 * |a_ii| * |a_jj|
 	// (mathematically equivalent to the eq. (17) sqrt form for nonnegative
-	// operands -- sqrt completely avoided, design OPEN-F2).  The absolute
+	// operands -- sqrt completely avoided).  The absolute
 	// values on the diagonal are a safeguard for zero / negative diagonals
-	// (NOT in [JFSG15], which assumes SPD -- this implementation's decision,
-	// design SS3.1).  A structurally missing diagonal gives |a_ii| = 0 and
+	// (NOT in [JFSG15], which assumes SPD -- this implementation's decision).
+	// A structurally missing diagonal gives |a_ii| = 0 and
 	// then no drop against row i (safe direction).  Diagonal entries are
 	// never dropped.  tau_pre = 0 keeps every entry (A' = A).
 	// -----------------------------------------------------------------------
@@ -189,9 +189,9 @@ namespace spmats_fsai_detail {
 	// ascending sort (deterministic).  The recursion stops early once
 	// nnz(B_i) >= mu_max * nnz(A) (density guard; mu_max = 0 means
 	// unlimited).  The final pattern is S = pattern(B_k) union the diagonal
-	// (the diagonal is always included -- existence-guarantee premise,
-	// design SS3.1), stored as ascending rows P_i with row pointers (this is
-	// the pass-1 output fixing the per-row output slices, design SS6.2).
+	// (the diagonal is always included -- existence-guarantee premise),
+	// stored as ascending rows P_i with row pointers (this is
+	// the pass-1 output fixing the per-row output slices).
 	// -----------------------------------------------------------------------
 	template <typename _T, typename _Index>
 	inline void fsai_pattern_(
@@ -271,11 +271,11 @@ namespace spmats_fsai_detail {
 	// factorization is the unit-lower elimination WITHOUT interchanges
 	// (Doolittle); for a symmetric block this IS the sqrt-free LDL^T
 	// (U = D L^T), and running it on the full gathered block keeps the
-	// nonsymmetric case (F-D3) factoring the block as-is -- full-matrix
-	// elimination is this implementation's decision, [JFSG15] assumes SPD
-	// (noted per directive invariant 8).  Every diagonal pivot |p| <=
+	// nonsymmetric case factoring the block as-is -- full-matrix
+	// elimination is this implementation's decision, [JFSG15] assumes SPD.
+	// Every diagonal pivot |p| <=
 	// threshold is lifted sign-preservingly to +-lift (exact zero -> +lift;
-	// AINV SS4.3 regime, not in [JFSG15]); the sign is read through
+	// the AINV regime, not in [JFSG15]); the sign is read through
 	// real_part (identity for real scalars).  The right-hand side e_m passes
 	// the unit-lower forward solve unchanged (all leading components are
 	// zero), so only the back substitution is performed.
@@ -318,7 +318,7 @@ namespace spmats_fsai_detail {
 	}
 
 	// -----------------------------------------------------------------------
-	// fsai_row_workspace: per-thread scratch of the row loop (design SS6.2:
+	// fsai_row_workspace: per-thread scratch of the row loop (the
 	// gather buffer + solve work + filter marks are thread-local; in the
 	// parallel build one instance lives inside each thread's parallel
 	// region).  All members are reset per row with row-determined values, so
@@ -340,8 +340,7 @@ namespace spmats_fsai_detail {
 	// sqrt-free transform -> post-filtration -> slice write).  Reads ONLY
 	// A_p (CSC), the pattern S and opt; writes ONLY the row-i slice
 	// u_ind/u_val[s_ptr[i] .. s_ptr[i+1])) and the row-i cells of the per-row
-	// output arrays -- the parallel bit-identity contract rests on this
-	// (design SS6.2/6.3).
+	// output arrays -- the parallel bit-identity contract rests on this.
 	// -----------------------------------------------------------------------
 	template <typename _T, typename _Index>
 	inline void fsai_process_row_(
@@ -367,9 +366,9 @@ namespace spmats_fsai_detail {
 		const _Index* P = &s_ind[base];   // ascending, P[m-1] == i
 
 		// gather: dense M(r,c) = A_p(P[r], P[c]) from BOTH triangles as
-		// stored (the block is well defined for nonsymmetric input, F-D3;
+		// stored (the block is well defined for nonsymmetric input;
 		// [JFSG15] gathers only the lower triangle under its SPD assumption
-		// -- full gather is this implementation's decision, directive F3-1).
+		// -- full gather is this implementation's decision).
 		// Column c is a two-pointer merge of CSC column P[c] with P.
 		ws.M.assign(m * m, _T(0));
 		for (std::size_t c = 0; c < m; ++c) {
@@ -393,10 +392,10 @@ namespace spmats_fsai_detail {
 		fsai_dense_ldl_solve_<_T, _Index>(ws.M, m,
 		    opt.pivot_small_threshold, opt.pivot_lift_value, ws.g, nl);
 
-		// sqrt-free transform (design SS3.3, THIS DESIGN's derivation, not
+		// sqrt-free transform (THIS DESIGN's derivation, not
 		// in [JFSG15]): d = g(m), Dhat_ii = 1/d, U column i = unit-scaled
 		// row g/d.  A tiny |d| gets the same sign-preserving lift as an
-		// elimination pivot (design SS3.4 tail rule -- this design's
+		// elimination pivot (this design's
 		// safeguard, unconfirmed by the paper) so Dhat never receives a
 		// structural zero from this path.
 		_T d = ws.g[m - 1u];
@@ -412,8 +411,8 @@ namespace spmats_fsai_detail {
 		// post-filtration ([JFSG15] Algorithm 5 dual threshold).  The test
 		// |g_ij| < tau_post * ||g_i||_2 is SCALE-INVARIANT within the row,
 		// so it is evaluated on the unit-scaled row u (equivalent to the
-		// paper's G row; equivalence note per directive invariant 8).  The
-		// 2-norm is the only real_type sqrt in this module (design OPEN-F2).
+		// paper's G row).  The
+		// 2-norm is the only real_type sqrt in this module.
 		_T dh = _T(1) / d;
 		_Index dropped = _Index(0);
 		_Index skipped = _Index(0);
@@ -459,7 +458,7 @@ namespace spmats_fsai_detail {
 				}
 			}
 			// dropped set eps_i (ascending) and the sqrt-free scale
-			// restoration (design SS3.5, THIS DESIGN's equivalent of
+			// restoration (THIS DESIGN's equivalent of
 			// [JFSG15] eq. (38): Dhat_ii <- Dhat_ii * (1 + eps^T A eps),
 			// U column unchanged).  In the paper's G scaling eps =
 			// sqrt(g_m) * u[E], hence eps^T A eps = d * (u[E]^T A_p[E,E]
@@ -495,8 +494,8 @@ namespace spmats_fsai_detail {
 				}
 				const _T cfac = _T(1) + d * squad;
 				// pathological (non-SPD) restoration factor: apply only when
-				// certified positive; otherwise skip and record (design
-				// SS3.5 safeguard -- this design's decision).  The positive
+				// certified positive; otherwise skip and record (a
+				// safeguard -- this design's decision).  The positive
 				// test is the success-side gate (NaN falls to the skip side).
 				if (vcp::tsparse_scalar::real_part(cfac) > R(0)) {
 					dh = dh * cfac;
@@ -527,13 +526,13 @@ namespace spmats_fsai_detail {
 	}
 
 	// -----------------------------------------------------------------------
-	// fsai_ordering_perm_: SFINAE-split ordering resolution (SLU-HK1 D-B),
+	// fsai_ordering_perm_: SFINAE-split ordering resolution,
 	// same pattern as spmats_lu_extract_detail::dispatch_sparse_lu_extract_.
 	// The shared SLU ordering routines are signed-Index only (static_assert
 	// in tsparse_sparse_lu_ordering_impl.hpp), so the switch below must never
 	// be instantiated in an unsigned-Index TU (the whole TU would fail to
 	// build).  The runtime entry guard in policy_fsai_with_info_impl reports
-	// the honest failure (fsai_status::invalid_input) before this helper can
+	// the failure (fsai_status::invalid_input) before this helper can
 	// be reached, so the unsigned overload is compile-only plumbing.  Returns
 	// false for an unknown enum value (-> invalid_input at the caller,
 	// unchanged semantics for signed Index).
@@ -567,7 +566,7 @@ namespace spmats_fsai_detail {
 // ---------------------------------------------------------------------------
 // policy_fsai_with_info: NVI outer (non-virtual).  Finalize guarantee (same
 // auto-finalize as the existing NVI outers) + squareness entry check --
-// NON-throwing: a non-square input is invalid_input (design SS1.3).  Must
+// NON-throwing: a non-square input is invalid_input.  Must
 // never be overridden -- override policy_fsai_with_info_impl instead.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
@@ -594,10 +593,9 @@ fsai_result<_T, _Index> spmats<_T, _Index>::policy_fsai_with_info(
 // policy_fsai_with_info_impl: virtual algorithm body (default: static FSAI,
 // [JFSG15] Algorithms 1+2+5, sqrt-free triple output).  Numerical events
 // (tiny pivots, non-SPD, singular input) are lifted / skipped silently
-// (F-D3/F-D4) and never a failure status; correctness is policed 100% by
-// the downstream gate (F-D1).  Misuse (vcp::error) keeps its throwing
-// contract; the final std::exception net maps to internal_error (P3
-// pattern).
+// and never a failure status; correctness is policed 100% by
+// the downstream gate.  Misuse (vcp::error) keeps its throwing
+// contract; the final std::exception net maps to internal_error.
 // ---------------------------------------------------------------------------
 template <typename _T, typename _Index>
 fsai_result<_T, _Index> spmats<_T, _Index>::policy_fsai_with_info_impl(
@@ -628,10 +626,10 @@ fsai_result<_T, _Index> spmats<_T, _Index>::policy_fsai_with_info_impl(
 			return out;
 		}
 
-		// --- ordering (F2-1).  auto_select resolves to natural (FSAI's
-		// conservative default, design OPEN-F3 -- NOT chol's auto->amd;
-		// recorded as OPEN-F13).  The ordering functions are the shared SLU
-		// pattern-only routines (chol SS5.5 reuse); they symmetrize every
+		// --- ordering.  auto_select resolves to natural (FSAI's
+		// conservative default -- NOT chol's auto->amd).
+		// The ordering functions are the shared SLU
+		// pattern-only routines; they symmetrize every
 		// off-diagonal edge internally, so the full CSC pattern of A is a
 		// valid direct input (for symmetric A this is the same graph as
 		// chol's lower-triangle feed).
@@ -642,7 +640,7 @@ fsai_result<_T, _Index> spmats<_T, _Index>::policy_fsai_with_info_impl(
 		perm.resize(un);
 		for (std::size_t k = 0; k < un; ++k) perm[k] = static_cast<_Index>(k);
 		if (ord != sparse_chol_ordering::natural) {
-			// SFINAE-split helper (SLU-HK1 D-B): identical calls in identical
+			// SFINAE-split helper: identical calls in identical
 			// order for signed Index; false = unknown enum value (natural /
 			// auto_select handled above)
 			if (!spmats_fsai_detail::fsai_ordering_perm_<_T, _Index>(A, ord, n, perm)) {
@@ -654,7 +652,7 @@ fsai_result<_T, _Index> spmats<_T, _Index>::policy_fsai_with_info_impl(
 				return out;
 			}
 		}
-		// bijection-verification firewall (chol SS7.5-1 precedent)
+		// bijection-verification firewall
 		if (!spmats_fsai_detail::fsai_perm_is_bijection_<_Index>(perm, n)) {
 			U.resize(_Index(0), _Index(0));
 			D.resize(_Index(0), _Index(0));
@@ -664,7 +662,7 @@ fsai_result<_T, _Index> spmats<_T, _Index>::policy_fsai_with_info_impl(
 			return out;
 		}
 
-		// --- A_p = P^T A P, explicit (F2-1).  natural keeps A itself.
+		// --- A_p = P^T A P, explicit.  natural keeps A itself.
 		spmats<_T, _Index> Ap_store;
 		const bool ident = spmats_fsai_detail::fsai_perm_is_identity_<_Index>(perm);
 		if (!ident) {
@@ -674,7 +672,7 @@ fsai_result<_T, _Index> spmats<_T, _Index>::policy_fsai_with_info_impl(
 		const spmats<_T, _Index> Apc = Ap.as_csc();
 		const spmats<_T, _Index> Apr = Ap.as_csr();
 
-		// --- pattern generation (F2-2/3/4): prefilter + power recursion
+		// --- pattern generation: prefilter + power recursion
 		std::vector<_Index> arp, ari;
 		spmats_fsai_detail::fsai_prefilter_rows_<_T, _Index>(
 		    Apr, opt.prefilter_tolerance, arp, ari);
@@ -684,7 +682,7 @@ fsai_result<_T, _Index> spmats<_T, _Index>::policy_fsai_with_info_impl(
 		    static_cast<_Index>(Apc.values().size()), s_ptr, s_ind);
 		const std::size_t nnz_pattern = s_ind.size();
 
-		// --- pass 2: per-row solves (F3/F4).  Writes go only to the row's
+		// --- pass 2: per-row solves.  Writes go only to the row's
 		// own slice fixed by s_ptr (pass 1) and to per-row cells -- see the
 		// bit-identity contract in the file header.
 		std::vector<_Index> u_ind(nnz_pattern);
@@ -700,13 +698,13 @@ fsai_result<_T, _Index> spmats<_T, _Index>::policy_fsai_with_info_impl(
 			const std::vector<_T>&     av = Apc.values();
 			const long long n_ll = static_cast<long long>(un);
 #if VCP_SPMATS_USE_OPENMP
-			// design SS6.2/6.3: rows are fully independent; each thread owns
+			// Rows are fully independent; each thread owns
 			// one workspace (declared inside the parallel region, NOT
 			// firstprivate) and writes only its rows' own slices, so the
 			// parallel run is bit-identical to the serial one regardless of
 			// thread count and schedule.  Small problems stay serial
-			// (n >= 1024 threshold, provisional -- design v0 OPEN-F7).
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			// (n >= 1024 threshold, provisional).
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 			#pragma omp parallel if(n_ll >= 1024)
@@ -727,7 +725,7 @@ fsai_result<_T, _Index> spmats<_T, _Index>::policy_fsai_with_info_impl(
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 #else
 			spmats_fsai_detail::fsai_row_workspace<_T, _Index> ws;
 			for (long long i = 0; i < n_ll; ++i) {
@@ -807,13 +805,13 @@ fsai_result<_T, _Index> spmats<_T, _Index>::policy_fsai_with_info_impl(
 // ---------------------------------------------------------------------------
 // policy_fsai_residual_norm_estimate: NON-GUARANTEED estimate of
 // ||I - R A||_inf with R = P U Dhat^{-1} U^T P^T, computed by DELEGATION to
-// the AINV helper with Z = W = U (design SS2.3, F-D10).  Permutation
+// the AINV helper with Z = W = U.  Permutation
 // invariance (2-line identity):
 //   I - R A = I - P (U Dhat^{-1} U^T) P^T A = P (I - U Dhat^{-1} U^T A_p) P^T
 //   with A_p = P^T A P, and ||P X P^T||_inf = ||X||_inf,
 // so the estimate equals the AINV estimate of (U, U, Dhat) against A_p.
 // natural (identity perm) delegates against A itself; otherwise a permuted
-// copy A_p is built once (nnz(A)-sized, design OPEN-F9 resolution).
+// copy A_p is built once (nnz(A)-sized).
 // Single non-virtual method; consumer-type checks inline, non-throwing.
 // (a)-type: A is *this.
 // ---------------------------------------------------------------------------
@@ -853,11 +851,11 @@ fsai_status spmats<_T, _Index>::policy_fsai_residual_norm_estimate(
 
 // ---------------------------------------------------------------------------
 // policy_fsai_apply: z = R r = P (U Dhat^{-1} U^T) P^T r by DELEGATION to
-// policy_ainv_apply with Z = W = U (design SS2.3):
+// policy_ainv_apply with Z = W = U:
 //   r_p = P^T r  (r_p[k] = r[perm[k]], since P(perm[k], k) = 1)
 //   z_p = U Dhat^{-1} U^T r_p   (AINV three-stage apply)
 //   z = P z_p    (z[perm[k]] = z_p[k])
-// The permutation wrappers are O(n) copies (design OPEN-F9: no permuted A
+// The permutation wrappers are O(n) copies (no permuted A
 // is needed here).  Single non-virtual method; consumer-type checks inline,
 // non-throwing.  z is a valid output only on success (empty otherwise).
 // ---------------------------------------------------------------------------

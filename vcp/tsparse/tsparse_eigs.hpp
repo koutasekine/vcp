@@ -17,27 +17,26 @@ namespace vcp {
 // ---------------------------------------------------------------------------
 enum class eig_solver_method {
 	lanczos,
-	// NOTE (EIG-3 D3-1): `arnoldi` is an alias of the rebuilt Krylov-Schur
-	// driver (used_method = "arnoldi(krylov_schur)").  The old Ritz-restart
-	// arnoldi core was deleted in EIG-3; no deprecation is planned in EIG-4.
+	// NOTE: `arnoldi` is an alias of the Krylov-Schur
+	// driver (used_method = "arnoldi(krylov_schur)").
 	arnoldi,
 	shift_invert_lanczos,
 	shift_invert_arnoldi,
 	dense_fallback_explicit,
-	// EIG-4 T-1: explicit low-level selection of the promoted solvers.
+	// Explicit low-level selection of the solvers.
 	thick_restart_lanczos,
 	krylov_schur,
-	// EIG-4 T-2 (D4-2): automatic routing -- the eig_options<T> default.
-	//   use_shift == true                  -> shift-invert (E-A1, unchanged)
+	// Automatic routing -- the eig_options<T> default.
+	//   use_shift == true                  -> shift-invert
 	//   n <= eig_auto_dense_threshold      -> dense (jacobi / real Schur)
-	//   certainly symmetric (B-28)         -> thick_restart_lanczos
+	//   certainly symmetric                -> thick_restart_lanczos
 	//   otherwise (incl. uncertifiable)    -> krylov_schur
 	auto_select
 };
 
 // ---------------------------------------------------------------------------
-// EIG-4 T-2 tuning constants (B-30: single named definition, no per-solver
-// hardcoding; rationale = sandbox/docs/reports/EIG-4_G2.1_ndense_measurement.md)
+// Tuning constants of the automatic routing (single named definition, no per-solver
+// hardcoding)
 // ---------------------------------------------------------------------------
 // auto_select routes to the dense fallback when n <= this threshold.  There is
 // no wall-clock crossover vs the iterative solvers (they are faster whenever
@@ -47,10 +46,10 @@ constexpr std::size_t eig_auto_dense_threshold = 300;
 // Jacobi rotation-budget floor for the auto dense SYMMETRIC branch:
 // budget = max(options.max_iter, eig_auto_jacobi_budget_factor * n * n).
 // (~10 sweeps; measured need at n=300 is <= 2e5 rotations, floor = 4.5e5.)
-// The dense route is mv-free (outside the B-1 matrix-vector budget); on
-// adversarial dense spectra exceeding the floor the outcome is an HONEST
-// not_converged.  The explicit dense_fallback_explicit path keeps the legacy
-// max_iter interpretation unchanged (B-26).
+// The dense route is mv-free (outside the matrix-vector budget); on
+// adversarial dense spectra exceeding the floor the outcome is reported as
+// not converged.  The explicit dense_fallback_explicit path keeps the legacy
+// max_iter interpretation unchanged.
 constexpr std::size_t eig_auto_jacobi_budget_factor = 5;
 
 // backward compat alias

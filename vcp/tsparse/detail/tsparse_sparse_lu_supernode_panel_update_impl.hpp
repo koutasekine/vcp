@@ -3,47 +3,36 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// SLU-8R.3 / SLU-8R.3.1: Supernode-panel left-looking update -- internal implementation.
+// Supernode-panel left-looking update -- internal implementation.
 //
-// Implements §17.2(A): supernode-panel left-looking update.
+// Implements the panel update (supernode-panel left-looking update).
 //
-// SLU-8R.3.1 REPAIR: Fixed update set criterion and workspace gather/scatter.
-//   - compute_panel_update_set: now uses U_segments rows (rows < col_begin_j)
+// Components:
+//   - compute_panel_update_set: uses U_segments rows (rows < col_begin_j)
 //     instead of row_indices rows (rows >= col_begin_j). This is the correct
 //     criterion: K updates J iff J's U_segments contain a row in K's column range.
-//   - gather_panel_workspace: extended to include U_segment rows at the head of
+//   - gather_panel_workspace: includes U_segment rows at the head of
 //     the workspace (before panel rows). Uses u_seg_col_ptr for per-column lookup.
 //   - scatter_panel_workspace: writes U rows back to U_segments and panel rows
 //     back to panel_values.
-//   - run_supernode_panel_leftlooking_update: [removed by SLU-CLN1, 2026-07-05]
-//     (transitional §17.2(A) driver; see the removal note at the end of this
-//     file. The production driver is the interleaved loop in
-//     tsparse_sparse_lu_true_numeric_impl.hpp.)
-//     SLU-8R.7.1: the §17.2(A) "applied" diagnostic is authoritative in
+//   - The production driver is the interleaved loop in
+//     tsparse_sparse_lu_true_numeric_impl.hpp.
+//     The panel update "applied" diagnostic is authoritative in
 //     sparse_lu_info (info.supernode_panel_update_applied), not in storage.
 //
 // SCOPE:
-//   This file implements §17.2(A) ONLY.
-//   §17.2(B) within-panel factorization is NOT implemented here.
-//   true_supernodal_numeric remains false until §17.2(A)/(B) are both complete.
-//   Gate 6 remains PENDING.
-//   supernodal_solve_native remains false.
-//   SLU-8 full conformance is NOT claimed.
+//   This file implements the panel update ONLY.
+//   The within-panel factorization is NOT implemented here.
 //
 // BOUNDARY:
 //   stats.update_applied = true only when update_count > 0 (actual updates);
-//   surfaced as info.supernode_panel_update_applied (SLU-8R.7.1 authoritative).
-//   supernode_panel_update_is_numeric_source = false (§17.2(B) PENDING).
-//   The update is applied in-place to panel_values and U_segments (bootstrapped
-//   from CSC L/U), so the result is a §17.2(A)-updated transitional state, NOT
-//   final factor values. Values may differ from the correct factored values.
-//   Solve continues to use the baseline CSC L/U path (Gate 4 maintained).
-//   Modifying U_segments is safe: solve uses baseline_ CSC, not U_segments.
+//   surfaced as info.supernode_panel_update_applied.
+//   The update is applied in-place to panel_values and U_segments.
 //
 // DENSE KERNEL ADAPTER USAGE:
 //   All dense operations go through sparse_lu_dense_kernel<T> adapter.
 //   Direct vcp::tgemm / vcp::ttrsm / vcp::tgemv calls are prohibited here.
-//   getrf is NOT used in §17.2(A) (no pivot search; §25 prohibition).
+//   getrf is NOT used in the panel update (no pivot search).
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER:
 //   - supernodal_lu_storage<T, Index> is defined
@@ -53,19 +42,6 @@
 //
 // Do NOT include this file directly.  Include:
 //   <vcp/tsparse/tsparse_sparse_lu.hpp>
-//
-// SLU-8 Gate status after SLU-8R.3.1:
-//   Gate 1: PASS
-//   Gate 2: PARTIAL / PENDING-REQUIRED (real §17.2(A) dense calls exist, but full
-//           PASS requires §17.2(A)/(B) as main factorization component)
-//   Gate 3: PENDING-REQUIRED
-//   Gate 4: PASS (solve uses CSC baseline; panel_values/U_segments not used in solve)
-//   Gate 5: PENDING-REQUIRED
-//   Gate 6: PENDING (baseline GP still numeric source of truth)
-//
-// §17.2(B) within-panel factorization: PENDING.
-// §18.2 storage-native supernodal solve: PENDING.
-// issue_SLU8_contract_violation.md: OPEN.
 
 #ifndef VCP_TSPARSE_SPARSE_LU_SUPERNODE_PANEL_UPDATE_IMPL_HPP
 #define VCP_TSPARSE_SPARSE_LU_SUPERNODE_PANEL_UPDATE_IMPL_HPP
@@ -80,15 +56,15 @@ namespace sparse_lu_detail {
 // ---------------------------------------------------------------------------
 // supernode_panel_workspace<T, Index>
 //
-// Dense workspace for the current supernode panel during §17.2(A) update.
+// Dense workspace for the current supernode panel during the panel update.
 //
-// SLU-8R.3.1 EXTENDED layout:
+// Layout:
 //   row_ind: sorted, global row ids, covering BOTH U rows AND panel rows.
 //     First u_row_count entries: U_segment rows (global row < col_begin_j), sorted.
 //     Next (rows - u_row_count) entries: panel rows = desc_j.row_indices, sorted.
 //     Since U rows < col_begin_j <= panel rows, the combined row_ind is sorted.
 //
-//   values: column-major, rows × cols, leading dimension = ld = rows.
+//   values: column-major, rows x cols, leading dimension = ld = rows.
 //     values[r + c * ld] = (workspace row r, panel column c) entry.
 //     Rows 0..u_row_count-1: U_segment values (gathered from U_segments).
 //     Rows u_row_count..rows-1: panel values (gathered from panel_values).
@@ -99,7 +75,7 @@ namespace sparse_lu_detail {
 //
 // NOTE: The gather/scatter includes U_segment rows so that apply_supernode_panel_update
 //   can find inter_j positions in the U part (where k's column range intersects).
-//   After scatter, both panel_values and U_segments are updated (transitional state).
+//   After scatter, both panel_values and U_segments are updated.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
 struct supernode_panel_workspace {
@@ -114,7 +90,7 @@ struct supernode_panel_workspace {
     bool  valid;
     std::size_t u_row_count;     // count of U rows at start of row_ind / values
 
-    // SLU-SN-OPT: reusable inverse map  global_row -> position in row_ind  (else -1).
+    // Reusable inverse map  global_row -> position in row_ind  (else -1).
     // Sized to global n and reused across supernodes (gather clears its own previous
     // footprint, then refills). Replaces the per-call lower_bound scans in gather /
     // apply (off-diagonal search) / scatter with O(1) lookups. The positions found
@@ -130,7 +106,7 @@ struct supernode_panel_workspace {
 // supernode_update_set<Index>
 //
 // Set of updating supernodes for a given current supernode.
-// SLU-8R.3.1: criterion uses U_segments rows (not row_indices).
+// The criterion uses U_segments rows (not row_indices).
 // ---------------------------------------------------------------------------
 template <class Index>
 struct supernode_update_set {
@@ -139,8 +115,8 @@ struct supernode_update_set {
 
     std::vector<Index> updating_supernodes;  // ascending order, k < current
     bool conservative;                       // false = exact U-segment criterion
-    bool symmetric_pruning_active;           // ALWAYS false in SLU-8R.3.1 (hook)
-    std::size_t pruned_edges;               // ALWAYS 0 in SLU-8R.3.1
+    bool symmetric_pruning_active;           // ALWAYS false (hook)
+    std::size_t pruned_edges;               // ALWAYS 0
 
     supernode_update_set()
         : conservative(false),
@@ -154,16 +130,9 @@ struct supernode_update_set {
 // Do NOT redefine it here.
 
 // ---------------------------------------------------------------------------
-// [SLU-CLN1 C1, 2026-07-05] The slow 2-argument compute_panel_update_set
-// (O(nsup) scan per supernode) was REMOVED: dead code since SLU-SNA1 P1-A
-// switched its last caller to the SLU-SN-OPT fast overload below (verified
-// equivalent by sandbox/tmp/sna1_snopt_equiv.cpp ALL_MATCH).
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// compute_panel_update_set<T, Index>  (SLU-SN-OPT fast overload)
+// compute_panel_update_set<T, Index>
 //
-// Identical result to the range-scan overload above, but O(#U-rows of j)
+// Identical result to a range scan over the prior supernodes, but O(#U-rows of j)
 // instead of O(nsup): instead of scanning every prior supernode k and binary
 // searching j's U rows, map each U-segment row directly to its owning supernode
 // via a precomputed col_to_supernode array (built once per factorization, O(n)).
@@ -172,7 +141,7 @@ struct supernode_update_set {
 // owned by exactly one earlier supernode k < j; col_to_supernode[r] = k. So the
 // updating-supernode set is { col_to_supernode[r] : r in U_segment(j) }, which
 // equals the set produced by the range-scan criterion. Sorting + unique restores
-// ascending order, so the §17.2(A) update sequence is byte-identical and the
+// ascending order, so the panel update sequence is identical and the
 // numeric factorization is unchanged (this is a pure symbolic speedup).
 // ---------------------------------------------------------------------------
 template <class T, class Index>
@@ -226,7 +195,7 @@ compute_panel_update_set(
 // ---------------------------------------------------------------------------
 // gather_panel_workspace<T, Index>
 //
-// SLU-8R.3.1 EXTENDED: Gathers the dense panel for current supernode j into
+// Gathers the dense panel for current supernode j into
 // a workspace that covers BOTH U_segment rows AND panel rows.
 //
 // workspace layout:
@@ -245,7 +214,7 @@ void gather_panel_workspace(
     Index current_supernode,
     supernode_panel_workspace<T, Index>& work)
 {
-    // SLU-SN-OPT: clear this workspace's previous global_row->position footprint
+    // Clear this workspace's previous global_row->position footprint
     // before the row_ind it indexes is discarded, so row_pos is reusable across
     // supernodes without an O(n) wipe each call.
     for (std::size_t i = 0u; i < work.row_ind.size(); ++i) {
@@ -322,7 +291,7 @@ void gather_panel_workspace(
         static_cast<std::size_t>(total_rows) * static_cast<std::size_t>(w_j);
     work.values.assign(total_values, T(0));
 
-    // SLU-SN-OPT: build the global_row -> position map for this workspace.
+    // Build the global_row -> position map for this workspace.
     const std::size_t gn = storage.row_perm.size();
     if (work.row_pos.size() < gn) work.row_pos.assign(gn, Index(-1));
     for (std::size_t i = 0u; i < work.row_ind.size(); ++i) {
@@ -378,10 +347,10 @@ void gather_panel_workspace(
 // ---------------------------------------------------------------------------
 // apply_supernode_panel_update<T, Index>
 //
-// Applies the §17.2(A) left-looking update from updating supernode k to
+// Applies the left-looking panel update from updating supernode k to
 // current supernode j's workspace.
 //
-// SLU-8R.3.1 NOTE: No change needed here. The function already uses work.rows
+// NOTE: The function uses work.rows
 // for stride and work.row_ind for lookups. With the extended workspace (U rows
 // at the front), inter_j will find U_segment rows that fall in k's column range,
 // which is the correct criterion.
@@ -408,15 +377,15 @@ void gather_panel_workspace(
 //   gemm: sparse_lu_dense_kernel<T>::gemm (...)
 //   gemv: sparse_lu_dense_kernel<T>::gemv (...) for w_j==1 case
 //
-// getrf is NOT called in §17.2(A) (no pivot search; §25 prohibition).
+// getrf is NOT called in the panel update (no pivot search).
 //
-// SLU-SN-OPT: this function is called once per (k,j) update pair — the hottest
-// non-kernel path in the factorization (panelNK dominated total numeric time).
-// To eliminate the per-call heap churn (previously 4 vector allocations per
-// call) and the linear inter-row scan, the caller threads a reusable
+// This function is called once per (k,j) update pair -- the hottest
+// non-kernel path in the factorization.
+// To avoid per-call heap churn (4 vector allocations per
+// call) and a linear inter-row scan, the caller threads a reusable
 // panel_apply_scratch buffer through, and the inter-row search uses binary
 // search over the sorted workspace row_ind. Both are pure speedups: the values
-// built, the dense-kernel calls, and their order are byte-identical.
+// built, the dense-kernel calls, and their order are unaffected.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
 struct panel_apply_scratch {
@@ -541,7 +510,7 @@ void apply_supernode_panel_update(
             Z.data(), w_k);
         const auto t1 = std::chrono::steady_clock::now();
         stats.trsm_count++;
-        // SLU-PERF: trsm(m,n) FLOP = m*m*n, m=w_k (triangular order), n=w_j (rhs).
+        // trsm(m,n) FLOP = m*m*n, m=w_k (triangular order), n=w_j (rhs).
         stats.flop_trsm +=
             static_cast<double>(w_k) * static_cast<double>(w_k) *
             static_cast<double>(w_j);
@@ -574,7 +543,7 @@ void apply_supernode_panel_update(
     for (std::size_t r_k = w_k; r_k < row_count_k; ++r_k) {
         if (r_k >= desc_k.row_indices.size()) break;
         const Index global_row = desc_k.row_indices[r_k];
-        // SLU-SN-OPT: O(1) position lookup instead of lower_bound over row_ind_j.
+        // O(1) position lookup instead of lower_bound over row_ind_j.
         const Index pos = (global_row >= Index(0) &&
                            static_cast<std::size_t>(global_row) < work.row_pos.size())
             ? work.row_pos[static_cast<std::size_t>(global_row)] : Index(-1);
@@ -623,7 +592,7 @@ void apply_supernode_panel_update(
                     T(-1), L_off_sub.data(), n_off,
                     Z_inter.data(), T(1), C.data());
                 stats.gemv_count++;
-                // SLU-PERF: gemv(m,n) FLOP = 2*m*n, m=n_off, n=n_inter.
+                // gemv(m,n) FLOP = 2*m*n, m=n_off, n=n_inter.
                 stats.flop_gemv +=
                     2.0 * static_cast<double>(n_off) *
                     static_cast<double>(n_inter);
@@ -634,8 +603,8 @@ void apply_supernode_panel_update(
                     Z_inter.data(), n_inter,
                     T(1), C.data(), n_off);
                 stats.gemm_count++;
-                // SLU-PERF: gemm(m,n,k) FLOP = 2*m*n*k; record shape (m=n_off,
-                // n=w_j, k=n_inter) for the line-894 BLAS-3 concentration verdict.
+                // gemm(m,n,k) FLOP = 2*m*n*k; record shape (m=n_off,
+                // n=w_j, k=n_inter).
                 stats.flop_gemm +=
                     2.0 * static_cast<double>(n_off) *
                     static_cast<double>(w_j) * static_cast<double>(n_inter);
@@ -670,15 +639,9 @@ void apply_supernode_panel_update(
 // ---------------------------------------------------------------------------
 // scatter_panel_workspace<T, Index>
 //
-// SLU-8R.3.1 EXTENDED: Scatters the updated workspace back to both:
+// Scatters the updated workspace back to both:
 //   (a) U_segments.values: for U rows (work rows 0..u_row_count-1)
 //   (b) panel_values: for panel rows (work rows u_row_count..total-1)
-//
-// Both panel_values and U_segments are transitional state after §17.2(A).
-//   true_numeric_source remains false (§17.2(B) PENDING).
-//   Solve uses baseline CSC (Gate 4 maintained).
-//
-// Modifying U_segments is safe: production solve does not use U_segments.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
 void scatter_panel_workspace(
@@ -723,7 +686,7 @@ void scatter_panel_workspace(
                     static_cast<std::size_t>(desc_j.u_segment_start + ki);
                 if (abs_idx >= storage.U_segments.row_ind.size()) continue;
                 const Index u_row = storage.U_segments.row_ind[abs_idx];
-                // SLU-SN-OPT: O(1) position lookup; U rows live in [0,u_row_cnt).
+                // O(1) position lookup; U rows live in [0,u_row_cnt).
                 const Index pos = (static_cast<std::size_t>(u_row) < work.row_pos.size())
                     ? work.row_pos[static_cast<std::size_t>(u_row)] : Index(-1);
                 if (pos >= Index(0) &&
@@ -761,10 +724,10 @@ void scatter_panel_workspace(
 // ---------------------------------------------------------------------------
 // sparse_lu_build_col_to_supernode_<T, Index>
 //
-// SLU-SNA1 P1-A: O(n) column -> supernode reverse map for the SLU-SN-OPT fast
-// overload of compute_panel_update_set.  Same logic as the production driver's
-// map construction in tsparse_sparse_lu_true_numeric_impl.hpp (near :715);
-// intentionally duplicated here (SNA1 D-1, type-A minimal-change rule) so the
+// O(n) column -> supernode reverse map for
+// compute_panel_update_set.  Same logic as the production driver's
+// map construction in tsparse_sparse_lu_true_numeric_impl.hpp;
+// intentionally duplicated here so the
 // production true-numeric path is not touched.
 // ---------------------------------------------------------------------------
 template <class T, class Index>
@@ -791,14 +754,10 @@ sparse_lu_build_col_to_supernode_(
 }
 
 // ---------------------------------------------------------------------------
-// [SLU-CLN1 C1, 2026-07-05] run_supernode_panel_leftlooking_update (the
-// transitional top-level SS17.2(A) prototype driver) was REMOVED together
-// with the prototype pass in the factorize pipelines: its storage mutations
-// were discarded by an idempotent re-bootstrap (proven bit-exact by
-// sandbox/tmp/cln1_rebootstrap_idem.cpp).  The production SS17.2(A) driver
+// The production panel update driver
 // is the interleaved loop in tsparse_sparse_lu_true_numeric_impl.hpp, which
-// consumes the SHARED components above (compute_panel_update_set fast
-// overload, gather/apply/scatter, workspace).
+// consumes the SHARED components above (compute_panel_update_set,
+// gather/apply/scatter, workspace).
 // ---------------------------------------------------------------------------
 
 } // namespace sparse_lu_detail

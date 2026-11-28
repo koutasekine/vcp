@@ -98,7 +98,7 @@ public:
 
 		void set_func( const std::function< _T(_T) >& ff ){
 			this->func = ff;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -117,7 +117,7 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 
 		void set_autodif_func( const std::function< kv::autodif< _T >(kv::autodif< _T >) >& ff ){
@@ -125,8 +125,8 @@ public:
 		}
 
 		/*
-			数値積分: zh[m] = 1/pi integral fx * φm dt
-			0-2piの積分
+			Numerical integration: zh[m] = 1/pi integral fx * phi_m dt
+			Integral over 0 to 2pi
 		*/
 		vcp::matrix< _T, _P > output_vector( const int& order )const{
 			vcp::matrix< _T, _P > zh;
@@ -138,7 +138,7 @@ public:
 			using std::cos;
 
 
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -164,14 +164,14 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 
 			return zh;
 		}
 
 		/*
-			数値積分: Jmat(i, j) = 1/pi integral f'[x] * φi * φj dt
-			0-2piの積分
+			Numerical integration: Jmat(i, j) = 1/pi integral f'[x] * phi_i * phi_j dt
+			Integral over 0 to 2pi
 		*/
 		vcp::matrix< _T, _P > output_symmetric_Jacobi( const int& order )const{
 			vcp::matrix< _T, _P > Jmat;
@@ -182,7 +182,7 @@ public:
 			using std::sin;
 			using std::cos;
 
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -208,9 +208,9 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -244,7 +244,7 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 
 			for(int i = 0; i < 2*order+1; i++){
 				for(int j = i + 1; j < 2*order+1; j++){
@@ -256,8 +256,8 @@ public:
 		}
 
 		/*
-			数値積分: Jmat(i, j) = 1/pi integral f'[x] * φi * φj dt
-			0-2piの積分
+			Numerical integration: Jmat(i, j) = 1/pi integral f'[x] * phi_i * phi_j dt
+			Integral over 0 to 2pi
 		*/
 		vcp::matrix< _T, _P > output_delay_Jacobi( const int& order, const _T dly )const{
 			vcp::matrix< _T, _P > Jmat;
@@ -268,7 +268,7 @@ public:
 			using std::sin;
 			using std::cos;
 
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -300,9 +300,9 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -336,7 +336,7 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 
 			return Jmat;
 		}

@@ -1,24 +1,20 @@
 // vcp/bfem/cr1/vcr1_divfree.hpp
-// CONST-G (P1): the element-mean divergence constraint of the vector CR space
+// The element-mean divergence constraint of the vector CR space
 // and its EXACT null space -- the discrete divergence-free subspace
 // V_{0,h}^(1) of Xie-Xie-Liu 2018, equation (9), as an explicit basis Z over
 // the exact rational scalar, together with the certificate that Z IS a basis
 // of the kernel, and the reduced pencil Z^T A Z / Z^T M Z in the interval
 // scalar of the caller.
 //
-// Conforms to: CONST-G design v1.1 (sections 1-2, 3, 4 G-S5) and the P0
-//              ruling of 2026-09-07 (N-1 = option (i) exact null space;
-//              cr1 layer; NO constant here).
-//
 // ---------------------------------------------------------------------------
-// (i) Mathematics (verbatim-verified against the primary source, CONST-G P0)
+// (i) Mathematics (verbatim-verified against the primary source)
 // ---------------------------------------------------------------------------
 // Constraint space, Xie-Xie-Liu equation (9):
 //
 //     V_{0,h}^(1) = { v_h in V_h^(1) : b_h(v_h, q_h) = 0  for all q_h in Q_h },
 //     b_h(v_h, q_h) = sum_K int_K q_h div v_h,   Q_h = piecewise P0, mean zero.
 //
-// Reading as "element-mean divergence zero" (design section 1, item 2):
+// Reading as "element-mean divergence zero":
 // Q_h is the MEAN-ZERO piecewise constants, so (9) literally says that the
 // vector (int_K div v_h)_K is orthogonal to every mean-zero piecewise
 // constant, i.e. div v_h has one and the same element mean c on every
@@ -35,8 +31,8 @@
 // same identity says that the rows of B sum to zero on the reduced space,
 // which is the ONE linear dependency among them (rank B = nt - 1 on a
 // connected domain, an observation the certificate below reports as
-// rank_deficiency and the CONST-G gates check; the certificate itself does
-// not depend on it).  [self-contained; note (f) of the P0 ruling]
+// rank_deficiency; the certificate itself does not depend on it).
+// [self-contained]
 //
 // Fortin property, Xie-Xie-Liu Proposition 1 item 1 (with proof, p. 340-341):
 // the CR interpolation Pi_h^(1) maps V_0 (the continuous divergence-free
@@ -56,14 +52,13 @@
 //
 // because phi_i = 1 - D lambda_i on K (cr1_element_op.hpp) and grad lambda_i
 // is constant on K.  |K| and grad lambda come from element_geometry<D, R>
-// on the EXACT rational scalar R, so every entry of B is exact.  (The
-// equivalent division-free form |f_i| n_{i,d} -- facet measure times outward
-// normal -- is used by the CONST-G gates as an independent cross-check of B;
-// the library keeps the geometry form because it is D-generic and already
-// verified.)
+// on the EXACT rational scalar R, so every entry of B is exact.  (An
+// equivalent division-free form is |f_i| n_{i,d} -- facet measure times
+// outward normal; the library keeps the geometry form because it is
+// D-generic.)
 //
 // ---------------------------------------------------------------------------
-// (ii) The null space and its certificate (design G-S5)
+// (ii) The null space and its certificate
 // ---------------------------------------------------------------------------
 // B is reduced to REDUCED ROW ECHELON FORM by exact rational elimination on
 // sparse rows (pivot = the last column of the reduced row; every pivot
@@ -78,8 +73,7 @@
 // dim ker B = ncols - rank, which is exactly the number of free columns, so
 // {z_f} is a basis of ker B.  Each z_f is then scaled by the least common
 // multiple of its denominators, which keeps it in the kernel and makes every
-// entry an INTEGER (on the uniform meshes of the CONST-G anchors every entry
-// is 0 or +-1, measured in P0), so that its conversion to an interval scalar
+// entry an INTEGER, so that its conversion to an interval scalar
 // through convert_traits<T>::from_rational is exact.
 //
 // The certificate is computed from the FINISHED Z, independently of how it

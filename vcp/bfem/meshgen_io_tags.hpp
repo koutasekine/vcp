@@ -1,17 +1,16 @@
 // vcp/bfem/meshgen_io_tags.hpp
-// MG-3 (B): meshgen_io_traits specializations and type tags (design v1.4,
-// sections 5.1/5.2).
+// meshgen_io_traits specializations and type tags.
 //
 //  - vcp::bfem::rational, tag "vbrat": numerator and denominator each as
 //    sign i8 + nlimbs u32 + u32 limb list (bigint::limb(i) written
 //    directly; reading rebuilds the bigint by base-2^32 Horner because
-//    bigint has no public limb-insertion API, F4).
+//    bigint has no public limb-insertion API).
 //  - kv::interval<F>, tag "itv(" + inner tag + ")": inf then sup as two F
 //    value records; reconstruction through the rounding-free two-endpoint
-//    constructor interval<F>(inf, sup) (F9).
+//    constructor interval<F>(inf, sup).
 //
-// This is the single header of the track exempted from the type-name
-// lexical ban (design 5.4); arithmetic decimal literals remain forbidden.
+// This is the single meshgen header exempted from the type-name
+// lexical ban; arithmetic decimal literals remain forbidden.
 
 #ifndef VCP_BFEM_MESHGEN_IO_TAGS_HPP
 #define VCP_BFEM_MESHGEN_IO_TAGS_HPP
@@ -106,7 +105,7 @@ struct meshgen_io_traits<kv::interval<F> > {
             vcp::throw_error<vcp::bfem::meshgen_io_error>(
                 "vcp::bfem::meshgen_io: corrupt interval record (reversed "
                 "endpoints)");
-        return kv::interval<F>(lo, hi);   // F9: no rounding
+        return kv::interval<F>(lo, hi);   // no rounding
     }
 };
 

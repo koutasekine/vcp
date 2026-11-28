@@ -1,19 +1,17 @@
 // vcp/bfem/meshgen.hpp
-// MG-1 Phase A: mesh generation layer for bfem (2D polygonal domains,
+// Mesh generation layer for bfem (2D polygonal domains,
 // holes allowed, non-convex allowed) with uniform red refinement for the
 // mesh size control "every edge satisfies len^2 <= h^2".
 //
-// Conforms to: MG-1 design v1.2.
-//
-// Header rules (design section 4.1, checked mechanically by G-MG-1/2):
+// Header rules:
 //  - the only numeric constructions are T(0), T(1), T(2), ... (small ints)
 //  - allowed operators on T: binary + - * /, unary -, <, ==, copy/assign
 //  - distances are always squared quantities (no square roots)
 //  - vertices are identified by combinatorial keys only, never by
-//    coordinate comparison (design section 4.3)
-//  - every sign decision goes through meshgen_traits<T>::sign
-//    (design section 4.4(a)); size decisions use the exception-free
-//    conservative rule of section 4.4(b)
+//    coordinate comparison
+//  - every sign decision goes through meshgen_traits<T>::sign;
+//    size decisions use an exception-free conservative rule (see the
+//    stopping rule of the refinement below)
 
 #ifndef VCP_BFEM_MESHGEN_HPP
 #define VCP_BFEM_MESHGEN_HPP
@@ -32,10 +30,10 @@ namespace vcp {
 namespace bfem {
 
 // ---------------------------------------------------------------------------
-// exceptions (design section 5.5)
+// exceptions
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
-// domain description (design section 3.1)
+// domain description
 // ---------------------------------------------------------------------------
 template <typename T>
 struct polygon_domain {                                    // D = 2
@@ -44,7 +42,7 @@ struct polygon_domain {                                    // D = 2
 };
 
 // ---------------------------------------------------------------------------
-// options (design section 6)
+// options
 // ---------------------------------------------------------------------------
 struct meshgen_options {
     bool validate_input;   // default true (self-intersection check)
@@ -53,7 +51,7 @@ struct meshgen_options {
 };
 
 // ---------------------------------------------------------------------------
-// boundary facet origin (design section 6, C5)
+// boundary facet origin
 //   loop: 2D: 0 = outer, 1.. = holes[loop-1]
 //         3D encoding is defined in meshgen3.hpp
 // ---------------------------------------------------------------------------
@@ -77,7 +75,7 @@ struct meshgen_status {
 };
 
 // ---------------------------------------------------------------------------
-// meshgen_traits<T>::sign (design section 4.4(a); same regime as the
+// meshgen_traits<T>::sign (same regime as the
 // geometry_traits of vcp/bfem/geometry.hpp: for kv::interval both < are
 // certain comparisons, so an indefinite sign falls through to the throw)
 // ---------------------------------------------------------------------------
@@ -131,10 +129,9 @@ T dist2(const std::array<T, 2>& a, const std::array<T, 2>& b) {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 2 (MG-1b): ear clipping + hole bridging.
+// Ear clipping + hole bridging.
 //
-// Adopted degeneracy convention (directive Phase 2 latitude clause; recorded
-// in the completion report): decisions that must tolerate an exact-zero or
+// Degeneracy convention: decisions that must tolerate an exact-zero or
 // uncertain outcome without catching exceptions use one-sided *certain*
 // comparisons below; "not certain" always falls to the conservative side
 // (candidate ear rejected, vertex treated as blocking). Decisions where a
@@ -162,7 +159,7 @@ inline std::pair<int, int> edge_key(int a, int b) {
 
 // side of the horizontal +x ray at height my:
 //  -1 = certainly below, +1 = certainly above, 0 = exactly on the ray.
-// Perturbation rule (directive Phase 2): on-ray vertices count as the upper
+// Perturbation rule: on-ray vertices count as the upper
 // side wherever a two-way classification is needed.
 template <typename T>
 int ray_side(const T& y, const T& my) {
@@ -181,8 +178,8 @@ bool certainly_outside(const std::array<T, 2>& a, const std::array<T, 2>& b,
         || certainly_neg(orient2d(c, a, p));
 }
 
-// coarse mesh: the shared intermediate representation handed to Phase 3
-// (refinement) and Phase 4 (Delaunay flips). Triangles are CCW. segment_of
+// coarse mesh: the shared intermediate representation handed to the
+// refinement and to the Delaunay flips. Triangles are CCW. segment_of
 // maps an unordered input-boundary vertex pair to its (loop, segment) origin
 // in ORIGINAL input order (loop 0 = outer, 1.. = holes[loop-1]).
 template <typename T>
@@ -381,8 +378,8 @@ void bridge_hole(const std::vector<std::array<T, 2> >& V,
     seq.insert(seq.begin() + (w_pos + 1), ins.begin(), ins.end());
 }
 
-// build the coarse triangulation of a polygon_domain (design section 5.2,
-// steps 1-4): validation, orientation normalization, hole bridging, ear
+// build the coarse triangulation of a polygon_domain: validation,
+// orientation normalization, hole bridging, ear
 // clipping. Output triangles are CCW; no vertices are created.
 // walk_out receives the bridged polygon walk (bridge edges are the vertex
 // pairs traversed twice) for callers that need the constraint-edge set.
@@ -422,7 +419,7 @@ coarse_mesh<T> build_coarse_mesh(const polygon_domain<T>& dom,
         }
     }
 
-    // self-intersection check (certain crossings only; design 5.2-1)
+    // self-intersection check (certain crossings only)
     if (opt.validate_input) {
         std::vector<std::pair<int, int> > edges;
         for (std::size_t l = 0; l < loop_ids.size(); ++l) {
@@ -546,23 +543,20 @@ coarse_mesh<T> build_coarse_mesh(const polygon_domain<T>& dom,
 }
 
 // ---------------------------------------------------------------------------
-// Phase 3 (MG-1c): uniform red refinement + size control + boundary output.
+// Uniform red refinement + size control + boundary output.
 //
-// Midpoints are identified by the unordered parent-index pair only (design
-// section 4.3); no coordinate comparison occurs. Stopping rule (design
-// section 4.4(b)): keep refining unless "len2 < h2" is certainly true for
+// Midpoints are identified by the unordered parent-index pair only; no
+// coordinate comparison occurs. Stopping rule:
+// keep refining unless "len2 < h2" is certainly true for
 // every edge; more than opt.max_refine sweeps raises meshgen_limit.
-// Boundary lineage (C5): a midpoint of a boundary edge splits it into two
+// Boundary lineage: a midpoint of a boundary edge splits it into two
 // children that inherit the parent's (loop, segment) origin; no geometric
 // decision is involved.
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
-// MG-2a: shared boundary-lineage primitives. The bodies below are the
-// verbatim lineage / boundary-output blocks that used to live inside
-// refine_and_finalize; they are shared functions so that the local
-// refinement layer (vcp/bfem/meshgen_adapt.hpp) reuses the SAME
-// implementation instead of duplicating it (design MG-2 section 4.4).
-// No behavioral change (guarded by G-MG2-0 byte-identity).
+// Shared boundary-lineage primitives. They are shared functions so that the
+// local refinement layer (vcp/bfem/meshgen_adapt.hpp) reuses the SAME
+// implementation instead of duplicating it.
 // ---------------------------------------------------------------------------
 
 // lineage update after a FULL sweep in which every boundary edge was split:
@@ -602,7 +596,7 @@ inline void split_boundary_lineage(
     bnd[edge_key(m, v)] = src;
 }
 
-// boundary output: edges with adjacency count == 1 (same counting as F2),
+// boundary output: edges with adjacency count == 1,
 // each matched with its recorded origin. Fills boundary_facets /
 // facet_source / boundary_vertices; refine_steps is the caller's business.
 inline void finalize_boundary_output(
@@ -642,8 +636,7 @@ inline void finalize_boundary_output(
 // one uniform red sweep: every edge is split at its midpoint (identified by
 // the unordered parent-index pair only), every triangle is replaced by its
 // four CCW children, and the boundary lineage is updated through
-// inherit_boundary_lineage_after_sweep. Extracted verbatim from
-// refine_and_finalize (MG-2a); the T-arithmetic order is unchanged.
+// inherit_boundary_lineage_after_sweep.
 template <typename T>
 void red_refine_sweep(std::vector<std::array<T, 2> >& vertices,
                       std::vector<std::array<int, 3> >& tris,
@@ -728,7 +721,7 @@ void refine_and_finalize(coarse_mesh<T>& cm, const T& h2,
 } // namespace meshgen_detail
 
 // ---------------------------------------------------------------------------
-// public entry points, Phase A (design section 6)
+// public entry points
 // ---------------------------------------------------------------------------
 template <typename T>
 void generate_mesh_lists(const polygon_domain<T>& dom, const T& h,

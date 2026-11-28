@@ -5,57 +5,55 @@
 //
 // vcp/tsparse/tsparse_krylov_schur.hpp
 //
-// EIG-3 T-1: Krylov-Schur eigensolver for REAL GENERAL operators, rebuilt on
-// the EIG-2 real Schur QR core (vcp::tsparse_real_schur).  This file is a
-// full replacement of the Phase-3 experimental driver (whose projected-QR
-// dependencies carried the D-QR/D-4/D-7/D-8/D-15 defect family); it shares
+// Krylov-Schur eigensolver for REAL GENERAL operators, built on
+// the real Schur QR core (vcp::tsparse_real_schur).  It shares
 // no code with the legacy core (tsparse_eigensolvers.hpp projected QR).
 //
-// Contract (EIG-0 + EIG-3 design D3-1..D3-5; frozen unit set ks_units.cpp):
+// Contract:
 //  * options.max_iter > 0  = total matrix-vector product budget, STRICT:
-//    every apply() call is counted (B-24, 1:1) and mv <= max_iter always
-//    (the final C-1 re-evaluation applies are inside the budget too).
+//    every apply() call is counted (1:1) and mv <= max_iter always
+//    (the final residual re-evaluation applies are inside the budget too).
 //    options.max_iter == 0 = default budget 300*n (TRL convention).
 //    (Direct-driver callers only: the spmats eigs entry rejects
 //    max_iter == 0 with invalid_argument before this driver is reached.)
-//    Budget reached => honest not_converged, status "max_iter_exhausted".
+//    Budget reached => reported as not converged, status "max_iter_exhausted".
 //  * converged=true requires, at the terminating analysis:
-//      C-1  exact lambda-space residuals of all k returned pairs, re-evaluated
+//      (a)  exact lambda-space residuals of all k returned pairs, re-evaluated
 //           against the operator (certified acceptance res<=tol or rel<=tol),
-//      C-2  no certainly-inner unconverged Ritz candidate in the exported
+//      (b)  no certainly-inner unconverged Ritz candidate in the exported
 //           candidate set (shared check honest_termination_check_complex_,
-//           target metric per D3-3: algebraic=real part, magnitude=hypot),
-//      D3-2 no complex pair inside the k return window (real-only eig_result
+//           target metric: algebraic=real part, magnitude=hypot),
+//      (c)  no complex pair inside the k return window (real-only eig_result
 //           cannot return complex pairs as converged; they are reported as
 //           diagnostics with an explicit reason),
 //      freshness: the declaring analysis happened on a subspace enriched by
 //           deterministic probe directions after the previous analysis first
-//           satisfied C-1/C-2 (verification cycle; blind-spot probe for
+//           satisfied (a)/(b) (verification cycle; blind-spot probe for
 //           multiplicity discovery), or the basis spans the whole space.
-//  * C-3: no value-proximity dedup anywhere; multiplicities are discovered
+//  * No value-proximity dedup anywhere; multiplicities are discovered
 //    via probe-enriched verification cycles and returned as independent pairs.
-//  * C-2 evidence (D3-4, EIG-1 a-5): the final candidate set (values, flags)
+//  * Evidence for (b): the final candidate set (values, flags)
 //    and the freshness stamp are exported on EVERY termination path with
 //    n>0 && k>0 (ks_c2_evidence).  A path that could not export evidence
 //    could not declare converged.
-//  * Contraction (G-2.1 method A, approved 2026-07-06): Schur-form
+//  * Contraction: Schur-form
 //    reordering by adjacent block swaps (dtrexc/dlaexc style) with certified
 //    swap rejection; a rejected swap never discards the target candidate --
 //    the keep window is extended to the candidate's current position
-//    (keep-more, condition c-1).  Rejections are counted in
-//    contraction_swap_rejections (condition c-2).  2x2 complex blocks are
-//    never split across the contraction boundary (D3-5 keep-together;
+//    (keep-more).  Rejections are counted in
+//    contraction_swap_rejections.  2x2 complex blocks are
+//    never split across the contraction boundary (keep-together;
 //    boundary extension is the conservative direction).
-//  * T-generic (GT1 P1-P6): module-scalar ops only, certified gates with
-//    honest-failure third branches, no SWO-dependent std algorithms on T
+//  * T-generic: module-scalar ops only, certified gates with
+//    failure third branches, no SWO-dependent std algorithms on T
 //    (orderings below are hand-rolled insertion sorts, partial-order
 //    tolerant), no infinity sentinels.  kv::interval instantiates and fails
-//    honestly by default.
+//    by default.
 //  * Determinism: no randomness; identical input -> byte-identical output.
 //
 // Exact zero assignments after certified-small annihilation (swap kernel,
-// deflation-style flushes) follow the EIG-2 real Schur core precedent
-// (backward-stability semantics, approved at EIG-2 G-1.1).
+// deflation-style flushes) follow the real Schur core
+// (backward-stability semantics).
 
 #pragma once
 
@@ -69,23 +67,24 @@
 
 // eig_result / eig_options only (NOT vcp/spmatrix.hpp: this header is also
 // included from the spmats_eigs dispatch layer, which spmatrix.hpp includes
-// after the spmats class definition — a spmatrix.hpp include here would be
+// after the spmats class definition -- a spmatrix.hpp include here would be
 // circular; tsparse_eigs_types.hpp is the self-contained type surface)
 #include <vcp/tsparse/tsparse_eigs_types.hpp>
 #include <vcp/tsparse/tsparse_scalar.hpp>
 #include <vcp/tsparse/tsparse_eigs.hpp>
 #include <vcp/tsparse/tsparse_eigen_selection.hpp>
 #include <vcp/tsparse/tsparse_lanczos.hpp>            // deterministic_start_vector
-#include <vcp/tsparse/tsparse_real_schur.hpp>          // EIG-2 core
+#include <vcp/tsparse/tsparse_real_schur.hpp>          // real Schur core
 #include <vcp/tsparse/tsparse_dense_schur_driver.hpp>  // hessenberg_reduce_ (reuse)
-#include <vcp/tsparse/tsparse_honest_termination.hpp>  // shared C-2 check
+#include <vcp/tsparse/tsparse_honest_termination.hpp>  // shared termination check
 
 namespace vcp {
 namespace tsparse_experimental {
 
 // ---------------------------------------------------------------------------
-// C-2 evidence package (D3-4)
+// Termination evidence package
 // ---------------------------------------------------------------------------
+// Internal use only; not meant to be called by users.
 template <class T>
 struct ks_c2_evidence {
     typedef typename vcp::tsparse_scalar::real_type<T>::type R;
@@ -109,7 +108,7 @@ struct krylov_schur_result {
     std::size_t locked_real_count;
     std::size_t locked_complex_count;
     std::size_t projected_dimension;
-    std::size_t contraction_swap_rejections;   // G-2.1 (c-2)
+    std::size_t contraction_swap_rejections;
 
     ks_c2_evidence<T> c2_evidence;
     // terminating Krylov-Schur factorization  A V = V S + v_next c^T
@@ -196,7 +195,7 @@ bool fresh_orthogonal_direction(const std::vector<std::vector<T> >& V,
 }
 
 // Small dense linear solve (q <= 4) with certified partial pivoting.
-// Returns false when no pivot is certifiably nonzero (honest failure).
+// Returns false when no pivot is certifiably nonzero.
 template <typename T>
 bool solve_small(std::vector<std::vector<T> > A, std::vector<T> b, std::vector<T>& x)
 {
@@ -211,7 +210,7 @@ bool solve_small(std::vector<std::vector<T> > A, std::vector<T> b, std::vector<T
             const R a = abs_value(A[r][col]);
             if (a > best) { best = a; piv = r; }
         }
-        if (!(best > R(0))) return false;   // certified-only gate (P1)
+        if (!(best > R(0))) return false;   // certified-only gate
         if (piv != col) { A[piv].swap(A[col]); const T tb = b[piv]; b[piv] = b[col]; b[col] = tb; }
         for (std::size_t r = col + 1; r < q; r++) {
             const T f = A[r][col] / A[col][col];
@@ -250,7 +249,7 @@ void enumerate_blocks(const std::vector<std::vector<T> >& Tm,
 // Certified eigenvalues of the 2x2 block at (p,p).  Returns:
 //   +1 certified complex pair (re +/- im, im > 0),
 //    0 certified real pair (values in re1/re2),
-//   -1 not certifiable (interval 0-straddle) -> honest failure upstream.
+//   -1 not certifiable (interval 0-straddle) -> failure upstream.
 template <typename T>
 int eig_2x2(const std::vector<std::vector<T> >& Tm, const std::size_t p,
             T& re, T& im, T& re1, T& re2)
@@ -355,7 +354,7 @@ bool split_real_2x2(std::vector<std::vector<T> >& Tm,
         U[r][p] = gc * zp + gs * zq;
         U[r][p + 1] = gc * zq - gs * zp;
     }
-    Tm[p + 1][p] = T(0);   // annihilated analytically (EIG-2 precedent)
+    Tm[p + 1][p] = T(0);   // annihilated analytically
     return true;
 }
 
@@ -527,7 +526,7 @@ bool swap_adjacent_blocks(std::vector<std::vector<T> >& Tm,
             if (!(abs_value(D[i][j]) <= swap_tol)) return false;   // rejected
 
     // Accept: apply Q to the full matrix and U, then install D with the
-    // certified-negligible entries flushed to exact zero (EIG-2 precedent).
+    // certified-negligible entries flushed to exact zero.
     // rows p..p+sz-1, columns p..m-1  (T <- Q^T T)
     std::vector<T> tmp(sz);
     for (std::size_t j = p; j < m; j++) {
@@ -562,8 +561,8 @@ bool swap_adjacent_blocks(std::vector<std::vector<T> >& Tm,
 }
 
 // ---------------------------------------------------------------------------
-// EIG-4 T-3 helpers (allow_complex_pairs opt-in only; unreachable when the
-// option is false).  Ordering loops are hand-rolled (P6: module scalars are
+// Helpers for the allow_complex_pairs opt-in (unreachable when the
+// option is false).  Ordering loops are hand-rolled (module scalars are
 // not passed to SWO-based std algorithms).
 // ---------------------------------------------------------------------------
 
@@ -637,25 +636,23 @@ bool pool_worst_key_pairs(
 } // namespace ks_detail
 
 // ---------------------------------------------------------------------------
-// EIG-8 T-1 (D8-1、G-0.1 承認): μ 面 opt-in の λ 形式 lock 併記ゲート。
+// Opt-in lambda-form lock gate (OR alternative) of the mu side.
 //
-// 既定(use_lambda_lock_gate = false)は従来挙動と完全同一(公開 ks/arnoldi
-// = λ 空間直接経路は無変更 — 凍結スイートで機械検証)。opt-in 時のみ、
-// μ 空間の**厳密**受理(再適用 μ 残差 ra ≤ tol ∨ rrel ≤ tol)の不合格時に、
-// 呼び出し側が渡す λ 空間ゲート(契約 C-1 の改訂 scale 受理式そのもの。
-// 共有ヘルパ再利用は呼び出し側 = spmats_eigs.hpp 側の責務)での受理を
-// OR 併記する。適用は実 1×1 ブロック(A1 = prefix 厳密検証)と実 pool 対
-// (A4 = pool 宣言再検査)のみ — 複素対(A2/A3)は P3/D3-2 踏襲で無接触。
-// 判定用 A·x(一般化は A·x と B·x)はゲート内で mv に 1:1 計上(B-24)し、
-// lambda_gate_products にも別建て計上する(EIG-6 (e-2) と同一規約)。
-// B-1(KS 系の厳密 mv ≤ max_iter)保全のため、残予算がゲート最大コスト 2
-// に満たない場合はゲートを評価しない(正直側 = 従来どおり不合格)。
+// By default (use_lambda_lock_gate = false) this gate is not used. Only when opted in, and when the
+// **exact** acceptance in mu space (re-applied mu residual ra <= tol or rrel <= tol) fails,
+// acceptance by the lambda-space gate passed by the caller (the acceptance criterion with the acceptance scale
+// of the residual itself. Reusing the shared helper is the responsibility of the caller = the spmats_eigs.hpp side)
+// is added as an OR alternative. It applies only to real 1x1 blocks (A1 = exact verification of the prefix) and
+// real pool pairs (A4 = recheck of the pool declaration) -- it does not apply to complex pairs (A2/A3).
+// The A*x for the test (A*x and B*x for the generalized problem) is counted 1:1 in mv inside the gate,
+// and is also counted separately in lambda_gate_products.
+// To keep the exact mv <= max_iter of the KS paths, the gate is not evaluated (fails) when the remaining
+// budget is less than the maximum gate cost 2.
 //
-// 背景(D-17b-2 KS 面、EIG-8 G-0.1 §3): 高条件数では再適用 μ 残差に
-// LU forward-error 床(~eps·κ·μ)が乗り、bound(bconv)が収束を示しても
-// 厳密 μ 検査が構造的に到達不能(bcsstk18_mock: ピン 3.5e-6 / 215 回全不合格、
-// genpencil_stiff_hh: ピン 5.8e-6 / 450 回全不合格 — いずれも予算全焼)。
-// λ 空間残差の床は後退安定性により ~eps·(‖A‖+|θ|‖B‖) で契約 C-1 は満たせる。
+// Background: at a high condition number the re-applied mu residual carries
+// the LU forward-error floor (~eps*kappa*mu), and even when the bound (bconv) indicates convergence
+// the exact mu check becomes structurally unreachable.
+// The floor of the lambda-space residual is ~eps*(||A||+|theta|||B||) by backward stability, so the acceptance condition of the residual can be met.
 // ---------------------------------------------------------------------------
 struct ks_lambda_lock_gate_none {
     template <typename VEC, typename MU>
@@ -751,29 +748,29 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
     bool pending_verification = false;   // in-solve probe cycle flag
     bool subspace_exhausted = false;     // no fresh orthogonal direction exists
 
-    // ---- cross-solve pool (EIG-3 blind-spot protocol, TRL F-3-1 transplant) --
+    // ---- cross-solve pool (blind-spot protocol) --
     // A single-vector Krylov factorization can represent at most one direction
     // per eigenspace, so hidden multiplicity copies of already-verified values
-    // are structurally invisible to the solve that verified them.  The honest
+    // are structurally invisible to the solve that verified them.  The
     // freshness protocol therefore runs SEQUENTIAL SOLVES: each new solve
     // starts from a deterministic direction orthogonalized against every
-    // pooled (exact-C-1-verified) eigenvector.  For (near-)normal operators
+    // pooled (exact-residual-verified) eigenvector.  For (near-)normal operators
     // the new Krylov space then carries fresh projections of every eigenspace,
-    // so hidden copies surface as certainly-inner candidates and block C-2.
+    // so hidden copies surface as certainly-inner candidates and block the declaration.
     // Declaration requires one confirming solve that started orthogonal to a
-    // complete pool and added nothing certainly-inner (C-4: still a detection
+    // complete pool and added nothing certainly-inner (still a detection
     // mechanism, not a completeness guarantee).  Pool admission is by
     // certified linear independence (residual after CGS2 projection >= 1e-3),
-    // NOT by value proximity (C-3: no value dedup).  A dependent candidate
+    // NOT by value proximity (no value dedup).  A dependent candidate
     // whose Rayleigh value is inconsistent with the matched pool member (an
     // extremely non-normal configuration) blocks declaration and degrades to
-    // honest not_converged after two consecutive occurrences.
+    // not_converged after two consecutive occurrences.
     struct pool_pair_t {
         T theta;
         std::vector<T> vec;
         R res_abs;
         R res_rel;
-        // EIG-4 T-3 (allow_complex_pairs only): im > 0 marks a complex pair
+        // allow_complex_pairs only: im > 0 marks a complex pair
         // occupying 2 slots; vec holds u and vec2 holds v of x = u + i v.
         // Always im == 0 / vec2 empty when the opt-in is off.
         R im = R(0);
@@ -783,7 +780,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
     // slot count of the pool (pairs count 2).  Equal to pool.size() whenever
     // allow_complex_pairs is off (no pair is ever pooled then).
     std::size_t pool_slots = 0;
-    // EIG-4 T-3 opt-in gate (D4-3 / B-27): all pair-returning branches below
+    // Opt-in gate: all pair-returning branches below
     // are reachable only when this is true.
     const bool allow_pairs = options.allow_complex_pairs;
     std::size_t returned_pair_count = 0;
@@ -797,26 +794,26 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
     // outside span(pool) exceeding tau_add therefore certifies a NEW
     // eigenspace dimension whenever res*kappa_v/gap << tau_add (documented
     // limitation: extremely nonnormal pairs with vector error > 1e-6 fall to
-    // the dependent/consistency path and can only degrade to honest
+    // the dependent/consistency path and can only degrade to
     // not_converged, never to a lie).
     const R tau_add = vcp::tsparse_scalar::decimal_power_negative<R>(6);
     // Complex blocks whose invariant subspace lies within span(pool) up to
     // this tolerance are rediscovery artifacts (two pooled copies of a real
     // eigenvalue projecting to a 2x2 with an eps-level discriminant): they are
-    // excluded from the return prefix and the D3-2 veto (their subspace is
+    // excluded from the return prefix and the complex-pair veto (their subspace is
     // already returned as verified real pairs).
     const R cover_tol = vcp::tsparse_scalar::decimal_power_negative<R>(2);
-    // EIG-8 R10(停止報告裁定 s-1/s-2、B-47 スコープ拡張承認): λ 形式ゲートが
-    // 当該ランで発火した場合(= floor regime)、pool 追加の独立性しきい値を
-    // cover_tol 級(1e-2)へ引き上げる。根拠: tau_add=1e-6 の「新次元」認証は
-    // 入場ベクトルの方向誤差 ≪ tau_add(従来は A1 の厳密 μ 検査 ≤ tol が保証)
-    // を分解能前提とする。λ ゲート入場は方向誤差 ~LU 床(~1e-6)でこの前提を
-    // 破り、確認ソルブの再発見が rind ≈ tau_add 直上に浮いて幽霊 pool 入りする
-    // (実測: 幽霊 rind ≤ 1.75e-6 / 真の新次元 rind ≥ 0.866 — しきい値 1e-2 は
-    // 両側 4 桁マージン。凍結記録 = EIG-8 停止報告 §2/§4)。tol regime では
-    // フラグ false のまま = バイト同一。失敗モード(真の新次元が 1e-2 を下回る
-    // 極端な非直交系)は dependent 経路 → 値不整合 2 連続で正直 not_converged
-    // への降格(既存規約)— 嘘側には倒れない。
+    // When the lambda-form gate
+    // has fired in this run (= floor regime), the independence threshold for pool additions is
+    // raised to the cover_tol class (1e-2). Basis: the "new dimension" certification with tau_add=1e-6
+    // assumes, as its resolution, a direction error of the entering vector << tau_add (so far ensured by the
+    // exact mu check <= tol of A1). Entry through the lambda gate breaks this assumption with a direction error
+    // ~LU floor (~1e-6), and a rediscovery in a confirmation solve floats just above rind ~= tau_add and enters the pool as a ghost
+    // (measured: ghost rind <= 1.75e-6 / true new dimension rind >= 0.866 -- the threshold 1e-2 has
+    // a margin of 4 digits on both sides). In the tol regime
+    // the flag stays false. The failure mode (an extreme non-orthogonal system whose true new dimension
+    // falls below 1e-2) goes to the dependent path -> demotion to not_converged after 2 consecutive
+    // value inconsistencies (existing convention) -- it never falls to the side of a false claim.
     bool lambda_gate_engaged = false;
     const std::size_t k_eff = k;   // k already clamped to n
     std::size_t stable_confirms = 0;
@@ -824,41 +821,39 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
     bool start_new_solve = true;
     bool pool_complete_at_start = false;
     bool declare_from_pool = false;
-    // ---- EIG-7 α/β(G-0.1 承認: additive route + per-solve cap)------------
-    // α: 確認ソルブ(pool_complete_at_start)中、prefix_ready に至らない解析でも
-    //    契約 C-2 の certainly 判定(共有 honest_termination の呼び出しのみ —
-    //    B-43)で confirm を評価する**追加**経路。prefix_ready == true の既存
-    //    経路は完全不変(G-0.1 c-2: fast-path 無改変)。最小走査(設計 §2.3):
-    //    全展開到達 + probe cycle 1 回経由 + 候補全景の evidence 輸出
-    //    (evidence は最終解析の final_cands から従来経路で輸出される)。
-    // β: 確認ソルブ 1 本あたりのリスタート上限(cap 到達で当該ソルブを放棄し
-    //    新しい pool 直交ソルブへ)。放棄→再試行ループは B-1 で必ず停止する:
-    //    各リスタートの展開は apply を >= 1 消費し、mv_count >= max_mv で
-    //    budget_exhausted 停止に到達するため(G-0.1 c-4 設計メモ)。
-    bool alpha_pending = false;               // α の probe cycle 待ち
-    std::size_t solve_start_restart = 0;      // 現在ソルブ開始時点の restart_count
-    // EIG-7 (iii)(G-0.1rev 裁定・r-1): α のエンゲージは「停滞」検知による。
-    // 進捗イベント :=
-    //   (E1) pool 追加(pool_slots の増加を外側検知 — 多重度コピー浮上を含む)
-    //   (E2) 確認ソルブ内の解析で target prefix の bound 収束ブロック数が
-    //        当該チェイス区間(pool 追加で区切る)の過去最大を更新
-    // stall = 最後の進捗イベントからのリスタート数。stall >= S' で α をエンゲージ。
-    // 実測(r-2): diagmult チェイス(浮上 33)の全域でイベント間隔 <= 15
-    // (E2 が 5〜8 リスタートごと・チェイスが構造的に α を遅延)。west 空転は
-    // rc=11 以降イベントゼロ。S' = 24 = 実測最大チェイス間隔 15 の 1.6 倍。
+    // ---- alpha/beta(additive route + per-solve cap)---------------------------
+    // alpha: an **additional** path that, during a confirmation solve (pool_complete_at_start), evaluates
+    //    confirm by the certainly test (only by calling the shared honest_termination)
+    //    even for an analysis that does not reach prefix_ready. The path with
+    //    prefix_ready == true is not changed. Minimal scan:
+    //    full expansion reached + one probe cycle passed + export of the evidence of the full view of the candidates
+    //    (the evidence is exported from final_cands of the final analysis through the existing path).
+    // beta: upper limit of restarts per confirmation solve (on reaching the cap the solve is abandoned and
+    //    a new pool-orthogonal solve is started). The abandon->retry loop always stops by the mv budget:
+    //    the expansion of each restart consumes >= 1 apply, so the budget_exhausted stop is
+    //    reached at mv_count >= max_mv.
+    bool alpha_pending = false;               // alpha is waiting for the probe cycle
+    std::size_t solve_start_restart = 0;      // restart_count at the start of the current solve
+    // alpha is engaged by detecting a "stall".
+    // progress event :=
+    //   (E1) pool addition (an increase of pool_slots detected from outside -- including the surfacing of multiplicity copies)
+    //   (E2) in an analysis inside a confirmation solve, the number of bound-converged blocks of the target prefix
+    //        exceeds the past maximum of the current chase interval (delimited by pool additions)
+    // stall = number of restarts since the last progress event. alpha is engaged when stall >= S'.
+    // S' = 24 = 1.6 times the measured maximum chase interval 15.
     const std::size_t alpha_stall_engage = 24;
     std::size_t stall_last_event_rc = 0;
     std::size_t solve_max_prefix_conv = 0;
     std::size_t solve_seen_pool_slots = 0;
-    const std::size_t confirm_solve_cap = 128; // β cap(G-0.1 の 8 は実測で健全多重度追跡と衝突 — 改訂承認待ち。健全最大 70 の ~2 倍)
-    std::size_t confirm_restarts_total = 0;   // 診断(累計 — B-44)
+    const std::size_t confirm_solve_cap = 128; // beta cap (~2 times the healthy maximum 70)
+    std::size_t confirm_restarts_total = 0;   // diagnostic (cumulative)
     R val_scale_seen = R(1);             // running max |Ritz value| (consistency scale)
 
     // final-analysis bookkeeping (exported on all exits)
     struct cand_t {
         std::size_t pos, size;
         T re, im;        // for complex block: re +/- im (im > 0)
-        T re2;           // second value of a (split) real pair — unused after split
+        T re2;           // second value of a (split) real pair -- unused after split
         R bound;
         bool converged;
         bool is_complex;
@@ -876,7 +871,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
         std::vector<T> v;
         R res_abs;
         R res_rel;
-        // EIG-4 T-3: second column (imaginary part v of x = u + i v) for a
+        // Second column (imaginary part v of x = u + i v) for a
         // complex-pair block; empty for real blocks / when opt-in is off.
         std::vector<T> v2;
     };
@@ -887,12 +882,12 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
     while (true) {
         // ---- PHASE 0: (re)start a solve orthogonal to the pool ---------------
         if (start_new_solve) {
-            // EIG-7 β: 直前ソルブが確認ソルブなら消費リスタートを累計に計上
+            // beta: if the previous solve was a confirmation solve, count its consumed restarts in the cumulative total
             if (pool_complete_at_start)
                 confirm_restarts_total += restart_count - solve_start_restart;
             solve_start_restart = restart_count;
             alpha_pending = false;
-            stall_last_event_rc = restart_count;   // EIG-7 (iii): 停滞計測リセット
+            stall_last_event_rc = restart_count;   // reset the stall measurement
             solve_max_prefix_conv = 0;
             solve_seen_pool_slots = pool_slots;
             start_new_solve = false;
@@ -908,7 +903,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
             if (!kd::fresh_orthogonal_direction(pool_onb, pool_onb.size(), n, seed,
                                                 floor_tol, v0)) {
                 // the pool spans (numerically) the whole space: nothing new can
-                // be scanned — declare from the pool if it is complete
+                // be scanned -- declare from the pool if it is complete
                 if (pool_slots >= k_eff) { declare_from_pool = true; break; }
                 result.converged = false;
                 result.status = "failed";
@@ -977,7 +972,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                     gamma = T(beta);
                 } else {
                     // both negligible: keep the probe as the next direction,
-                    // coupling recorded honestly as the computed fold norm
+                    // coupling recorded as the computed fold norm
                     q = pdir;
                     gamma = T(gq);
                 }
@@ -987,13 +982,13 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                 gamma = T(beta);
             } else {
                 // near-breakdown: continue with a fresh orthogonal direction;
-                // the tiny coupling is recorded honestly (never forced to 0)
+                // the tiny coupling is recorded (never forced to 0)
                 std::vector<T> fd;
                 if (kd::fresh_orthogonal_direction(V, M + 1, n, seed, floor_tol, fd)) {
                     // fold the (tiny) remainder into the fresh direction so the
                     // rank-one tail stays exact: gamma q = w + 0*fd is wrong;
-                    // instead q = normalize(w + floor-scaled fd)?  Honest and
-                    // simple: q = normalized(w) if certifiable else fd with
+                    // instead q = normalize(w + floor-scaled fd)?  Simple:
+                    // q = normalized(w) if certifiable else fd with
                     // coupling = ||w|| (residual bounded by the recorded norm).
                     if (beta > R(0)) {
                         q = w;
@@ -1135,7 +1130,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
         }
 
         // target order of blocks: hand-rolled insertion sort with certainly
-        // comparisons (partial-order tolerant — P6; exact for double)
+        // comparisons (partial-order tolerant; exact for double)
         std::vector<std::size_t> order(nblocks);
         for (std::size_t i = 0; i < nblocks; i++) order[i] = i;
         for (std::size_t i = 1; i < nblocks; i++) {
@@ -1151,19 +1146,19 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
             order[j] = oi;
         }
 
-        // ---- PHASE 4: reorder selected blocks to the front (G-2.1 method A) --
+        // ---- PHASE 4: reorder selected blocks to the front --
         // Selection: target-order prefix filling k return slots (2x2 blocks
         // keep-together, counted as 2 slots, boundary widened conservatively),
-        // plus padding, plus every bound-converged block (B-15), capped at
-        // M-1 columns (at least one expansion slot must remain — the mv
-        // budget then guarantees overall termination, G-2.1 c-2).
+        // plus padding, plus every bound-converged block, capped at
+        // M-1 columns (at least one expansion slot must remain -- the mv
+        // budget then guarantees overall termination).
         //
-        // Bounds need the reordered T; but selection needs bounds… resolve by
+        // Bounds need the reordered T; but selection needs bounds... resolve by
         // two passes: (pass A) reorder the target-prefix; (pass B) compute
-        // bounds on the reordered form; keep set final = prefix ∪ converged.
+        // bounds on the reordered form; keep set final = prefix union converged.
         // Movement: selection-sort by target rank with adjacent block swaps.
         std::size_t rejections_this = 0;
-        std::size_t keep_more_cols = 0;   // G-2.1 c-1: window extension demands
+        std::size_t keep_more_cols = 0;   // window extension demands
         {
             // current block id order by position
             std::vector<std::size_t> ids(order.size());
@@ -1178,7 +1173,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
             std::size_t want_cols = k + ((k / 2 + 1 > 2) ? k / 2 + 1 : 2);
             if (want_cols > M - 1) want_cols = M - 1;
 
-            std::size_t placed_slots = 0;   // block slots already固定 at front
+            std::size_t placed_slots = 0;   // block slots already fixed at front
             std::size_t placed_cols = 0;
             for (std::size_t r = 0; r < order.size() && placed_cols < want_cols; r++) {
                 const std::size_t id = order[r];
@@ -1208,14 +1203,14 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                     }
                 }
                 if (stuck) {
-                    // keep-more (G-2.1 c-1): the candidate stays where it is;
+                    // keep-more: the candidate stays where it is;
                     // the keep window is extended up to its current end
                     std::size_t endpos = 0;
                     for (std::size_t s2 = 0; s2 <= slot; s2++) endpos += cursize[ids[s2]];
                     if (endpos > want_cols) want_cols = (endpos <= M - 1) ? endpos : M - 1;
                     if (endpos > keep_more_cols) keep_more_cols = endpos;
                     // (an m_limit-1 cap-forced narrowing can only delay
-                    //  convergence, never fabricate it — C-1/C-2 still gate)
+                    //  convergence, never fabricate it -- conditions (a)/(b) still gate)
                 } else {
                     placed_slots++;
                     placed_cols += cursize[id];
@@ -1260,8 +1255,8 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
         // ---- PHASE 5: candidate bounds via quasi-triangular back-substitution
         // Invariant columns Y for block bi: rows 0..pos+size-1; Y[pos..] = I.
         // Upward solve with pivot blocks of Tm; a pivot that is not certifiably
-        // nonsingular contributes X = 0 (deterministic; final honesty is
-        // guaranteed by the exact C-1 verification, not by these bounds).
+        // nonsingular contributes X = 0 (deterministic; the final verdict is
+        // decided by the exact residual verification, not by these bounds).
         const std::size_t nb = bpos.size();
         std::vector<R> bound(nb, R(0));
         std::vector<bool> bconv(nb, false);
@@ -1309,7 +1304,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                 std::vector<T> xv;
                 if (kd::solve_small(Msm, rv, xv)) {
                     // magnitude guard: reject explosive solutions (near-singular
-                    // pivots for multiplicities) — deterministic X = 0 instead
+                    // pivots for multiplicities) -- deterministic X = 0 instead
                     R xmax(0);
                     for (std::size_t t = 0; t < nun; t++) {
                         const R a = abs_value(xv[t]);
@@ -1416,7 +1411,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                 }
                 if (all_cov) {
                     covered[bi] = true;
-                    final_cands[bi].converged = true;   // accounted-for in C-2 terms
+                    final_cands[bi].converged = true;   // accounted-for in the termination check
                 }
             }
         }
@@ -1445,16 +1440,16 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
             slots += bsize[ord2[i]];
         }
 
-        // D3-2: a converged complex pair inside the return window means the
-        // real-only result can never honestly return k converged real pairs.
+        // A converged complex pair inside the return window means the
+        // real-only result can never return k converged real pairs.
         // Reference window: the pool prefix once the pool is complete (later
         // scanning solves legitimately meet outer complex pairs in their own
-        // complement prefix — those must not fire the rejection).
+        // complement prefix -- those must not fire the rejection).
         {
             R pool_worst_key = R(0);
             bool have_pool_ref = false;
             if (allow_pairs) {
-                // EIG-4 T-3: slot-aware worst key over pooled (re, im) values
+                // Slot-aware worst key over pooled (re, im) values
                 if (pool_slots >= k_eff) {
                     std::vector<R> pre, pim;
                     for (std::size_t i = 0; i < pool.size(); i++) {
@@ -1493,7 +1488,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                     if (bconv[bi]) cx_conv_inner = true;
                 }
             }
-            // EIG-4 T-3 (B-27): with the opt-in ON the D3-2 veto is lifted --
+            // With the opt-in ON the complex-pair veto is lifted --
             // converged pairs inside the window become returnable below.
             if (cx_conv_inner && !allow_pairs) {
                 complex_window_reject = true;
@@ -1504,7 +1499,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
         }
 
         // prefix all real and bound-converged?  attempt declaration
-        // (EIG-4 T-3: with the opt-in ON, bound-converged 2x2 pair blocks are
+        // (with the opt-in ON, bound-converged 2x2 pair blocks are
         // also declaration-eligible)
         bool prefix_ready = (slots >= k);
         for (std::size_t i = 0; prefix_ready && i < prefix_blocks.size(); i++) {
@@ -1515,7 +1510,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
         }
 
         if (prefix_ready) {
-            // exact C-1 verification of the k prefix pairs (budget-gated;
+            // exact residual verification of the k prefix pairs (budget-gated;
             // pair blocks need one apply per column = 2)
             std::size_t prefix_cols = 0;
             for (std::size_t i = 0; i < prefix_blocks.size(); i++)
@@ -1560,14 +1555,14 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                 lifted[i].res_abs = ra;
                 lifted[i].res_rel = rrel;
                 bool acc = (ra <= tol) || (rrel <= tol);
-                // EIG-8 T-1 (A1): μ 厳密受理の不合格時のみ λ 形式ゲートを
-                // OR 併記(実 1×1 ブロック限定。ヘッダ先頭の設計コメント参照)。
+                // A1: only when the exact mu acceptance fails, the lambda-form gate is added as an
+                // OR alternative (real 1x1 blocks only. See the comment before ks_lambda_lock_gate_none).
                 if (!acc && use_lambda_lock_gate && mv_count + 2 <= max_mv) {
                     const std::size_t mv_before = mv_count;
                     acc = lambda_lock_gate(lifted[i].v, theta, mv_count);
                     if (lambda_gate_products != 0)
                         *lambda_gate_products += (mv_count - mv_before);
-                    if (acc) lambda_gate_engaged = true;   // EIG-8 R10: floor regime
+                    if (acc) lambda_gate_engaged = true;   // floor regime
                 }
                 if (!acc) {
                     all_pass = false;
@@ -1576,12 +1571,12 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                     break;
                 }
                 } else {
-                // EIG-4 T-3 (allow_pairs only; prefix_ready forbids 2x2
+                // allow_pairs only (prefix_ready forbids 2x2
                 // otherwise): lift BOTH columns of Y -- Tm Y = Y Bblk, so
                 // W = V (U Y) spans the invariant plane with A W ~= W Bblk.
                 // Transform Bblk to the standard rotation form via the real
                 // 2x2 eigenbasis E: Bblk E = E [[p, q], [-q, p]] (real
-                // arithmetic only, D4-3), then verify the exact pair residual
+                // arithmetic only), then verify the exact pair residual
                 // || A [u v] - [u v] [[p, q], [-q, p]] ||_F.
                 const std::size_t p0 = bpos[bi];
                 std::vector<std::vector<T> > w(2, std::vector<T>(n, T(0)));
@@ -1649,7 +1644,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                 }
             }
             if (all_pass) {
-                // C-2 on the remaining candidates (shared complex check)
+                // termination check (b) on the remaining candidates (shared complex check)
                 std::vector<R> ar, ai;
                 std::vector<bool> ac;
                 std::vector<R> locked_vals;
@@ -1673,7 +1668,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                 }
                 bool c2_ok;
                 if (allow_pairs) {
-                    // EIG-4 T-3: pair-aware locked worst key (shared additive
+                    // Pair-aware locked worst key (shared additive
                     // check; magnitude targets weigh a pair by hypot(re, im))
                     std::vector<R> locked_im2;
                     for (std::size_t i = 0; i < prefix_blocks.size(); i++) {
@@ -1691,7 +1686,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                     const bool structurally_complete = (M >= n) || subspace_exhausted;
                     if (structurally_complete && pool.empty()) {
                         // whole space analyzed in a single factorization:
-                        // the prefix is complete by construction — declare
+                        // the prefix is complete by construction -- declare
                         declared_converged = true;
                         diag.c2_evidence.fresh = true;
                         for (std::size_t i = 0; i < prefix_blocks.size(); i++) {
@@ -1703,7 +1698,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                             result.residuals_relative.push_back(lifted[i].res_rel);
                             if (allow_pairs) result.eigenvalues_imag.push_back(T(0));
                             } else {
-                            // EIG-4 T-3: adjacent (re, re) / (+im, -im) / (u, v)
+                            // adjacent (re, re) / (+im, -im) / (u, v)
                             result.eigenvalues.push_back(bre[bi]);
                             result.eigenvalues.push_back(bre[bi]);
                             result.eigenvalues_imag.push_back(bim[bi]);
@@ -1730,7 +1725,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                         R pool_worst_key = R(0);
                         bool have_pool_ref = false;
                         if (allow_pairs) {
-                            // EIG-4 T-3: slot-aware worst key over (re, im)
+                            // slot-aware worst key over (re, im)
                             if (pool_slots >= k_eff) {
                                 std::vector<R> pre2, pim2;
                                 for (std::size_t i2 = 0; i2 < pool.size(); i2++) {
@@ -1806,10 +1801,10 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                                 }
                                 rind2 = vcp::tsparse_scalar::real_norm_value(w2);
                             }
-                            // EIG-8 R10: floor regime(λ ゲート発火ラン)では
-                            // 独立性認証しきい値を cover_tol 級へ引き上げる
-                            // (ファイル先頭 R10 コメント参照。tol regime =
-                            // フラグ false では tau_add のままバイト同一)。
+                            // In the floor regime (a run in which the lambda gate fired),
+                            // the independence certification threshold is raised to the cover_tol class
+                            // (see the comment at the declaration of lambda_gate_engaged. In the tol regime =
+                            // flag false, it stays at tau_add).
                             const R tau_eff = lambda_gate_engaged ? cover_tol : tau_add;
                             const bool fresh_dir = is_pair
                                 ? (rind >= tau_eff || rind2 >= tau_eff || pool.empty())
@@ -1858,7 +1853,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                                 const R eps_match = R(10) * (lifted[i].res_abs + pool[jbest].res_abs
                                                              + rind * R(4) * val_scale_seen);
                                 if (!(dv <= eps_match)) dependent_inconsistent = true;
-                                // else: rediscovery of a pooled direction — ignored
+                                // else: rediscovery of a pooled direction -- ignored
                             }
                         }
                         if (dependent_inconsistent) {
@@ -1870,7 +1865,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                                 result.failure_reason =
                                     "inner candidate not independently representable"
                                     " (dependent eigendirection with inconsistent value;"
-                                    " honest not_converged)";
+                                    " reported as not converged)";
                                 break;
                             }
                         } else if (added_inner || !pool_complete_at_start) {
@@ -1897,25 +1892,25 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
             }
         } else if (!prefix_ready && pending_verification) {
             // verification analysis contradicted readiness: reset the protocol
-            // EIG-7 α: additive route の probe cycle 待ち(alpha_pending)中は
-            // リセットしない(prefix_ready 経路の規律自体は不変)
+            // alpha: no reset while the additive route is waiting for the probe cycle
+            // (alpha_pending) (the discipline of the prefix_ready path itself is unchanged)
             if (!alpha_pending) pending_verification = false;
         }
 
-        // ---- EIG-7 α(additive route; G-0.1 承認)---------------------------
-        // 確認ソルブ中で prefix が bound 収束に至らない解析でも、契約 C-2 の
-        // certainly 判定で confirm を評価する。prefix_ready == true の解析は
-        // 上の既存経路のみが処理し、本ブロックは一切関与しない(c-2)。
-        // 発動条件(最小走査 §2.3): (i) 全展開到達(M >= m_limit)、
-        // (ii) probe cycle 1 回経由(alpha_pending の 2 段階)。
-        // EIG-7 (iii): 進捗イベント追跡(確認ソルブのみ・fast-path 無編集の
-        // 読み取り検知。E1 = pool_slots 増加の外側検知 / E2 = prefix 転換数の
-        // チェイス区間内新最大)
+        // ---- additive route ------------------------------------------------
+        // Even for an analysis in a confirmation solve whose prefix does not reach bound convergence,
+        // confirm is evaluated by the certainly test. An analysis with prefix_ready == true is
+        // handled only by the existing path above; this block takes no part in it.
+        // Trigger condition (minimal scan): (i) full expansion reached (M >= m_limit),
+        // (ii) one probe cycle passed (the two stages of alpha_pending).
+        // Tracking of progress events (confirmation solves only; read-only detection that does not
+        // edit the fast path. E1 = detection from outside of an increase of pool_slots / E2 = new maximum,
+        // within the chase interval, of the number of converged prefix blocks)
         if (pool_complete_at_start) {
             if (pool_slots > solve_seen_pool_slots) {                    // E1
                 solve_seen_pool_slots = pool_slots;
                 stall_last_event_rc = restart_count;
-                solve_max_prefix_conv = 0;   // チェイス区切り
+                solve_max_prefix_conv = 0;   // chase interval boundary
             }
             std::size_t nconv_pfx = 0;
             for (std::size_t i = 0; i < prefix_blocks.size(); i++)
@@ -1930,11 +1925,11 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
             && restart_count - stall_last_event_rc >= alpha_stall_engage) {
             if (!alpha_pending) {
                 alpha_pending = true;
-                pending_verification = true;   // 次の展開に probe 折込(既存機構を使用)
+                pending_verification = true;   // fold a probe into the next expansion (uses the existing mechanism)
             } else {
-                // 候補全景(全ブロックの値 + bound 収束/被覆フラグ)を共有
-                // certainly 検査へ(比較は共有ヘルパの呼び出しのみ — B-43)。
-                // locked = pool(エントリ単位、複素対は im > 0 で 2 スロット)。
+                // Pass the full view of the candidates (values of all blocks + bound-converged/covered flags) to the
+                // shared certainly check (comparisons are done only by calling the shared helper).
+                // locked = pool (per entry; a complex pair has im > 0 and takes 2 slots).
                 std::vector<R> ar3, ai3;
                 std::vector<bool> ac3;
                 for (std::size_t bi = 0; bi < nb; bi++) {
@@ -1962,21 +1957,21 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                         ar3, ai3, ac3, pv3, k_eff, target, shift_val);
                 }
                 if (c2_alpha) {
-                    // certainly-inner な未収束候補が不存在: pool からの宣言へ。
-                    // 返却対の C-1 厳密再検査は従来の declare_from_pool 経路が行う。
+                    // No certainly-inner not-converged candidate exists: go to the declaration from the pool.
+                    // The exact recheck of the residuals of the returned pairs is done by the declare_from_pool path.
                     declare_from_pool = true;
                     break;
                 }
-                // 不成立(certainly-inner が見えている): 従来どおり継続。
-                // 次の全展開解析で probe cycle からやり直す。
+                // Not satisfied (a certainly-inner candidate is visible): continue.
+                // Start over from the probe cycle at the next full-expansion analysis.
                 alpha_pending = false;
                 pending_verification = false;
             }
         }
 
-        // ---- EIG-7 β(per-solve cap; G-0.1 承認 cap=8)-----------------------
-        // 確認ソルブが cap を超えて空転する場合は当該ソルブを放棄し、新しい
-        // pool 直交ソルブで再試行する(正直さ不変・総予算 B-1 で必ず停止)。
+        // ---- beta(per-solve cap)-----------------------------------------------
+        // When a confirmation solve spins beyond the cap without progress, the solve is abandoned and
+        // retried with a new pool-orthogonal solve (always stops by the total budget).
         if (!declared_converged && !declare_from_pool && pool_complete_at_start
             && restart_count - solve_start_restart >= confirm_solve_cap) {
             start_new_solve = true;
@@ -1991,15 +1986,15 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
         }
         if (subspace_exhausted) {
             // no expansion direction remains: analyzing the same matrix again
-            // cannot change anything — honest failure (never a livelock)
+            // cannot change anything -- failure (never a livelock)
             result.converged = false;
             result.status = "failed";
             result.failure_reason =
-                "invariant subspace exhausted without an honest converged declaration";
+                "invariant subspace exhausted; convergence could not be declared";
             break;
         }
 
-        // ---- PHASE 7: contraction (window = prefix ∪ converged ∪ padding) ---
+        // ---- PHASE 7: contraction (window = prefix union converged union padding) ---
         {
             // choose keep columns: leading blocks after reorder up to
             // want_cols, then extend for keep-together and keep-more handled
@@ -2007,18 +2002,18 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
             // already inside the leading region.  We contract simply to the
             // leading `Kcols` columns of the reordered form: the reorder pass
             // has already moved the selected prefix to the front, converged
-            // blocks among them (B-15: nothing converged is dropped unless the
-            // m_limit-1 cap forces it — counted above and reported).
+            // blocks among them (nothing converged is dropped unless the
+            // m_limit-1 cap forces it -- counted above and reported).
             std::size_t Kcols = 0;
             {
                 std::size_t want_cols = k + ((k / 2 + 1 > 2) ? k / 2 + 1 : 2);
-                if (keep_more_cols > want_cols) want_cols = keep_more_cols;   // G-2.1 c-1
-                // B-15: extend to cover every bound-converged block
+                if (keep_more_cols > want_cols) want_cols = keep_more_cols;   // keep-more
+                // extend to cover every bound-converged block
                 for (std::size_t bi = 0; bi < nb; bi++) {
                     const std::size_t bend = bpos[bi] + bsize[bi];
                     if (bconv[bi] && bend > want_cols) want_cols = bend;
                 }
-                // keep-together (D3-5): widen to the boundary of a straddled block
+                // keep-together: widen to the boundary of a straddled block
                 for (std::size_t bi = 0; bi < nb; bi++) {
                     const std::size_t bend = bpos[bi] + bsize[bi];
                     if (bpos[bi] < want_cols && bend > want_cols) want_cols = bend;
@@ -2037,7 +2032,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
 
             if (Kcols == 0) {
                 // degenerate: fresh restart from current v_next (or a fresh
-                // direction) — factorization restarts empty
+                // direction) -- factorization restarts empty
                 V.clear();
                 S.clear();
                 coup.clear();
@@ -2123,7 +2118,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
 
     // ---- declaration from the pool (confirmed by a fresh orthogonal solve) --
     if (declare_from_pool && !declared_converged && allow_pairs) {
-        // EIG-4 T-3: slot-aware pool declaration (pairs occupy 2 slots;
+        // Slot-aware pool declaration (pairs occupy 2 slots;
         // keep-together on a straddled pair returns k_eff + 1 values).
         std::vector<R> pre3, pim3;
         for (std::size_t i = 0; i < pool.size(); i++) {
@@ -2206,7 +2201,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                 result.converged = false;
                 result.status = "residual_check_failed";
                 result.failure_reason =
-                    "end-of-run exact residual re-check failed on a pooled pair (C-1)";
+                    "end-of-run exact residual re-check failed on a pooled pair";
             }
         } else if (!sel.empty()) {
             budget_exhausted = true;
@@ -2236,14 +2231,14 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                     rr[ii] = Av[ii] - pp.theta * pp.vec[ii];
                 const R ra = vcp::tsparse_scalar::real_norm_value(rr);
                 const R rrel = ra / (R(1) + abs_value(vcp::tsparse_scalar::real_part(pp.theta)));
-                // EIG-8 T-1 (A4): A1 と同じ λ 形式ゲートの OR 併記(実対のみ)。
+                // A4: the same lambda-form gate as A1, added as an OR alternative (real pairs only).
                 bool acc4 = (ra <= tol) || (rrel <= tol);
                 if (!acc4 && use_lambda_lock_gate && mv_count + 2 <= max_mv) {
                     const std::size_t mv_before = mv_count;
                     acc4 = lambda_lock_gate(pp.vec, pp.theta, mv_count);
                     if (lambda_gate_products != 0)
                         *lambda_gate_products += (mv_count - mv_before);
-                    if (acc4) lambda_gate_engaged = true;   // EIG-8 R10: floor regime
+                    if (acc4) lambda_gate_engaged = true;   // floor regime
                 }
                 if (!acc4) { all_ok = false; break; }
                 outp[i].v = pp.vec;
@@ -2263,7 +2258,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
                 result.converged = false;
                 result.status = "residual_check_failed";
                 result.failure_reason =
-                    "end-of-run exact residual re-check failed on a pooled pair (C-1)";
+                    "end-of-run exact residual re-check failed on a pooled pair";
             }
         } else if (po.size() >= k_eff) {
             budget_exhausted = true;
@@ -2282,7 +2277,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
     diag.matrix_vector_products = mv_count;
     result.matrix_vector_products = mv_count;
     result.iterations = restart_count;
-    // EIG-7 β(B-44): 最終ソルブが確認ソルブならその消費分も累計に含めて公開
+    // beta: if the final solve is a confirmation solve, its consumed restarts are also included in the published cumulative total
     if (pool_complete_at_start)
         confirm_restarts_total += restart_count - solve_start_restart;
     result.confirm_restarts = confirm_restarts_total;
@@ -2325,7 +2320,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
     diag.final_coupling = coup;
     diag.final_residual_vector = v_next;
 
-    // EIG-4 T-3: complex-pair API surface -- populated only when the opt-in
+    // Complex-pair API surface -- populated only when the opt-in
     // actually returned pairs (all-real returns keep the legacy empty shape)
     if (returned_pair_count == 0) result.eigenvalues_imag.clear();
     result.complex_pair_count = returned_pair_count;
@@ -2358,7 +2353,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
     if (declared_converged) {
         result.converged = true;
         result.status = "converged";
-        result.message = "krylov_schur converged (C-1/C-2 verified, fresh)";
+        result.message = "krylov_schur converged";
     } else if (complex_window_reject) {
         result.converged = false;
         result.status = "not_converged";
@@ -2366,7 +2361,7 @@ krylov_schur_result<T> krylov_schur_eigs_with_diagnostics(
             "complex conjugate pairs present (" +
             std::to_string(complex_window_count) +
             ") in the target window: real-only eig_result cannot return them as"
-            " converged pairs (complex eigenpair API pending); honest not_converged";
+            " converged pairs; reported as not converged";
         result.message = "krylov_schur: complex pair in return window";
     } else if (budget_exhausted) {
         result.converged = false;

@@ -1,11 +1,11 @@
 // vcp/bfem/meshgen_adapt.hpp
-// MG-2 (A): conforming local refinement by newest vertex bisection (NVB)
-// on the coarse (pre-uniform-refinement) mesh, design MG-2 v1.1 section 4.
+// Conforming local refinement by newest vertex bisection (NVB)
+// on the coarse (pre-uniform-refinement) mesh.
 //
 // One-way dependency: this header includes meshgen.hpp; meshgen.hpp does
 // not know about this header (the meshgen_delaunay.hpp precedent).
 //
-// Core properties (design 4.1):
+// Core properties:
 //  - the bisection / conformity-propagation decisions are PURELY
 //    combinatorial (integer ids only) -- no geometric predicate is
 //    evaluated after the initial labeling, so every scalar type T behaves
@@ -16,21 +16,21 @@
 //    is created once per undirected edge (smaller-id endpoint first in the
 //    midpoint formula) and shared by both incident triangles;
 //  - boundary lineage goes through the shared primitive
-//    meshgen_detail::split_boundary_lineage of meshgen.hpp (MG-2a), the
+//    meshgen_detail::split_boundary_lineage of meshgen.hpp, the
 //    same implementation the uniform path derives its sweeps from.
 //
-// Initial labeling conventions (design 4.2; recorded in the report):
+// Initial labeling conventions:
 //  - refinement edge = the longest edge by certain dist2 comparisons;
 //  - a certain TIE is broken toward the lexicographically SMALLEST
 //    unordered edge key (min id, max id);
 //  - if any needed comparison is not certain (interval types), the WHOLE
 //    triangle falls back to the id rule: refinement edge = the edge with
 //    the lexicographically smallest unordered edge key. The fallback count
-//    is recorded in nvb_state::fallback_labels (T-A7).
+//    is recorded in nvb_state::fallback_labels.
 //
 // Termination safety net: the conformity chain marks triangles on the
 // current chain; revisiting one would mean a refinement-edge cycle, a
-// state the design argues unreachable ([design claim, T-A7]); it raises
+// state that is expected to be unreachable; it raises
 // meshgen_degenerate like the other internal guards of the layer.
 
 #ifndef VCP_BFEM_MESHGEN_ADAPT_HPP
@@ -61,11 +61,11 @@ struct nvb_state {
     std::vector<int> gen;     // bisection generation per triangle (root = 0)
     std::map<std::pair<int, int>, std::vector<int> > edge_tris;
     bool labeled;
-    int fallback_labels;      // triangles labeled by the id fallback (T-A7)
+    int fallback_labels;      // triangles labeled by the id fallback
     long long bisections;     // total single-triangle bisections performed
     bool grading_capped;      // a refine_geometric_corner call hit its
                               // sweep cap before the size field was met
-                              // (design C7: reported, never an exception)
+                              // (reported, never an exception)
     int grading_sweeps;       // sweeps used by the last grading call
     nvb_state() : peak(), gen(), edge_tris(), labeled(false),
                   fallback_labels(0), bisections(0),
@@ -237,7 +237,7 @@ struct nvb_engine {
 
     // split the refinement edge of x (and of its compatible partner, if
     // any): midpoint creation (smaller-id endpoint first), boundary
-    // lineage through the shared MG-2a primitive, then both bisections
+    // lineage through the shared primitive, then both bisections
     void split_pair(int x) {
         const std::pair<int, int> ek = refedge_key(x);
         const int n = neighbor_across(ek, x);
@@ -321,7 +321,7 @@ void nvb_initialize(const coarse_mesh<T>& cm, nvb_state<T>& nvb) {
 } // namespace meshgen_adapt_detail
 
 // ---------------------------------------------------------------------------
-// primary marking primitive (design 4.3): bisect every element of the
+// primary marking primitive: bisect every element of the
 // marked lineage once per round, `rounds` times, keeping the mesh
 // conforming through NVB propagation. Element ids are positions in
 // cm.triangles at call time; a bisected element keeps its id for one child
@@ -368,7 +368,7 @@ void refine_marked(meshgen_detail::coarse_mesh<T>& cm, nvb_state<T>& nvb,
 
 namespace meshgen_adapt_detail {
 
-// element centroid (the layer's only new geometric quantity; design C5)
+// element centroid (the layer's only new geometric quantity)
 template <typename T>
 std::array<T, 2> centroid(const coarse_mesh<T>& cm,
                           const std::array<int, 3>& e) {
@@ -385,7 +385,7 @@ std::array<T, 2> centroid(const coarse_mesh<T>& cm,
 } // namespace meshgen_adapt_detail
 
 // ---------------------------------------------------------------------------
-// convenience 1 (design 4.3): size-field driven marking. h_of_x is called
+// convenience 1: size-field driven marking. h_of_x is called
 // with the element centroid and returns the local target size as a T; an
 // element is marked when some squared edge length CERTAINLY exceeds
 // h(c)^2 (a not-certain comparison never marks -- conservative, exception
@@ -421,26 +421,25 @@ void refine_size_field(meshgen_detail::coarse_mesh<T>& cm, nvb_state<T>& nvb,
 }
 
 // ---------------------------------------------------------------------------
-// convenience 2, the main entrance (design 4.3, semantics replaced by
-// ruling C7 -- the v1.1 per-layer-ball form was a recorded design error,
-// design C6): SIZE-FIELD grading toward re-entrant corners. The hp
+// convenience 2, the main entrance:
+// SIZE-FIELD grading toward re-entrant corners. The hp
 // geometric mesh's essence is "element size proportional to the distance
 // from the corner"; the target squared size of an element with centroid c
-// (centroid distance = ruling C5) is
+// is
 //
 //   h2_target(c) = max( (sigma^layers * h0)^2 , beta^2 * min_i dist2(c, corner_i) )
 //
 // with h0^2 = the largest squared edge length of the mesh AT CALL TIME
-// (adopted h0 definition, recorded in the report) and beta the gradient
+// and beta the gradient
 // parameter (default 1 - sigma). Elements whose longest edge CERTAINLY
 // exceeds the target are marked and bisected, sweep by sweep, until no
 // element qualifies (a not-certain comparison never marks: erring toward
 // less refinement never harms validity). Squared quantities and certain
 // comparisons only -- no square roots, no divisions.
 //
-// Sweep cap = layers * 4 + 8 (design directive Phase 3R); reaching it is
+// Sweep cap = layers * 4 + 8; reaching it is
 // NOT an exception: it latches nvb.grading_capped and sets
-// nvb.grading_sweeps (adopted notification channel, recorded).
+// nvb.grading_sweeps.
 // ---------------------------------------------------------------------------
 template <typename T>
 void refine_geometric_corner(meshgen_detail::coarse_mesh<T>& cm,
@@ -525,7 +524,7 @@ void refine_geometric_corner(meshgen_detail::coarse_mesh<T>& cm,
     }
 }
 
-// default gradient beta = 1 - sigma (design C7)
+// default gradient beta = 1 - sigma
 template <typename T>
 void refine_geometric_corner(meshgen_detail::coarse_mesh<T>& cm,
                              nvb_state<T>& nvb,
@@ -536,10 +535,10 @@ void refine_geometric_corner(meshgen_detail::coarse_mesh<T>& cm,
 }
 
 // ---------------------------------------------------------------------------
-// unified adaptive entrance (design 4.5): local refinement inserted BEFORE
+// unified adaptive entrance: local refinement inserted BEFORE
 // the uniform sweeps. An empty spec reproduces the default (or Delaunay)
-// path EXACTLY -- it delegates to the very same entry points (T-A6 /
-// G-MG2-0). The explicit marks are applied first, then the corner grading.
+// path EXACTLY -- it delegates to the very same entry points.
+// The explicit marks are applied first, then the corner grading.
 // ---------------------------------------------------------------------------
 template <typename T>
 struct meshgen_adapt_spec {
@@ -550,7 +549,7 @@ struct meshgen_adapt_spec {
     T sigma;                             // geometric ratio, certainly in (0,1)
     int layers;                          // grading layers
     T grading_beta;                      // gradient beta; the default T(0)
-                                         // means "use 1 - sigma" (C7)
+                                         // means "use 1 - sigma"
     meshgen_adapt_spec()
         : use_delaunay(false), marked_elements(), marked_rounds(0),
           corner_vertex_ids(), sigma(T(0)), layers(0), grading_beta(T(0)) {}
@@ -565,7 +564,7 @@ mesh<2, T> generate_mesh_adaptive(const polygon_domain<T>& dom, const T& h,
                                   meshgen_status<2>& status,
                                   const meshgen_options& opt = meshgen_options()) {
     if (spec.empty()) {
-        // exactly the existing entry points (T-A6): no code of this header
+        // exactly the existing entry points: no code of this header
         // touches the mesh
         if (spec.use_delaunay)
             return generate_mesh_delaunay(dom, h, status, opt);

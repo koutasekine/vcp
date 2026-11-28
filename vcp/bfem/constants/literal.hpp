@@ -1,18 +1,18 @@
 // vcp/bfem/constants/literal.hpp
 //
-// CONST-A: conversion traits from the authorized decimal-string table of the
+// Conversion traits from the authorized decimal-string table of the
 // constants layer to the scalar type T a computation actually uses.  The
 // table itself lives in poisson_constants.hpp (the VCP_CONSTANTS_TABLE block);
 // this header holds NO value of its own -- it is the pure string-to-type
 // conversion layer, shared by the poisson side today and by the stokes side
-// once that header grows a table of its own (CONST-A design, section three).
+// once that header grows a table of its own.
 //
-// The three routes (owner ruling R15 of the CONST-A design):
+// The three routes:
 //
 //     kv::interval<X>   kv's own string constructor, whose two ends are built
 //                       by rop<X>::fromstring_down / fromstring_up, i.e. the
 //                       result is an OUTWARD rounded enclosure of the decimal
-//                       (verified against the kv source in CONST-A phase P0);
+//                       (verified against the kv source);
 //     rational          exact parse: the digit string over a power of ten,
 //                       reduced by the rational constructor itself.  Accepted
 //                       grammar: one or more digits, one dot, one or more
@@ -22,15 +22,12 @@
 //                       it in a table string is a defect, not an input;
 //     double            UPWARD point value: the upper end of the outward kv
 //                       enclosure, so the point value keeps its upper-bound
-//                       status.  (The alternative of forbidding the point
-//                       instantiation was considered and not adopted -- R15.)
+//                       status.
 //
 // Lexical regime of THIS header: the traditional one -- no decimal literal
 // anywhere, neither as a bare token nor inside a string (the digits below are
-// produced by character arithmetic against '0').  The relaxed regime of R16
+// produced by character arithmetic against '0').  A relaxed regime
 // applies to the TABLE block of poisson_constants.hpp only.
-//
-// Authority: sandbox/docs/design/CONST-A_design_v1.0.md.
 
 #ifndef VCP_BFEM_CONSTANTS_LITERAL_HPP
 #define VCP_BFEM_CONSTANTS_LITERAL_HPP

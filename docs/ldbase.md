@@ -158,7 +158,7 @@ void setting_evenlist();  // 偶数番目（x = 1/2 で対称）の基底のみ�
 
 `setting()` の直後に必ずどちらかを呼びます。解が領域の中心に関して
 対称な場合は `setting_evenlist()` を使うと、1 次元あたりの基底数が
-約半分になり次元数の累乗で効きます。リストは
+約半分になり、全体の基底数は約 1/2^d になります。リストは
 
 ```cpp
 vcp::matrix< int > list_uh = Generator.output_list();

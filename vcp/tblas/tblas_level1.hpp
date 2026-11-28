@@ -47,12 +47,12 @@
 #ifndef TBLAS_TBLAS_LEVEL1_HPP
 #define TBLAS_TBLAS_LEVEL1_HPP
 
-// Level 1 BLAS (template 版)．BLAS 名の d を t に読み替えた命名 (idamax -> itamax)．
-// - itamax の返り値は C 流の 0-based index (Fortran BLAS の 1-based とは異なる)
-// - abs / sqrt は `using std::abs;` + 非修飾呼び出しで ADL 解決する
-//   (kv::dd / kv::mpfr / kv::interval は namespace kv の abs / sqrt が使われる)
-// - itamax / tnrm2 / trotg / trotmg は順序比較で分岐するため，区間型では非推奨
-//   (docs/kernels/tblas.md 参照)
+// Level 1 BLAS (template version). The names are the BLAS names with d replaced by t (idamax -> itamax).
+// - The return value of itamax is a C-style 0-based index (unlike the 1-based index of Fortran BLAS)
+// - abs / sqrt are resolved by ADL through `using std::abs;` + an unqualified call
+//   (for kv::dd / kv::mpfr / kv::interval, abs / sqrt of namespace kv are used)
+// - itamax / tnrm2 / trotg / trotmg branch on order comparisons, so they are not recommended for interval types
+//   (see docs/kernels/tblas.md)
 
 #include <cmath>
 #include <cstddef>
@@ -61,7 +61,7 @@
 
 namespace vcp {
 
-// ---- 演算なし ----
+// ---- no arithmetic ----
 
 // y := x
 template <typename T>
@@ -103,7 +103,7 @@ inline void tswap(const int n, T* x, const int incx, T* y, const int incy) {
 	}
 }
 
-// |x_i| が最大となる 0-based index を返す (n<=0 または incx<=0 のとき -1)
+// Returns the 0-based index at which |x_i| is largest (-1 when n<=0 or incx<=0)
 template <typename T>
 inline int itamax(const int n, const T* x, const int incx) {
 	if (tblas_detail::double_route<T>::on) {
@@ -127,7 +127,7 @@ inline int itamax(const int n, const T* x, const int incx) {
 	return result;
 }
 
-// ---- 演算あり ----
+// ---- with arithmetic ----
 
 // x := alpha*x
 template <typename T>
@@ -165,7 +165,7 @@ inline void taxpy(const int n, const T& alpha, const T* x, const int incx, T* y,
 	}
 }
 
-// return x^T y (逐次和)
+// return x^T y (sequential sum)
 template <typename T>
 inline T tdot(const int n, const T* x, const int incx, const T* y, const int incy) {
 	if (tblas_detail::double_route<T>::on) {
@@ -204,7 +204,7 @@ inline T tasum(const int n, const T* x, const int incx) {
 	return s;
 }
 
-// return ||x||_2 (overflow/underflow 回避の scale 付き，reference dnrm2 と同方式)
+// return ||x||_2 (with scaling to avoid overflow/underflow, the same method as reference dnrm2)
 template <typename T>
 inline T tnrm2(const int n, const T* x, const int incx) {
 	if (tblas_detail::double_route<T>::on) {
@@ -239,7 +239,7 @@ inline T tnrm2(const int n, const T* x, const int incx) {
 	return scale * sqrt(ssq);
 }
 
-// 平面回転の適用: (x_i, y_i) := (c*x_i + s*y_i, c*y_i - s*x_i)
+// Application of a plane rotation: (x_i, y_i) := (c*x_i + s*y_i, c*y_i - s*x_i)
 template <typename T>
 inline void trot(const int n, T* x, const int incx, T* y, const int incy, const T& c, const T& s) {
 	if (tblas_detail::double_route<T>::on) {
@@ -260,7 +260,7 @@ inline void trot(const int n, T* x, const int incx, T* y, const int incy, const 
 	}
 }
 
-// Givens 回転の生成 (reference drotg と同方式)
+// Generation of a Givens rotation (the same method as reference drotg)
 template <typename T>
 inline void trotg(T* a, T* b, T* c, T* s) {
 	if (tblas_detail::double_route<T>::on) {
@@ -302,8 +302,8 @@ inline void trotg(T* a, T* b, T* c, T* s) {
 	*b = z;
 }
 
-// modified Givens 回転の適用 (reference drotm と同方式)
-// param[0] (flag) は trotmg が生成する -2, -1, 0, 1 のいずれかを仮定する
+// Application of a modified Givens rotation (the same method as reference drotm)
+// param[0] (flag) is assumed to be one of -2, -1, 0, 1, which trotmg generates
 template <typename T>
 inline void trotm(const int n, T* x, const int incx, T* y, const int incy, const T* param) {
 	if (tblas_detail::double_route<T>::on) {
@@ -356,9 +356,9 @@ inline void trotm(const int n, T* x, const int incx, T* y, const int incy, const
 	}
 }
 
-// modified Givens 回転の生成 (reference drotmg と同方式)
-// rescaling 閾値は gam = 4096 から gamsq = gam^2, rgamsq = 1/gam^2 を T の演算で
-// 構成する (reference の double 定数 5.9604645e-8 とは末位が僅かに異なる)
+// Generation of a modified Givens rotation (the same method as reference drotmg)
+// The rescaling thresholds gamsq = gam^2, rgamsq = 1/gam^2 are built from gam = 4096 with the
+// arithmetic of T (the last digits differ slightly from the double constant 5.9604645e-8 of the reference)
 template <typename T>
 inline void trotmg(T* d1, T* d2, T* x1, const T& y1, T* param) {
 	if (tblas_detail::double_route<T>::on) {

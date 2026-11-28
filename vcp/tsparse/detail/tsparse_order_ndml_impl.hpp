@@ -3,9 +3,8 @@
 //
 // VCP Library is licensed under the BSD 3-clause "New" or "Revised" License
 
-// ORD-1 -- multilevel nested dissection ordering (dependency-free, METIS-class
-// target; design ORD-1_design_v1 SS2, ruling ORD-D5 recorded in
-// sandbox/docs/issues/ORD-1_stop1_issue.md SS0).
+// Multilevel nested dissection ordering (dependency-free, METIS-class
+// target).
 //
 // This file MUST be #included from WITHIN namespace vcp, AFTER the ordering
 // implementation header (tsparse_sparse_lu_ordering_impl.hpp) is in scope: it
@@ -17,7 +16,7 @@
 //   <vcp/tsparse/tsparse_sparse_lu.hpp>
 //   <vcp/tsparse/tsparse.hpp>                    (umbrella)
 //
-// Algorithm (design SS2, the CHOLMOD NESDIS / METIS standard construction):
+// Algorithm (the CHOLMOD NESDIS / METIS standard construction):
 // recursive vertex dissection.  Each piece larger than the leaf size is
 // bisected by the multilevel scheme
 //     coarsen (heavy-edge matching) -> initial bisection (deterministic
@@ -28,16 +27,16 @@
 // (recursively), the separator LAST (near the elimination-tree root, where
 // it forms the wide dense fronts).  Pieces at or below the leaf size are
 // ordered by the existing AMD on the induced subgraph (constrained-AMD
-// simple form, design SS2-5).
+// simple form).
 //
 // Safety invariants (same contract as the sibling orderings):
 //   S-1 Pattern-only / integer-only.  No numeric values are read.
-//   S-5 Deterministic (ruling D-2).  No randomness anywhere; every choice
+//   S-5 Deterministic.  No randomness anywhere; every choice
 //       has an explicit total order:
 //         - matching: vertices visited ascending; the mate is the unmatched
 //           neighbour of maximum edge weight, tie-broken by smallest index;
 //         - initial bisection: start vertices enumerated ascending (strided
-//           when the coarsest graph is larger than 16 (kInitStarts, ORD-F1)
+//           when the coarsest graph is larger than 16 (kInitStarts)
 //           vertices); the grown
 //           vertex is the maximum-gain frontier vertex, tie smallest index;
 //           the winning start is the lexicographically smallest
@@ -49,7 +48,7 @@
 //           side from which fewer separator vertices have been taken so
 //           far, then smallest index;
 //         - every emitted leaf / separator block is ascending or AMD-ordered
-//           (AMD itself is deterministic, S-5 of the ordering track).
+//           (AMD itself is deterministic).
 //       Same input (and same parameters) therefore yields a byte-identical
 //       permutation.  Recursion uses an explicit work stack (no call-stack
 //       recursion; deep dissection trees cannot overflow the stack).
@@ -59,7 +58,7 @@
 // sparse_lu_nested_dissection_ordering (verified against the AMD
 // implementation, ordering impl line "perm[new] = old").
 //
-// Integer-only parameters (P4 discipline of the surrounding module): the
+// Integer-only parameters: the
 // balance bound beta is carried as an integer percentage (balance_pct = 40
 // means beta = 0.40), so the header stays free of floating arithmetic.
 
@@ -69,7 +68,7 @@
 // NOTE: this file is textually injected INSIDE namespace vcp; every standard
 // header it needs must already be included by the injecting header BEFORE the
 // namespace opens.  The includes below are no-op guards when that discipline
-// is followed (tsparse_sparse_lu.hpp includes <set> for SLU-OQ1 and the rest
+// is followed (tsparse_sparse_lu.hpp includes <set> and the rest
 // through the ordering implementation header).
 #include <algorithm>
 #include <cstddef>
@@ -81,8 +80,7 @@
 #include <vcp/error.hpp>
 
 // ---------------------------------------------------------------------------
-// Parameters (design SS2-6).  Defaults are the design initial values; the
-// final defaults are fixed by the OR-2 calibration (one line, four constants).
+// Parameters.
 // The struct is Index-independent so the three factorizations can embed the
 // same fields in their options without templating on the orderer.
 // ---------------------------------------------------------------------------
@@ -93,11 +91,11 @@ struct sparse_order_ndml_params {
     long long leaf_size;      // pieces at or below this size are AMD-ordered
     // Separator acceptance bound (the NESDIS nd_oksep guard, internal --
     // deliberately NOT exposed in the factorization options, whose surface
-    // is the four design SS2-6 parameters above): a piece whose best
+    // is the four parameters above): a piece whose best
     // refined separator exceeds max_sep_pct percent of the piece weight has
     // no useful separator (expander-shaped graphs); it is not split and is
-    // ordered by the halo-augmented AMD instead.  This is what keeps the
-    // no-degradation acceptance on separator-free graphs (G4).
+    // ordered by the halo-augmented AMD instead.  This avoids
+    // degradation on separator-free graphs.
     int       max_sep_pct;
     // Best-of-two selection (internal, like max_sep_pct): after building the
     // ND order, also build the plain AMD order and return whichever gives the
@@ -107,11 +105,11 @@ struct sparse_order_ndml_params {
     // are structurally unprofitable -- e.g. banded matrices, where any leaf
     // column drags its flanking separator and pays ~2x the band -- pure
     // vertex-separator ND cannot beat AMD, and the deterministic comparison
-    // is what keeps the no-degradation acceptance (G5).  0 disables the
+    // avoids the degradation.  0 disables the
     // comparison (used by structural unit tests that pin the raw ND shape).
     int       best_of_two;
 
-    // OR-2 calibration (3D shifted-FEM m=20, nnz_L only, 12-point grid
+    // Calibration (3D shifted-FEM m=20, nnz_L only, 12-point grid
     // {leaf 100/200/400} x {fm 1/2} x {beta 40/45}, coarsen_stop 128):
     // winner leaf=100 / fm=2 / beta=40 (nnz_L 1,369,133 = 1.0250 x golden;
     // confirmed at m=30: 1.0438 vs 1.0592 for leaf=200).
@@ -123,8 +121,8 @@ struct sparse_order_ndml_params {
 namespace sparse_ndml_detail {
 
 // ---------------------------------------------------------------------------
-// Comparator for the lazy-deletion binary-heap priority queues (ORD-F1
-// Phase 2, design SS13): "greater" over the entry's operator< -- with
+// Comparator for the lazy-deletion binary-heap priority queues:
+// "greater" over the entry's operator< -- with
 // std::push_heap / std::pop_heap this puts the MINIMUM (key, v) entry on
 // top, i.e. exactly the std::set begin() total order the heaps replace.
 // (A local functor instead of std::greater: this header is injected inside
@@ -337,19 +335,18 @@ void ndml_initial_bisection(
 
     // Deterministic start set: every vertex when nv <= kInitStarts, else an
     // ascending stride keeping at most kInitStarts starts.  kInitStarts is an
-    // INTERNAL constant like max_sep_pct / best_of_two (ORD-F1 ruling F-6,
-    // deliberately not in the factorization options): 16 was fixed by the
-    // ORD-F1 seven-point sweep (design v1 SS4: 3D golden ratio 1.0438 ->
+    // INTERNAL constant like max_sep_pct / best_of_two (
+    // deliberately not in the factorization options): 16 was fixed by a
+    // seven-point sweep (3D golden ratio 1.0438 ->
     // 1.0412 i.e. slightly BETTER, 2D amd ratio +0.0004, ~2x faster; 8 and
-    // below degrade 3D stepwise to 1.06).  Note coarsen_stop = 128 means the
-    // pre-ORD-F1 cap of 128 never engaged (measured: starts == nv always).
+    // below degrade 3D stepwise to 1.06).
     const std::size_t kInitStarts = 16u;
     const std::size_t stride =
         (nv <= kInitStarts) ? 1u : (nv + kInitStarts - 1u) / kInitStarts;
 
     std::vector<char> cur(nv);
     std::vector<Index> conn(nv);
-    // cand: lazy-deletion binary heap (ORD-F1 Phase 2), same total order as
+    // cand: lazy-deletion binary heap, same total order as
     // the std::set it replaces -- min (key, v) on top, key = wdeg - 2*conn
     // = -gain, tie smallest index.  Entries are pushed on every key update
     // (never erased); a popped entry is valid iff the vertex is still
@@ -423,7 +420,7 @@ void ndml_initial_bisection(
 }
 
 // ---------------------------------------------------------------------------
-// FM boundary refinement (design SS2-3).  `floor_w` is the weighted balance
+// FM boundary refinement.  `floor_w` is the weighted balance
 // bound beta*W: a move is feasible only if it leaves its source side at or
 // above floor_w -- except when a side is already BELOW floor_w, in which
 // case only moves INTO the light side are considered (deterministic
@@ -452,13 +449,13 @@ void ndml_fm_refine(
     std::vector<char> locked(nv);
     std::vector<Index> moves;
     moves.reserve(nv);
-    // Lazy-deletion heap PQ (ORD-F1 Phase 2), same total order as the set
+    // Lazy-deletion heap PQ, same total order as the set
     // ((key, v) ascending, key = wdeg - 2*ext = -gain).  A popped entry is
     // valid iff !locked AND ext > 0 AND stored key == current key.  ext can
     // leave and return to a value, so the SAME (key, v) can sit in the heap
     // twice while valid; the per-round scan stamp discards duplicates
     // without counting them (the set iterates DISTINCT live entries --
-    // ruling F-7 keeps the 256-entry scan semantics identical).  `popped`
+    // this keeps the 256-entry scan semantics identical).  `popped`
     // stashes live-but-unusable entries during one selection round; they are
     // pushed back afterwards (the set never erased them either).
     typedef std::pair<Index, Index> pq_entry;
@@ -512,7 +509,7 @@ void ndml_fm_refine(
                 // The scan over infeasible candidates is capped (256) so a
                 // pathological all-infeasible prefix cannot go quadratic;
                 // the cap is deterministic (it only ends the pass earlier).
-                // Heap form (F-7, semantics preserved): pop ascending; stale
+                // Heap form: pop ascending; stale
                 // entries are dropped WITHOUT counting; live duplicates
                 // (same (key, v), round-stamped) likewise; live entries
                 // count toward the 256 cap, infeasible ones are stashed and
@@ -638,10 +635,10 @@ void ndml_fm_refine(
 }
 
 // ---------------------------------------------------------------------------
-// Vertex separator from the edge cut (design SS2-4): greedy minimum-vertex-
+// Vertex separator from the edge cut: greedy minimum-vertex-
 // cover approximation on the cut edges.  Repeatedly takes the vertex covering
 // the most uncovered cut edges; ties prefer the side from which FEWER
-// separator vertices have been taken so far (the design's "alternate the
+// separator vertices have been taken so far ("alternate the
 // smaller side" balancing), then the smallest index.  Runs on the FINEST
 // piece graph (unit edge weights).
 // ---------------------------------------------------------------------------
@@ -716,7 +713,7 @@ void ndml_vertex_separator(
 // FM-shaped: max-gain feasible move (tie smallest index, then side A), each
 // vertex moved at most once per pass, best-(violation, |S|)-prefix kept by
 // snapshot, strict improvement only.  Runs on the FINEST piece graph (unit
-// weights).  Deterministic (D-2).
+// weights).  Deterministic.
 // ---------------------------------------------------------------------------
 template <class Index>
 void ndml_separator_refine(
@@ -735,12 +732,12 @@ void ndml_separator_refine(
     std::vector<char> best_part;
     // key: ((-gain, v), dir) -- max gain first, tie smallest index, then A.
     typedef std::pair<std::pair<Index, Index>, Index> nkey;
-    // Lazy-deletion heap PQ (ORD-F1 Phase 2), same total order as the set
+    // Lazy-deletion heap PQ, same total order as the set
     // over nkey.  A popped entry is valid iff part[v] == 2 AND !locked[v]
     // AND stored key == cnt[1-dir][v] - vwt[v].  Duplicate live entries are
     // possible (cnt can return to a value); the per-round scan stamp is per
     // (v, dir) -- index 2*v + dir -- and discards them without counting
-    // (F-7: the 256-entry scan semantics of the set are preserved).
+    // (the 256-entry scan semantics of the set are preserved).
     std::vector<nkey> cand, popped;
     std::vector<Index> scan_stamp(2u * nv);
 
@@ -786,7 +783,7 @@ void ndml_separator_refine(
             // best feasible move: expelling N(v) on the other side from that
             // side must keep it at or above floor_w (scan capped like the
             // edge-FM: deterministic, only ends the pass earlier).  Heap
-            // form (F-7): pop ascending; stale entries dropped uncounted,
+            // form: pop ascending; stale entries dropped uncounted,
             // live duplicates stamp-discarded uncounted, live infeasible
             // entries counted, stashed and pushed back after the round.
             Index pick = Index(-1), dir = Index(0);
@@ -995,15 +992,14 @@ bool ndml_bisect_piece(
 
 // ---------------------------------------------------------------------------
 // AMD-order one piece and append to `order` -- the constrained-AMD simple
-// form (design SS2-5), HALO-AUGMENTED: the subgraph handed to AMD is the
+// form, HALO-AUGMENTED: the subgraph handed to AMD is the
 // piece PLUS its one-ring of outside neighbours (separator vertices of the
 // enclosing dissection levels, all numbered after the piece).  AMD sees the
 // halo's coupling, so piece vertices adjacent to separators keep their true
 // (high) degree and are eliminated late; the emitted order is the AMD order
 // RESTRICTED to the piece.  Without the halo, a banded graph degenerates:
 // the bare subgraph's boundary vertices look low-degree, get eliminated
-// first, and drag the separator coupling through the whole piece (measured
-// 1.89x on G5 -- the OR-1 no-degradation failure this fixes).
+// first, and drag the separator coupling through the whole piece.
 //
 // The induced adjacency is a valid CSC pattern input for the AMD entry (it
 // symmetrizes and de-duplicates internally; here it is already symmetric,
@@ -1105,11 +1101,11 @@ long long ndml_fill_count(Index n,
 } // namespace sparse_ndml_detail
 
 // ---------------------------------------------------------------------------
-// sparse_lu_nested_dissection_ml_ordering -- the ORD-1 public entry.
+// sparse_lu_nested_dissection_ml_ordering -- the public entry.
 //
 // Returns a permutation perm with perm[new] = old (same convention as
 // rcm / amd / colamd / nested_dissection).  Pattern-only (S-1),
-// deterministic (S-5 / ruling D-2), explicit work stack (no recursion).
+// deterministic (S-5), explicit work stack (no recursion).
 // ---------------------------------------------------------------------------
 template <class Index>
 std::vector<Index> sparse_lu_nested_dissection_ml_ordering(
@@ -1142,7 +1138,7 @@ std::vector<Index> sparse_lu_nested_dissection_ml_ordering(
     // Explicit work stack.  An ORDER task dissects its piece; an EMIT task
     // appends its (pre-sorted) separator block.  Children are pushed right-
     // to-left so the pop order is left, right, separator -- separators are
-    // numbered last (design SS2).
+    // numbered last.
     struct task {
         std::vector<Index> verts;
         bool emit_only;

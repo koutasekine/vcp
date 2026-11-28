@@ -47,19 +47,19 @@
 #ifndef VBLAS_RDLAPACK_COMMON_HPP
 #define VBLAS_RDLAPACK_COMMON_HPP
 
-// rdlapack (丸めモード指定付き double LAPACK) の共通基盤．
-// reference LAPACK 3.12.1 (BSD license, http://www.netlib.org/lapack/) を
-// BLAS 呼び出しを rdblas に置き換えながら C++ へ移植したもの．
+// Common foundation of rdlapack (double LAPACK with a specified rounding mode).
+// This is reference LAPACK 3.12.1 (BSD license, http://www.netlib.org/lapack/)
+// ported to C++ with the BLAS calls replaced by rdblas.
 //
-// - rounding_mode の規約は rdblas と同じ: 1 上向き，-1 下向き，それ以外は最近点
-// - 各 routine は入口で呼び出し thread の丸めモードを保存して指定丸めへ変更し，
-//   終了時に復元する (RoundingGuard)．O(N^3) 部分は rdblas が実行し，
-//   rdblas は OpenMP の各 worker thread についても同じ保存・変更・復元を行う．
-// - 行列は column-major，index (ipiv 等) は 0-based．
-// - LAPACK の INFO は返り値 (int) で返す．INFO < 0 に相当する引数 error は
-//   rdblas と同様に vcp::invalid_argument を投げる (xerbla は呼ばない)．
-// - LAPACK の WORK/LWORK 引数は持たず，作業領域は内部で std::vector により
-//   最適 size を確保する．
+// - The convention for rounding_mode is the same as rdblas: 1 upward, -1 downward, otherwise to nearest
+// - On entry, each routine saves the rounding mode of the calling thread, changes it to the specified rounding,
+//   and restores it on exit (RoundingGuard). The O(N^3) part is executed by rdblas, and
+//   rdblas performs the same save, change and restore for each OpenMP worker thread as well.
+// - Matrices are column-major and indices (ipiv etc.) are 0-based.
+// - The LAPACK INFO is returned as the return value (int). Argument errors corresponding to INFO < 0
+//   throw vcp::invalid_argument as in rdblas (xerbla is not called).
+// - There are no LAPACK WORK/LWORK arguments; workspace of the optimal size is allocated internally
+//   with std::vector.
 
 #include <cfloat>
 #include <cmath>
@@ -82,14 +82,14 @@ inline void rdlapack_error(const char* message) {
 	vblas_rdblas_detail::rdblas_error(message);
 }
 
-// Fortran の SIGN(a, b): b の符号 (IEEE, -0 は負) を |a| に付ける
+// Fortran SIGN(a, b): attach the sign of b (IEEE, -0 is negative) to |a|
 inline double f_sign(const double a, const double b) {
 	return std::signbit(b) ? -std::fabs(a) : std::fabs(a);
 }
 
-// LAPACK の ILAENV 相当 (double 実数 routine のみ，reference LAPACK 3.12.1 の既定値)．
-// name は精度文字を除いた大文字名 ("GETRF" など)．
-// ispec = 1: block size NB, 2: 最小 block size NBMIN, 3: crossover point NX
+// Equivalent of LAPACK ILAENV (double real routines only, default values of reference LAPACK 3.12.1).
+// name is the upper-case name without the precision letter ("GETRF" and so on).
+// ispec = 1: block size NB, 2: minimum block size NBMIN, 3: crossover point NX
 inline int ilaenv(const int ispec, const char* name, const int n1, const int n2, const int n3, const int n4) {
 	(void)n1;
 	(void)n3;
@@ -153,9 +153,9 @@ inline int ilaenv(const int ispec, const char* name, const int n1, const int n2,
 
 namespace vcp {
 
-// LAPACK の DLAMCH: machine parameter を返す (定数のみで丸めモードに依存しない)
-//   'E' eps (相対 machine epsilon, 2^-53), 'S' safe minimum, 'B' base,
-//   'P' eps*base, 'N' 仮数部 bit 数, 'R' rounding (1.0), 'M' emin,
+// LAPACK DLAMCH: returns machine parameters (constants only, independent of the rounding mode)
+//   'E' eps (relative machine epsilon, 2^-53), 'S' safe minimum, 'B' base,
+//   'P' eps*base, 'N' number of mantissa bits, 'R' rounding (1.0), 'M' emin,
 //   'U' underflow threshold, 'L' emax, 'O' overflow threshold
 inline double dlamch(const char cmach) {
 	using vblas_rdlapack_detail::option_is;

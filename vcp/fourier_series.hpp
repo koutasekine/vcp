@@ -71,7 +71,7 @@ protected:
 		void AplusB(const fourier_series< _T >& B){
 			this->a0 += B.a0;			
 			if (this->n >= B.n){
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -89,11 +89,11 @@ protected:
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 			}
 			else{
 
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -111,7 +111,7 @@ protected:
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 
 				for (int i = this->n; i < B.n; i++){
 					this->c.push_back( B.c[i] );
@@ -124,7 +124,7 @@ protected:
 		void AminusB(const fourier_series< _T >& B){
 			this->a0 -= B.a0;			
 			if (this->n >= B.n){
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -142,11 +142,11 @@ protected:
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 			}
 			else{
 
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -164,7 +164,7 @@ protected:
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 
 				for (int i = this->n; i < B.n; i++){
 					this->c.push_back( -B.c[i] );
@@ -176,7 +176,7 @@ protected:
 		void minusAplusB(const fourier_series< _T >& B){
 			this->a0 = - this->a0 + B.a0;			
 			if (this->n >= B.n){
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -194,11 +194,11 @@ protected:
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 			}
 			else{
 
-				{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+				{ // capture exceptions thrown inside the OpenMP region
 				std::atomic<bool> omp_caught(false);
 				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -216,7 +216,7 @@ protected:
 					}
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-				} // OMP-E1
+				} // end of the exception-capturing block
 
 				for (int i = this->n; i < B.n; i++){
 					this->c.push_back( B.c[i] );
@@ -228,7 +228,7 @@ protected:
 		void mul(const fourier_series< _T >& B, fourier_series< _T >& C) const {
 			C.zeros(this->n + B.n);
 			C.a0 = this->a0*B.a0;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -246,8 +246,8 @@ protected:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			} // end of the exception-capturing block
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -265,7 +265,7 @@ protected:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 			
 			// sin(a) * sin(b) =-(cos(a+b) - cos(a-b))/2
 			// sin(a) * cos(b) = (sin(a+b) + sin(a-b))/2
@@ -462,7 +462,7 @@ protected:
 
 		template <typename _Tm>
         typename std::enable_if< std::is_constructible< _T, _Tm >::value, void >::type time_delay( const _Tm& tau){
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -480,7 +480,7 @@ protected:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
         }
 
 
@@ -536,7 +536,7 @@ public:
 			this->n = NN;
 			this->a0 = _T(0);
 			this->c.resize(NN);
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -554,14 +554,14 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 
 		void ones(const int NN) {
 			this->n = NN;
 			this->a0 = _T(1);
 			this->c.resize(n);
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -579,7 +579,7 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 		}
 
 		void shrink_to_fit(void) {
@@ -655,7 +655,7 @@ public:
             fourier_series< _T > B;
 			B.zeros(A.n);
 			B.a0 = -A.a0;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -673,13 +673,13 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 			return B;
 		}
 		
 		friend fourier_series< _T > operator-(fourier_series< _T >&& A) {
 			A.a0 = -A.a0;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -697,7 +697,7 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 			return std::move(A);
 		}
 
@@ -785,7 +785,7 @@ public:
 			fourier_series< _T > C;
 			C = B;
 			C.a0 *= Ta;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -803,14 +803,14 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 			return C;
 		}
 
 		template <typename _Tm> friend typename std::enable_if<std::is_constructible< _T, _Tm >::value, fourier_series< _T > >::type operator*(fourier_series< _T >&& B, const _Tm& a) {
 			_T Ta = _T(a);
 			B.a0 *= Ta;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -828,7 +828,7 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 			return std::move(B);
 		}
 
@@ -837,7 +837,7 @@ public:
 			fourier_series< _T > C;
 			C = B;
 			C.a0 *= Ta;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -855,14 +855,14 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 			return C;
 		}
 
 		template <typename _Tm> friend typename std::enable_if<std::is_constructible< _T, _Tm >::value, fourier_series< _T > >::type operator*(const _Tm& a, fourier_series< _T >&& B) {
 			_T Ta = _T(a);
 			B.a0 *= Ta;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -880,7 +880,7 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 			return std::move(B);
 		}
 
@@ -889,7 +889,7 @@ public:
 			fourier_series< _T > C;
 			C = B;
 			C.a0 /= Ta;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -907,14 +907,14 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 			return C;
 		}
 		
 		template <typename _Tm> friend typename std::enable_if<std::is_constructible< _T, _Tm >::value, fourier_series< _T > >::type operator/(fourier_series< _T >&& B, const _Tm& a) {
 			_T Ta = _T(a);
 			B.a0 /= Ta;
-			{ // OMP-E1: capture exceptions thrown inside the OpenMP region
+			{ // capture exceptions thrown inside the OpenMP region
 			std::atomic<bool> omp_caught(false);
 			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
@@ -932,7 +932,7 @@ public:
 				}
 			}
 			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
-			} // OMP-E1
+			} // end of the exception-capturing block
 			return std::move(B);
 		}
 

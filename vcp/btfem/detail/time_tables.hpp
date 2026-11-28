@@ -1,10 +1,7 @@
 // vcp/btfem/detail/time_tables.hpp
-// btfem T3 (internal): reference-interval [0,1] time tables synthesized from
+// Reference-interval [0,1] time tables synthesized from
 // the bfem L0 D = 1 registry (coeff_registry<1>: mass / product,
 // derivative_map<1>), in exact rationals, then converted to T exactly once.
-//
-// Conforms to: BT-1 external design v1.1 (section 4.2) and
-//              BT-1 internal design v1.0 (section 4).
 //
 // No new rational formula is written here: every entry is a finite sum of
 // products of L0 table entries (mass, product) and the integer derivative
@@ -13,11 +10,11 @@
 // Two shared stages (process wide, lazily generated, bfem table_cache vessel):
 //   rational stage  time_tables_rational          keyed by q / (s, q) / (q, qb)
 //   T stage         time_tables_typed<T>          same keys, vcp::matrix<T, mats2<T>>
-// The physical factors k and 1/k (internal 4.2) are applied by time_space on
+// The physical factors k and 1/k are applied by time_space on
 // its own copies (multiplications only); the T-stage conversion divisions
 // belong to the L0 conversion budget (same convention as typed_registry).
 //
-// Conventions (external 4.1, verified in P0): local rank r <-> alpha = (q-r, r),
+// Conventions: local rank r <-> alpha = (q-r, r),
 // B^q_r = C(q,r) (1-tau)^{q-r} tau^r, tau = lambda_1;
 // d/dtau B^q_r = q (B^{q-1}_{r-1} - B^{q-1}_r) (vanishing terms dropped).
 // All (a, b)-indexed tables below are stored with the TEST (derivative) index

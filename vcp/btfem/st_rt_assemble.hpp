@@ -1,19 +1,16 @@
 // vcp/btfem/st_rt_assemble.hpp
-// btfem BT-2 S3-S11: the flux-system free functions of the space-time RT /
+// The flux-system free functions of the space-time RT /
 // broken spaces -- the time versions of the seven bfem rt_assemble.hpp
-// functions (K3-K9) and the three squared norms -- plus the BT-2 detail
-// parts that BT-1's st_poly.hpp does not provide (J-1):
+// functions and the three squared norms -- plus the detail
+// parts that st_poly.hpp does not provide:
 //   detail::st_sub_into             row-wise bpoly subtraction (equal time degree)
 //   detail::st_elevate_time_into    time-degree elevation of an st_local (L0 D = 1 table)
 //   detail::st_elevate_time_rt_into the same elevation of an st_rt_local
 //
-// Conforms to: BT-2 external design v1.0 (sections 1.4, 3.3, 4, 5, 6, 8) and
-//              BT-2 internal design v1.0 (sections 4, 5, 6, 7, 8).
-//
 // Accumulation order (normative): sub-interval l -> element e -> (r, r') row
 // major for the quadratic forms; l -> e -> s -> a -> i for the vectors. Same
 // input, single thread: bit reproducible. No parallel region and no
-// allocation-free contract in this header (J-3; bfem K5-K8 model). No
+// allocation-free contract in this header. No
 // division appears in this header.
 
 #ifndef VCP_BTFEM_ST_RT_ASSEMBLE_HPP
@@ -54,7 +51,7 @@ namespace detail {
 
 // ---------------------------------------------------------------------------
 // out = u - v (equal time degree required; space degrees lifted by bfem
-// sub_into) -- the signed counterpart of BT-1 st_add_into (internal 4.1, J-1)
+// sub_into) -- the signed counterpart of st_add_into
 // ---------------------------------------------------------------------------
 template <int D, typename T>
 void st_sub_into(st_local<D, T>& out, const st_local<D, T>& u, const st_local<D, T>& v) {
@@ -67,13 +64,13 @@ void st_sub_into(st_local<D, T>& out, const st_local<D, T>& u, const st_local<D,
 }
 
 // ---------------------------------------------------------------------------
-// time-degree elevation (internal 4.2): out.row[r'] = sum_r E[r'][r] u.row[r]
+// time-degree elevation: out.row[r'] = sum_r E[r'][r] u.row[r]
 // with E = typed_registry<1,T>::elevation(q_from, q_to) (the L0 elevation
 // table for D = 1; enclose-once T image of the rational table). The sparse
 // table is stored per source rank r; iterating r ascending and accumulating
 // into the targets adds, for every target r', its terms in ascending r --
 // the same order as the dense r'-outer / r-inner formulation. Space degree
-// and the point values in tau are unchanged (Q-R3). q_to == q_from copies.
+// and the point values in tau are unchanged. q_to == q_from copies.
 // ---------------------------------------------------------------------------
 template <int D, typename T>
 void st_elevate_time_into(st_local<D, T>& out, const st_local<D, T>& u, int q_to,
@@ -143,7 +140,7 @@ inline void st_require_same_time_mesh(bool same, const char* where) {
 } // namespace detail
 
 // ===========================================================================
-// S1 operation: div sigma -> broken (x) time (external 3.3, internal 7)
+// div sigma -> broken (x) time
 // ===========================================================================
 // div sigma as a field of sbs with the time space (q_sigma, bc_sigma) of
 // sigma; requires sbs.space().order() == srs.space().order() (RT^k has
@@ -187,12 +184,12 @@ st_div_field(st_rt_space<D, T, P, SPR>& srs, const typename st_rt_space<D, T, P,
 }
 
 // ===========================================================================
-// S4-S6: time-independent bilinear forms (external 4, internal 5) -- one
+// Time-independent bilinear forms -- one
 // kron_term each: scale T(1), time = mixed time mass (rows = row space,
 // cols = column space), space = the bfem assembler. The same-mesh checks are
 // those of the bfem assembler (space) and time_space::mixed_mass (time).
 // ===========================================================================
-// S4 (K3): rows = broken (x) (qb, bcb), cols = RT (x) (qs, bcs); (div sigma_j, q_i)
+// rows = broken (x) (qb, bcb), cols = RT (x) (qs, bcs); (div sigma_j, q_i)
 template <int D, typename T, typename P, class SPB, class SPR>
 kron_term<T, P, SPB> st_assemble_div_mass(st_broken_space<D, T, P, SPB>& sbs, int qb, time_bc bcb,
                                           st_rt_space<D, T, P, SPR>& srs, int qs, time_bc bcs) {
@@ -201,8 +198,8 @@ kron_term<T, P, SPB> st_assemble_div_mass(st_broken_space<D, T, P, SPB>& sbs, in
                                 bfem::assemble_div_mass(sbs.space(), srs.space()));
 }
 
-// S5 (K4): rows = RT (x) (qs, bcs), cols = V_k^q (x) S_h^n (pg_space trial side,
-// bc_zero_left fixed -- E-5); (sigma_i, grad phi_j)
+// rows = RT (x) (qs, bcs), cols = V_k^q (x) S_h^n (pg_space trial side,
+// bc_zero_left fixed); (sigma_i, grad phi_j)
 template <int D, typename T, typename P, class SPR, class SPF>
 kron_term<T, P, SPR> st_assemble_cross_grad(st_rt_space<D, T, P, SPR>& srs, int qs, time_bc bcs,
                                             pg_space<D, T, P, SPF>& pg, int q, int n) {
@@ -211,7 +208,7 @@ kron_term<T, P, SPR> st_assemble_cross_grad(st_rt_space<D, T, P, SPR>& srs, int 
                                 bfem::assemble_cross_grad(srs.space(), pg.space(), n));
 }
 
-// S6 (K9): rows = V_k^q (x) S_h^n, cols = broken (x) (qb, bcb); (phi_i, q_j)
+// rows = V_k^q (x) S_h^n, cols = broken (x) (qb, bcb); (phi_i, q_j)
 template <int D, typename T, typename P, class SPF, class SPB>
 kron_term<T, P, SPF> st_assemble_mixed_mass(pg_space<D, T, P, SPF>& pg, int q, int n,
                                             st_broken_space<D, T, P, SPB>& sbs, int qb, time_bc bcb) {
@@ -223,8 +220,8 @@ kron_term<T, P, SPF> st_assemble_mixed_mass(pg_space<D, T, P, SPF>& pg, int q, i
 namespace detail {
 
 // ===========================================================================
-// S11: the residual polynomial w = g(ubar) - dt ubar - b . grad ubar on one
-// sub-interval x element (internal 4.1). Local tensors only; never global.
+// The residual polynomial w = g(ubar) - dt ubar - b . grad ubar on one
+// sub-interval x element. Local tensors only; never global.
 // ===========================================================================
 template <int D, typename T>
 struct st_residual_scratch {
@@ -372,7 +369,7 @@ private:
 };
 
 // ===========================================================================
-// the common quadratic form (internal 6.1):
+// the common quadratic form:
 //   sum_l sum_e sum_{r, r'} Mt(r, r') * inner.value(r, r'),  Mt = k Mref(qz, qz)
 // inner.prepare(l, e) readies the local quantities of (l, e); the loop order
 // l -> e -> r -> r' is fixed; no symmetry shortcut.
@@ -399,9 +396,9 @@ T st_quadratic_sq(const time_mesh<T>& tm, int nt, int qz, Inner& inner) {
 }
 
 // ---------------------------------------------------------------------------
-// S7 inner: B_e(r, r') = u_r^T S u_r' - u_r^T X^T s_r' - s_r^T X u_r' + s_r^T M s_r'
+// st_flux_error_sq inner: B_e(r, r') = u_r^T S u_r' - u_r^T X^T s_r' - s_r^T X u_r' + s_r^T M s_r'
 //   S = local_stiffness(nbar), X = local_cross_grad(k, nbar), M = local_rt_mass(k)
-// (internal 6.2, J-2). sigma and ubar lifted to q_z = max(q_sigma, q_ubar).
+// sigma and ubar lifted to q_z = max(q_sigma, q_ubar).
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SPR, class SPF>
 struct st_flux_inner {
@@ -489,7 +486,7 @@ struct st_flux_inner {
 };
 
 // ---------------------------------------------------------------------------
-// S8 inner: z = div sigma + w, B_e(r, r') = local_inner(z_r, z_r') (internal 6.3)
+// st_div_residual_sq inner: z = div sigma + w, B_e(r, r') = local_inner(z_r, z_r')
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SPR, class SPF>
 struct st_divres_inner {
@@ -533,9 +530,9 @@ struct st_divres_inner {
 };
 
 // ---------------------------------------------------------------------------
-// S10 inner: B_e(r, r') = local_inner(w_r, w_r') - D! inv_absdet f_r^T Mi f_r'
+// st_projection_error_sq inner: B_e(r, r') = local_inner(w_r, w_r') - D! inv_absdet f_r^T Mi f_r'
 //   f_r = local_load(w_r, l_broken), Mi = typed_rt_registry<D,T>::inv_mass(l)
-// (internal 6.5; bfem K8 bilinearized, E-2)
+// (bfem projection_error_sq bilinearized)
 // ---------------------------------------------------------------------------
 template <int D, typename T, typename P, class SPB, class SPF>
 struct st_projres_inner {
@@ -584,8 +581,8 @@ struct st_projres_inner {
     }
 };
 
-// S9 core: F(gt ndof_b + e nloc + i) += Lt(a, s) fv_s(i), Lt = k Mref(qb, qw)
-// (internal 6.4; order l -> e -> s -> a -> i)
+// st_broken_load core: F(gt ndof_b + e nloc + i) += Lt(a, s) fv_s(i), Lt = k Mref(qb, qw)
+// (order l -> e -> s -> a -> i)
 template <int D, typename T, typename P, class SPB, class SPF>
 vcp::matrix<T, P> st_broken_load_core(st_broken_space<D, T, P, SPB>& sbs, int qb, time_bc bcb,
                                       st_residual_source<D, T, P, SPF>& src, const char* where) {
@@ -629,10 +626,10 @@ vcp::matrix<T, P> st_broken_load_core(st_broken_space<D, T, P, SPB>& sbs, int qb
 } // namespace detail
 
 // ===========================================================================
-// S7-S10 (external 6)
+// The three squared norms and the broken load
 // ===========================================================================
-// S7 (K5 flux_error_sq): || grad ubar - sigma ||^2_{L2(J;L2)} (nu is the
-// user's business, E-1)
+// Time version of bfem flux_error_sq: || grad ubar - sigma ||^2_{L2(J;L2)} (nu is the
+// user's business)
 template <int D, typename T, typename P, class SPR, class SPF>
 T st_flux_error_sq(st_rt_space<D, T, P, SPR>& srs, const typename st_rt_space<D, T, P, SPR>::field_type& sig,
                    pg_space<D, T, P, SPF>& pg, const typename pg_space<D, T, P, SPF>::function_type& ubar) {
@@ -640,7 +637,7 @@ T st_flux_error_sq(st_rt_space<D, T, P, SPR>& srs, const typename st_rt_space<D,
     return detail::st_quadratic_sq(srs.time_mesh_ref(), srs.space().num_elements(), inner.qz, inner);
 }
 
-// S8 (K5 div_residual_sq): || div sigma + w ||^2_{L2(J;L2)}, w = g(ubar) - dt ubar [- b . grad ubar]
+// Time version of bfem div_residual_sq: || div sigma + w ||^2_{L2(J;L2)}, w = g(ubar) - dt ubar [- b . grad ubar]
 template <int D, typename T, typename P, class SPR, class SPF>
 T st_div_residual_sq(st_rt_space<D, T, P, SPR>& srs, const typename st_rt_space<D, T, P, SPR>::field_type& sig,
                      const bfem::poly1<T>& g, pg_space<D, T, P, SPF>& pg,
@@ -668,7 +665,7 @@ T st_div_residual_sq(st_rt_space<D, T, P, SPR>& srs, const typename st_rt_space<
     return detail::st_quadratic_sq(srs.time_mesh_ref(), srs.space().num_elements(), inner.qz, inner);
 }
 
-// S9 (K7 broken_load): (w, q_i)_{L2(J;L2)}, rows = broken (x) (qb, bcb), time-block major
+// Time version of bfem broken_load: (w, q_i)_{L2(J;L2)}, rows = broken (x) (qb, bcb), time-block major
 template <int D, typename T, typename P, class SPB, class SPF>
 vcp::matrix<T, P> st_broken_load(st_broken_space<D, T, P, SPB>& sbs, int qb, time_bc bcb,
                                  const bfem::poly1<T>& g, pg_space<D, T, P, SPF>& pg,
@@ -696,7 +693,7 @@ vcp::matrix<T, P> st_broken_load(st_broken_space<D, T, P, SPB>& sbs, int qb, tim
     return detail::st_broken_load_core(sbs, qb, bcb, src, "st_broken_load");
 }
 
-// S10 (K8 projection_error_sq): || (I - Pi_l) w ||^2_{L2(J;L2)}, Pi_l the
+// Time version of bfem projection_error_sq: || (I - Pi_l) w ||^2_{L2(J;L2)}, Pi_l the
 // element-wise spatial L2 projection onto broken P_l (time untouched)
 template <int D, typename T, typename P, class SPB, class SPF>
 T st_projection_error_sq(st_broken_space<D, T, P, SPB>& sbs, const bfem::poly1<T>& g,

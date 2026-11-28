@@ -1,8 +1,5 @@
 // vcp/bfem/poly1.hpp
-// Layer 1: univariate polynomial poly1<T> (U4) and composition F6.
-//
-// Conforms to: L1 external design v0.3 (sections 3.2, 6) and
-//              L1 internal design v0.3 (sections 4.3, 5).
+// Layer 1: univariate polynomial poly1<T> and composition F6.
 
 #ifndef VCP_BFEM_POLY1_HPP
 #define VCP_BFEM_POLY1_HPP
@@ -77,7 +74,7 @@ private:
 // ---------------------------------------------------------------------------
 // compose_workspace<D,T>: the two ping-pong buffers of the Horner loop.
 // Reused across element loops (same (K, n) => no allocation from the second
-// call on; internal design 4.3).
+// call on).
 // ---------------------------------------------------------------------------
 template <int D, typename T>
 struct compose_workspace {

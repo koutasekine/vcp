@@ -107,7 +107,7 @@
 ## 前処理
 
 `tsparse_preconditioner.hpp` には、z = M⁻¹ r を計算する前処理の型があります。
-どれも `apply(r, z)` を持ちます。固有値問題の前処理付きの版に渡すことが
+どれも `apply(r, z)` を持ちます。前処理を取る固有値問題の関数に渡すことが
 できます([tsparse_eigs.md](tsparse_eigs.md))。
 
 | 型 | 内容 |

@@ -1,10 +1,7 @@
 // vcp/bfem/convert_traits.hpp
-// Layer 0: enclose-once conversion rational -> T (U2).
+// Layer 0: enclose-once conversion rational -> T.
 //
-// Conforms to: L0 external design v0.3 (sections 5.1, 5.2, 5.3) and
-//              L0 internal design v0.3 (section 8).
-//
-// Contract (external design 5.1, mandatory):
+// Contract (mandatory):
 //  - interval T: the result MUST enclose the exact rational value. The default
 //    implementation below achieves this using only the inclusion property of
 //    the interval arithmetic of T (Horner over limbs, then one division).
@@ -54,7 +51,7 @@ template <typename T>
 struct convert_traits {
     // default implementation: Horner over limbs on T, one division num/den.
     // If the arithmetic of T is interval arithmetic the result is
-    // automatically an enclosure of num/den (external design 5.1).
+    // automatically an enclosure of num/den.
     static T from_rational(const detail::bigint& num, const detail::bigint& den) {
         if (den.is_zero())
             vcp::throw_error<vcp::domain_error>("bfem::convert_traits: zero denominator");
@@ -62,7 +59,7 @@ struct convert_traits {
     }
 };
 
-// Public helper (v0.3 addition, external design 5.3): converts a small exact
+// Public helper: converts a small exact
 // rational constant with the enclose-once contract, without exposing
 // detail::bigint at the public boundary.
 template <typename T>

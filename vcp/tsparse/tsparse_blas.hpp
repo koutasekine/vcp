@@ -14,7 +14,7 @@
 
 #include <vcp/error.hpp>
 
-// SPOMP-1 (design §2, D-1): two-stage OpenMP guard (replicated per file so
+// Two-stage OpenMP guard (replicated per file so
 // each header stands alone; same block as spmats.hpp / tsparse_spgemm.hpp).
 #ifdef VCP_NOMP
 #  ifndef VCP_SPARSE_NOMP
@@ -105,7 +105,7 @@ namespace vcp {
 	}
 
 	// -----------------------------------------------------------------------
-	// SPOMP-1 (design §4.3, D-4/D-9): gather-side parallel SpMV kernels.
+	// Gather-side parallel SpMV kernels.
 	// PURE ADDITIONS -- the sequential tcsrmv / tcscmv above are untouched
 	// and keep serving every scatter-side call ('T' on CSR / 'N' on CSC) and
 	// every non-spmats caller (e.g. tsparse_generalized_shift_invert.hpp).
@@ -114,9 +114,9 @@ namespace vcp {
 	// by the identical per-row (per-column) operation sequence of the
 	// sequential branch, so the result is bit-identical for any thread
 	// count.  Exceptions from the loop bodies (kv arithmetic) are captured
-	// once (atomic election, design §6-1) and rethrown outside the parallel
-	// region.  Loop variables are signed (design §6-2).  The work-threshold
-	// decision is made by the spmats caller (design §4.3), not here.
+	// once (atomic election) and rethrown outside the parallel
+	// region.  Loop variables are signed.  The work-threshold
+	// decision is made by the spmats caller, not here.
 	// When VCP_SPARSE_USE_OPENMP == 0 these compile to plain sequential
 	// loops with the same operation sequence.
 	// -----------------------------------------------------------------------

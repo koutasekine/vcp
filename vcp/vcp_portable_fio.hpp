@@ -370,7 +370,7 @@ namespace vcp {
 			const std::uint64_t columns,
 			const std::string& filename
 		) {
-			// MATS-N64-C: the element count may exceed INT_MAX (vcp::matrix holds n in
+			// The element count may exceed INT_MAX (vcp::matrix holds n in
 			// 64 bit); only the individual dimensions are bounded by int, and the uint64
 			// multiplication overflow is still rejected by checked_element_count.
 			(void)checked_element_count(rows, columns, filename);
