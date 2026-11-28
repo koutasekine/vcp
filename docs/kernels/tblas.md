@@ -20,6 +20,24 @@ using namespace vcp;
 tgemm('N', 'N', m, n, k, alpha, A, lda, B, ldb, beta, C, ldc);
 ```
 
+## 目次
+
+- [file 構成](#file-構成)
+- [提供予定 routine (rdblas と同一集合、d → t に読み替え)](#提供予定-routine-rdblas-と同一集合d--t-に読み替え)
+- [T=double の行き先 (3 つの層)](#tdouble-の行き先-3-つの層)
+- [T=double の BLAS 委譲特殊化](#tdouble-の-blas-委譲特殊化)
+- [T=kv::dd の尾崎スキーム特殊化](#tkvdd-の尾崎スキーム特殊化)
+- [T 型要件](#t-型要件)
+- [routine × 要件 対応表](#routine--要件-対応表)
+- [想定する具体型と適合性](#想定する具体型と適合性)
+- [設計上の注意 (要件から導かれる実装方針)](#設計上の注意-要件から導かれる実装方針)
+- [実装の詳細 (rdblas との対応)](#実装の詳細-rdblas-との対応)
+- [検証方針](#検証方針)
+- [共通仕様](#共通仕様)
+- [Level 1](#level-1)
+- [Level 2](#level-2)
+- [Level 3](#level-3)
+
 ## file 構成
 
 | file | 内容 |

@@ -301,7 +301,7 @@ int main(void){
 		std::cout << "Ch = " << Ch << std::endl;
 		Generator.clear();
 
-		DF = D - 2*(uhphiphi + transpose(uhphiphi)) + uhphiphi*lss(D,transpose(uhphiphi));
+		DF = D - 2*(uhphiphi + transpose(uhphiphi)) + 4*uhphiphi*lss(D,transpose(uhphiphi));
 		uhphiphi.clear();
 		std::cout << "T is invertible!" << std::endl;
 

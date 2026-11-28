@@ -17,6 +17,19 @@ Legendre 基底(`vcp/ldbase.hpp`)、Fourier 級数、Newton 法も含みます�
   software library", NOLTA, IEICE, Vol. 12, No. 1, pp. 41-74, 2021.
   DOI: <https://doi.org/10.1587/nolta.12.41>
 
+## 目次
+
+- [最初に読む場所](#最初に読む場所)
+- [各機能の詳細](#各機能の詳細)
+- [ディレクトリ構成](#ディレクトリ構成)
+- [依存ライブラリ](#依存ライブラリ)
+- [コンパイル例](#コンパイル例)
+- [最小例](#最小例)
+- [policy の選び方](#policy-の選び方)
+- [エラー処理](#エラー処理)
+- [OpenMP](#openmp)
+- [ライセンス](#ライセンス)
+
 ## 最初に読む場所
 
 インストールは [docs/install.md](docs/install.md) を読んでください。

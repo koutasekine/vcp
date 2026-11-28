@@ -19,6 +19,31 @@ using namespace vcp;
 int info3 = tgesv(n, nrhs, A, lda, ipiv, B, ldb);
 ```
 
+## 目次
+
+- [file 構成](#file-構成)
+- [提供 routine (rdlapack と同一集合、rd → t に読み替え)](#提供-routine-rdlapack-と同一集合rd--t-に読み替え)
+- [T=double の行き先 (3 つの層)](#tdouble-の行き先-3-つの層)
+- [T=double の LAPACK/BLAS 委譲特殊化](#tdouble-の-lapackblas-委譲特殊化)
+- [T=kv::dd の混合精度残差反復特殊化](#tkvdd-の混合精度残差反復特殊化)
+- [T 型要件](#t-型要件)
+- [routine 群と必要要件の対応 (増分のみ)](#routine-群と必要要件の対応-増分のみ)
+- [実装方針 (要件から導かれるもの)](#実装方針-要件から導かれるもの)
+- [まとめ: tblas からの要件の増分](#まとめ-tblas-からの要件の増分)
+- [実装の詳細 (rdlapack からの移植)](#実装の詳細-rdlapack-からの移植)
+- [共通仕様](#共通仕様)
+- [機械定数](#機械定数)
+- [連立一次方程式 (一般行列, LU)](#連立一次方程式-一般行列-lu)
+- [三角行列](#三角行列)
+- [連立一次方程式 (対称正定値, Cholesky)](#連立一次方程式-対称正定値-cholesky)
+- [連立一次方程式 (対称不定値, Bunch-Kaufman)](#連立一次方程式-対称不定値-bunch-kaufman)
+- [連立一次方程式 (帯行列)](#連立一次方程式-帯行列)
+- [QR / LQ / QL 分解と最小二乗](#qr--lq--ql-分解と最小二乗)
+- [対称固有値問題](#対称固有値問題)
+- [非対称固有値問題](#非対称固有値問題)
+- [特異値分解](#特異値分解)
+- [補助 routine](#補助-routine)
+
 ## file 構成
 
 | file | 内容 |

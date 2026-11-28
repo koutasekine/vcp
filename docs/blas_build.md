@@ -3,6 +3,18 @@
 この文書では、VCP Library を利用する際のコンパイラ、BLAS/LAPACK、
 OpenMP、Apple Silicon Mac での OpenBLAS 設定例をまとめます。
 
+## 目次
+
+- [対応コンパイラと検証環境](#対応コンパイラと検証環境)
+- [基本のコンパイル例](#基本のコンパイル例)
+- [Intel MKL を使う場合](#intel-mkl-を使う場合)
+- [インストール後の丸めモード確認](#インストール後の丸めモード確認)
+- [Linux x86_64 で OpenBLAS を使う場合](#linux-x86_64-で-openblas-を使う場合)
+- [Apple Accelerate BLAS の注意](#apple-accelerate-blas-の注意)
+- [Apple Silicon Mac での OpenBLAS](#apple-silicon-mac-での-openblas)
+- [Apple Silicon Mac でのコンパイル例](#apple-silicon-mac-でのコンパイル例)
+- [OpenMP の注意](#openmp-の注意)
+
 ## 対応コンパイラと検証環境
 
 C++11〜C++23、gcc・clang、Linux・macOS(Apple Silicon を含む)・AMD CPU に対応しています。
