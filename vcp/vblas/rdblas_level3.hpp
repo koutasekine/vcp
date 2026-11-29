@@ -47,28 +47,28 @@
 #ifndef VBLAS_RDBLAS_LEVEL3_HPP
 #define VBLAS_RDBLAS_LEVEL3_HPP
 
-// Level 3 BLAS (丸めモード指定付き)．行列は column-major．
-// 引数は reference BLAS と同順 + 末尾に rounding_mode (1 上向き / -1 下向き / 0 最近点)．
+// Level 3 BLAS (with a specified rounding mode). Matrices are column-major.
+// Arguments are in the same order as reference BLAS + rounding_mode at the end (1 upward / -1 downward / 0 to nearest).
 //
-// O(N^3) の核は rmatmul (AVX-512 / AVX2+FMA / NEON / no-SIMD を compile 時に
-// 自動選択) に集約する．rdsyrk / rdsyr2k / rdtrmm / rdtrsm は再帰 2 分割で
-// off-diagonal block を vcp::rdgemm に帰着させ，小さな対角 leaf のみ個別に処理する
-// (余分な演算は O(N^2 * LEAF) で全体の数 % 以下)．
+// The O(N^3) core is concentrated in rmatmul (AVX-512 / AVX2+FMA / NEON / no-SIMD is selected
+// automatically at compile time). rdsyrk / rdsyr2k / rdtrmm / rdtrsm use recursive bisection to
+// reduce the off-diagonal blocks to vcp::rdgemm, and only the small diagonal leaves are processed individually
+// (the extra operations are O(N^2 * LEAF), at most a few % of the total).
 //
-// 丸めモードの扱い:
-// - rmatmul 内部は backend 毎に embedded rounding (AVX-512) または各 worker
-//   thread での fesetround により指定丸めで計算し，終了後に各 thread の
-//   丸めモードを復元する (vblas/README.md 参照)．
-// - rmatmul 外の epilogue (alpha/beta 更新・三角更新・leaf solve) も全て
-//   OpenMP parallel region 内で RoundingGuard により thread 毎に
-//   保存 -> 変更 -> 復元する．
+// Handling of the rounding mode:
+// - Inside rmatmul, each backend computes with the specified rounding by embedded rounding (AVX-512) or by
+//   fesetround in each worker thread, and restores the rounding mode of each thread
+//   on exit (see vblas/README.md).
+// - The epilogues outside rmatmul (alpha/beta update, triangular update, leaf solve) also all
+//   save -> change -> restore per thread by RoundingGuard inside
+//   an OpenMP parallel region.
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <vector>
 
-#include <omp.h>
+#include "rdblas_omp.hpp"
 
 #include "rdblas_common.hpp"
 #include "rmatmul.hpp"
@@ -77,11 +77,11 @@
 
 namespace vblas_rdblas_detail {
 
-// O(N^3) 系の再帰分割 leaf size (off-diagonal は vcp::rdgemm 経由で rmatmul に乗る)
+// Leaf size of the recursive splitting of the O(N^3) routines (the off-diagonal part goes to rmatmul through vcp::rdgemm)
 #ifndef VBLAS_RDBLAS_L3_LEAF
 #define VBLAS_RDBLAS_L3_LEAF 128
 #endif
-// trsm の leaf は scalar solve になるため小さめにして scalar 部の比率を抑える
+// The leaf of trsm becomes a scalar solve, so it is made smaller to keep the share of the scalar part low.
 #ifndef VBLAS_RDBLAS_TRSM_LEAF
 #define VBLAS_RDBLAS_TRSM_LEAF 64
 #endif
@@ -93,9 +93,9 @@ inline int split_half(const int n) {
 	return std::min(half, n - 1);
 }
 
-// T(m x n 連続) := op(A)*op(B)．op が必要な場合や leading dimension が
-// 詰まっていない場合は FP 演算なしの copy で連続 buffer に詰め，
-// O(N^3) 本体は rmatmul (指定丸め) で計算する．
+// T(m x n contiguous) := op(A)*op(B). When op is needed or the leading dimension is
+// not tight, the data are packed into a contiguous buffer by a copy without FP operations, and
+// the O(N^3) body is computed by rmatmul (the specified rounding).
 inline void matmul_into(
 	const char transa, const char transb,
 	const int m, const int n, const int k,
@@ -133,20 +133,24 @@ inline void matmul_into(
 		b = buf_b.data();
 	}
 
-	// rmatmul の引数規約: rmatmul(M, N, K) で C(M x K) = A(M x N) * B(N x K)
+	// Argument convention of rmatmul: rmatmul(M, N, K) gives C(M x K) = A(M x N) * B(N x K)
 	rmatmul(m, k, n, a, b, T, rounding_mode);
 }
 
-// 三角部分のみ C := beta*C (beta==0 は exact 0 埋め)
+// C := beta*C on the triangular part only (beta==0 is an exact zero fill)
 inline void scale_triangle(const bool upper, const int n, const double beta, double* C, const int ldc, const int fe_mode) {
 	if (n <= 0 || beta == 1.0) {
 		return;
 	}
 	const int threads = threads_for_flops(0.5 * n * n);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel num_threads(threads)
+#endif
 	{
 		RoundingGuard guard(fe_mode);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp for schedule(static)
+#endif
 		for (int j = 0; j < n; j++) {
 			double* c = C + static_cast<std::size_t>(ldc) * j;
 			const int i0 = upper ? 0 : j;
@@ -165,11 +169,11 @@ inline void scale_triangle(const bool upper, const int n, const double beta, dou
 	}
 }
 
-// syrk/syr2k の band 用 epilogue:
-// T1/T2 (ib x ncols 連続, ncols = i0+ib) は global 行 i0..i0+ib-1, 列 0..ncols-1 の
-// 丸め付き積和の値を持つ．lower は C[i0+r, j] (j <= i0+r) をそのまま更新し，
-// upper は「rmatmul が各要素を k 方向昇順の同一順序で積和する」ことから
-// 対称位置の値が bit 単位で一致するため，同じ T の値で C[j, i0+r] を更新する．
+// Epilogue for a band of syrk/syr2k:
+// T1/T2 (ib x ncols contiguous, ncols = i0+ib) hold the values of the rounded sums of products for
+// global rows i0..i0+ib-1 and columns 0..ncols-1. lower updates C[i0+r, j] (j <= i0+r) as it is, and
+// upper, because "rmatmul accumulates the products of each entry in the same order, ascending in the k direction",
+// has values that agree bit for bit at the symmetric positions, so it updates C[j, i0+r] with the same values of T.
 inline void update_band_triangle(
 	const bool upper, const int i0, const int ib, const int ncols,
 	const double alpha, const double* T1, const double* T2,
@@ -177,11 +181,15 @@ inline void update_band_triangle(
 	const int fe_mode
 ) {
 	const int threads = threads_for_flops(2.0 * ib * ncols);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel num_threads(threads)
+#endif
 	{
 		RoundingGuard guard(fe_mode);
 		if (!upper) {
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp for schedule(static)
+#endif
 			for (int j = 0; j < ncols; j++) {
 				const int r0 = j <= i0 ? 0 : j - i0;
 				double* col = C + i0 + static_cast<std::size_t>(ldc) * j;
@@ -214,7 +222,9 @@ inline void update_band_triangle(
 			}
 		}
 		else {
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp for schedule(static)
+#endif
 			for (int r = 0; r < ib; r++) {
 				double* col = C + static_cast<std::size_t>(ldc) * (i0 + r);
 				const double* t1 = T1 + r;
@@ -249,10 +259,12 @@ inline void update_band_triangle(
 	}
 }
 
-// 対称行列 (uplo の三角のみ格納) を full dense (n x n 連続) に展開する (copy のみ)
+// Expand a symmetric matrix (only the uplo triangle is stored) into full dense (n x n contiguous) (copy only)
 inline void expand_symmetric(const bool upper, const int n, const double* A, const int lda, double* dst) {
 	const int threads = threads_for_flops(static_cast<double>(n) * n);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel for schedule(static) num_threads(threads)
+#endif
 	for (int j = 0; j < n; j++) {
 		double* d = dst + static_cast<std::size_t>(n) * j;
 		if (upper) {
@@ -276,7 +288,7 @@ inline void expand_symmetric(const bool upper, const int n, const double* A, con
 	}
 }
 
-// 三角行列を 0 詰め (unit diag は 1.0) の full dense (n x n 連続) に展開する (copy のみ)
+// Expand a triangular matrix into zero-padded (unit diag is 1.0) full dense (n x n contiguous) (copy only)
 inline void expand_triangular(const bool upper, const bool nounit, const int n, const double* A, const int lda, double* dst) {
 	for (int j = 0; j < n; j++) {
 		const double* a = A + static_cast<std::size_t>(lda) * j;
@@ -349,8 +361,8 @@ inline void rdgemm(
 	det::apply_alpha_beta(m, n, alpha, T.data(), beta, C, ldc, fe);
 }
 
-// C := alpha*A*B + beta*C (side 'L') または C := alpha*B*A + beta*C (side 'R')
-// A は対称行列 (uplo の三角のみ参照)，C: m x n
+// C := alpha*A*B + beta*C (side 'L') or C := alpha*B*A + beta*C (side 'R')
+// A is a symmetric matrix (only the uplo triangle is referenced), C: m x n
 inline void rdsymm(
 	const char side, const char uplo,
 	const int m, const int n,
@@ -381,7 +393,7 @@ inline void rdsymm(
 		return;
 	}
 
-	// 対称三角格納を full dense に展開 (copy のみ) して gemm に帰着する
+	// Expand the symmetric triangular storage into full dense (copy only) and reduce to gemm.
 	std::vector<double> Afull(static_cast<std::size_t>(ka) * ka);
 	det::expand_symmetric(upper, ka, A, lda, Afull.data());
 	if (lside) {
@@ -396,9 +408,9 @@ inline void rdsymm(
 
 namespace vblas_rdblas_detail {
 
-// syrk/syr2k 用 band 幅: 大きいほど rmatmul 呼び出しが太くなり，
-// 一方で band 対角 tile の使わない三角部分の余分な flops (~ nb/(2n)) が増える．
-// 既定 (0) は n に応じた自動調整 (n/4 を 64 の倍数に丸めて [128, 512] に clamp)
+// Band width for syrk/syr2k: the larger it is, the fatter the rmatmul calls become, while
+// the extra flops (~ nb/(2n)) of the unused triangular part of the diagonal tile of a band increase.
+// The default (0) is automatic adjustment according to n (n/4 rounded to a multiple of 64 and clamped to [128, 512])
 #ifndef VBLAS_RDBLAS_SYRK_BAND
 #define VBLAS_RDBLAS_SYRK_BAND 0
 #endif
@@ -411,8 +423,8 @@ inline int syrk_band_width(const int n) {
 	return std::max(128, std::min(512, rounded));
 }
 
-// op(A)^T (k x n) を一度だけ連続 buffer に作る (copy のみ)．
-// 以後の band gemm の右オペランドはこの buffer の連続部分列なので再 pack 不要．
+// Build op(A)^T (k x n) in a contiguous buffer only once (copy only).
+// The right operand of the later band gemm calls is a contiguous run of columns of this buffer, so no repacking is needed.
 inline const double* prepare_op_trans(
 	const bool ntrans, const int n, const int k,
 	const double* A, const int lda, std::vector<double>& buf
@@ -430,7 +442,7 @@ inline const double* prepare_op_trans(
 	return buf.data();
 }
 
-// op(A) の行 i0..i0+ib-1 (ib x k) を連続 buffer に詰める (copy のみ)
+// Pack rows i0..i0+ib-1 of op(A) (ib x k) into a contiguous buffer (copy only)
 inline void pack_op_rows(
 	const bool ntrans, const int i0, const int ib, const int k,
 	const double* A, const int lda, double* dst
@@ -443,9 +455,9 @@ inline void pack_op_rows(
 	}
 }
 
-// 行 band ごとに T = op(A)[band] * op(A)^T[:, 0:i0+ib] を 1 回の rmatmul で計算し，
-// 三角部分のみを alpha/beta 更新する．op(A)^T は事前に 1 回だけ pack するので
-// band ごとの再 pack は左オペランド (ib x k) のみで済む．
+// For each row band, compute T = op(A)[band] * op(A)^T [:, 0:i0+ib] with one rmatmul call, and
+// apply the alpha/beta update to the triangular part only. op(A)^T is packed only once beforehand, so
+// the repacking per band is needed only for the left operand (ib x k).
 inline void syrk_panel(
 	const bool upper, const bool ntrans,
 	const int n, const int k,
@@ -500,9 +512,9 @@ inline void syr2k_panel(
 	}
 }
 
-// trmm leaf: 三角 block を 0 詰め dense に展開し (copy のみ)，
-// T = op(A)*B (または B*op(A)) を rmatmul で計算して B := alpha*T で書き戻す．
-// 0 との fma は結果を変えないため，余分な演算は結果に影響しない．
+// trmm leaf: expand the triangular block into zero-padded dense (copy only),
+// compute T = op(A)*B (or B*op(A)) by rmatmul, and write back with B := alpha*T.
+// An fma with 0 does not change the result, so the extra operations do not affect the result.
 inline void trmm_leaf(
 	const bool lside, const bool upper, const bool ntrans, const bool nounit,
 	const int m, const int n,
@@ -583,7 +595,7 @@ inline void trmm_recursive(
 	}
 }
 
-// trsm の left 側 leaf: B の各列を独立に三角 solve する (列方向に OpenMP 並列)
+// Left-side leaf of trsm: triangular solve of each column of B independently (parallelized with OpenMP over the columns)
 inline void trsm_left_leaf(
 	const bool upper, const bool ntrans, const bool nounit,
 	const int m, const int n,
@@ -593,10 +605,14 @@ inline void trsm_left_leaf(
 ) {
 	const int fe = fe_rounding(rounding_mode);
 	const int threads = threads_for_flops(static_cast<double>(m) * m * n);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel num_threads(threads)
+#endif
 	{
 		RoundingGuard guard(fe);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp for schedule(static)
+#endif
 		for (int j = 0; j < n; j++) {
 			double* b = B + static_cast<std::size_t>(ldb) * j;
 			if (alpha != 1.0) {
@@ -636,7 +652,7 @@ inline void trsm_left_leaf(
 			}
 			else {
 				if (upper) {
-					// A^T は lower: 前進代入 (dot 形式)
+					// A^T is lower: forward substitution (dot form)
 					for (int jj = 0; jj < m; jj++) {
 						const double* a = A + static_cast<std::size_t>(lda) * jj;
 						double temp = b[jj];
@@ -650,7 +666,7 @@ inline void trsm_left_leaf(
 					}
 				}
 				else {
-					// A^T は upper: 後退代入 (dot 形式)
+					// A^T is upper: back substitution (dot form)
 					for (int jj = m - 1; jj >= 0; jj--) {
 						const double* a = A + static_cast<std::size_t>(lda) * jj;
 						double temp = b[jj];
@@ -668,8 +684,8 @@ inline void trsm_left_leaf(
 	}
 }
 
-// trsm の right 側 leaf: B の行 block ごとに独立な列 sweep solve
-// X_j = (alpha*B_j - sum_{先行 i} X_i * coef(i,j)) / diag(j)
+// Right-side leaf of trsm: an independent column-sweep solve for each row block of B
+// X_j = (alpha*B_j - sum_{preceding i} X_i * coef(i,j)) / diag(j)
 inline void trsm_right_leaf(
 	const bool upper, const bool ntrans, const bool nounit,
 	const int m, const int n,
@@ -679,15 +695,17 @@ inline void trsm_right_leaf(
 ) {
 	const int fe = fe_rounding(rounding_mode);
 	const int threads = threads_for_flops(static_cast<double>(m) * n * n);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel num_threads(threads)
+#endif
 	{
 		RoundingGuard guard(fe);
-		const int nth = omp_get_num_threads();
-		const int tid = omp_get_thread_num();
+		const int nth = vblas_omp_detail::region_threads();
+		const int tid = vblas_omp_detail::region_thread_id();
 		const int chunk = (m + nth - 1) / nth;
 		const int r0 = std::min(m, tid * chunk);
 		const int r1 = std::min(m, r0 + chunk);
-		// 列の処理順: 先行列のみに依存するように選ぶ
+		// Processing order of the columns: chosen so that each column depends only on the preceding columns
 		const bool ascending = (upper == ntrans);
 		for (int jj = 0; jj < n; jj++) {
 			const int j = ascending ? jj : n - 1 - jj;
@@ -700,7 +718,7 @@ inline void trsm_right_leaf(
 			const int i0 = ascending ? 0 : j + 1;
 			const int i1 = ascending ? j : n;
 			for (int i = i0; i < i1; i++) {
-				// coef(i,j): op(A)(i,j)，ntrans なら A(i,j)，trans なら A(j,i)
+				// coef(i,j): op(A)(i,j), A(i,j) for ntrans, A(j,i) for trans
 				const double aij = ntrans ? A[i + static_cast<std::size_t>(lda) * j] : A[j + static_cast<std::size_t>(lda) * i];
 				if (aij == 0.0) {
 					continue;
@@ -751,13 +769,13 @@ inline void trsm_recursive(
 		double* B1 = B;
 		double* B2 = B + n1;
 		if (upper == ntrans) {
-			// upper&N / lower&T: 後退型 (B2 を先に solve)
+			// upper&N / lower&T: backward type (solve B2 first)
 			trsm_recursive(lside, upper, ntrans, nounit, n2, n, alpha, A22, lda, B2, ldb, rounding_mode);
 			vcp::rdgemm(ntrans ? 'N' : 'T', 'N', n1, n, n2, -1.0, ntrans ? A12 : A21, lda, B2, ldb, alpha, B1, ldb, rounding_mode);
 			trsm_recursive(lside, upper, ntrans, nounit, n1, n, 1.0, A11, lda, B1, ldb, rounding_mode);
 		}
 		else {
-			// lower&N / upper&T: 前進型 (B1 を先に solve)
+			// lower&N / upper&T: forward type (solve B1 first)
 			trsm_recursive(lside, upper, ntrans, nounit, n1, n, alpha, A11, lda, B1, ldb, rounding_mode);
 			vcp::rdgemm(ntrans ? 'N' : 'T', 'N', n2, n, n1, -1.0, ntrans ? A21 : A12, lda, B1, ldb, alpha, B2, ldb, rounding_mode);
 			trsm_recursive(lside, upper, ntrans, nounit, n2, n, 1.0, A22, lda, B2, ldb, rounding_mode);
@@ -767,13 +785,13 @@ inline void trsm_recursive(
 		double* B1 = B;
 		double* B2 = B + static_cast<std::size_t>(ldb) * n1;
 		if (upper == ntrans) {
-			// upper&N / lower&T: B1 を先に solve
+			// upper&N / lower&T: solve B1 first
 			trsm_recursive(lside, upper, ntrans, nounit, m, n1, alpha, A11, lda, B1, ldb, rounding_mode);
 			vcp::rdgemm('N', ntrans ? 'N' : 'T', m, n2, n1, -1.0, B1, ldb, ntrans ? A12 : A21, lda, alpha, B2, ldb, rounding_mode);
 			trsm_recursive(lside, upper, ntrans, nounit, m, n2, 1.0, A22, lda, B2, ldb, rounding_mode);
 		}
 		else {
-			// lower&N / upper&T: B2 を先に solve
+			// lower&N / upper&T: solve B2 first
 			trsm_recursive(lside, upper, ntrans, nounit, m, n2, alpha, A22, lda, B2, ldb, rounding_mode);
 			vcp::rdgemm('N', ntrans ? 'N' : 'T', m, n1, n2, -1.0, B2, ldb, ntrans ? A21 : A12, lda, alpha, B1, ldb, rounding_mode);
 			trsm_recursive(lside, upper, ntrans, nounit, m, n1, 1.0, A11, lda, B1, ldb, rounding_mode);
@@ -785,8 +803,8 @@ inline void trsm_recursive(
 
 namespace vcp {
 
-// C := alpha*op(A)*op(A)^T + beta*C (uplo の三角のみ更新)
-// trans 'N': op(A) = A (n x k), trans 'T'/'C': op(A) = A^T (A は k x n)
+// C := alpha*op(A)*op(A)^T + beta*C (only the uplo triangle is updated)
+// trans 'N': op(A) = A (n x k), trans 'T'/'C': op(A) = A^T (A is k x n)
 inline void rdsyrk(
 	const char uplo, const char trans,
 	const int n, const int k,
@@ -818,7 +836,7 @@ inline void rdsyrk(
 	det::syrk_panel(upper, ntrans, n, k, alpha, A, lda, beta, C, ldc, rounding_mode);
 }
 
-// C := alpha*op(A)*op(B)^T + alpha*op(B)*op(A)^T + beta*C (uplo の三角のみ更新)
+// C := alpha*op(A)*op(B)^T + alpha*op(B)*op(A)^T + beta*C (only the uplo triangle is updated)
 inline void rdsyr2k(
 	const char uplo, const char trans,
 	const int n, const int k,
@@ -851,8 +869,8 @@ inline void rdsyr2k(
 	det::syr2k_panel(upper, ntrans, n, k, alpha, A, lda, B, ldb, beta, C, ldc, rounding_mode);
 }
 
-// B := alpha*op(A)*B (side 'L') または B := alpha*B*op(A) (side 'R')
-// A は三角行列，B: m x n
+// B := alpha*op(A)*B (side 'L') or B := alpha*B*op(A) (side 'R')
+// A is a triangular matrix, B: m x n
 inline void rdtrmm(
 	const char side, const char uplo, const char transa, const char diag,
 	const int m, const int n,
@@ -891,8 +909,8 @@ inline void rdtrmm(
 	det::trmm_recursive(lside, upper, ntrans, nounit, m, n, alpha, A, lda, B, ldb, rounding_mode);
 }
 
-// op(A)*X = alpha*B (side 'L') または X*op(A) = alpha*B (side 'R') を解き，
-// B を解 X で上書きする．A は三角行列，B: m x n
+// Solve op(A)*X = alpha*B (side 'L') or X*op(A) = alpha*B (side 'R'), and
+// overwrite B with the solution X. A is a triangular matrix, B: m x n
 inline void rdtrsm(
 	const char side, const char uplo, const char transa, const char diag,
 	const int m, const int n,
@@ -935,8 +953,8 @@ inline void rdtrsm(
 
 namespace vblas_rdblas_detail {
 
-// 対角 block (nb x nb) の三角部分のみ C := alpha*T + beta*C (gemmtr 用 epilogue)
-// 演算は apply_alpha_beta と同じ形 (beta==0 のとき C は読まない)
+// C := alpha*T + beta*C on the triangular part only of a diagonal block (nb x nb) (epilogue for gemmtr)
+// The operations have the same form as apply_alpha_beta (when beta==0, C is not read)
 inline void gemmtr_diag_update(
 	const bool upper, const int nb,
 	const double alpha, const double* T,
@@ -944,10 +962,14 @@ inline void gemmtr_diag_update(
 	const int fe_mode
 ) {
 	const int threads = threads_for_flops(static_cast<double>(nb) * nb);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel num_threads(threads)
+#endif
 	{
 		RoundingGuard guard(fe_mode);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp for schedule(static)
+#endif
 		for (int j = 0; j < nb; j++) {
 			const double* t = T + static_cast<std::size_t>(nb) * j;
 			double* c = C + static_cast<std::size_t>(ldc) * j;
@@ -983,10 +1005,10 @@ inline void gemmtr_diag_update(
 
 namespace vcp {
 
-// C の uplo 三角部分のみ := alpha*op(A)*op(B) + beta*C (C: n x n, op(A): n x k,
-// op(B): k x n)．reference BLAS の GEMMTR (LAPACK 3.12.1 で追加) に対応する．
-// 列 block ごとに長方形部分を vcp::rdgemm，対角 block は temp に積を作って
-// 三角部分のみ指定丸めの epilogue で更新する．
+// Only the uplo triangular part of C := alpha*op(A)*op(B) + beta*C (C: n x n, op(A): n x k,
+// op(B): k x n). Corresponds to GEMMTR of reference BLAS (added in LAPACK 3.12.1).
+// For each column block, the rectangular part goes to vcp::rdgemm; for the diagonal block the product is built in temp and
+// only the triangular part is updated by an epilogue with the specified rounding.
 inline void rdgemmtr(
 	const char uplo, const char transa, const char transb,
 	const int n, const int k,
@@ -1027,14 +1049,14 @@ inline void rdgemmtr(
 		const int jb = std::min(nb, n - j0);
 		const double* opb = tb ? B + j0 : B + static_cast<std::size_t>(ldb) * j0;
 		if (upper) {
-			// 長方形部分 C(0:j0, j0:j0+jb)
+			// rectangular part C(0:j0, j0:j0+jb)
 			if (j0 > 0) {
 				vcp::rdgemm(transa, transb, j0, jb, k, alpha, A, lda, opb, ldb,
 					beta, C + static_cast<std::size_t>(ldc) * j0, ldc, rounding_mode);
 			}
 		}
 		else {
-			// 長方形部分 C(j0+jb:n, j0:j0+jb)
+			// rectangular part C(j0+jb:n, j0:j0+jb)
 			const int m2 = n - j0 - jb;
 			if (m2 > 0) {
 				const double* opa2 = ta ? A + static_cast<std::size_t>(lda) * (j0 + jb) : A + (j0 + jb);
@@ -1042,7 +1064,7 @@ inline void rdgemmtr(
 					beta, C + (j0 + jb) + static_cast<std::size_t>(ldc) * j0, ldc, rounding_mode);
 			}
 		}
-		// 対角 block C(j0:j0+jb, j0:j0+jb) の三角部分
+		// triangular part of the diagonal block C(j0:j0+jb, j0:j0+jb)
 		const double* opa = ta ? A + static_cast<std::size_t>(lda) * j0 : A + j0;
 		det::matmul_into(transa, transb, jb, jb, k, opa, lda, opb, ldb, T.data(), rounding_mode);
 		det::gemmtr_diag_update(upper, jb, alpha, T.data(), beta,

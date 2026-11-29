@@ -29,6 +29,23 @@
 に記載されています。実際の利用例は `test_PDE/` 以下
 （`test_Emden.cpp`、`test_Gray_Scott.cpp` など）にあります。
 
+## 目次
+
+- [Legendre 基底の定義](#legendre-基底の定義)
+- [Include](#include)
+- [クラステンプレート](#クラステンプレート)
+- [計算の流れ](#計算の流れ)
+- [setting](#setting)
+- [基底リストの生成](#基底リストの生成)
+- [近似解 uh の設定](#近似解-uh-の設定)
+- [行列生成関数（モード 1 と近似モード）](#行列生成関数モード-1-と近似モード)
+- [積分値の計算（モード 2 と 0）](#積分値の計算モード-2-と-0)
+- [定数の精度保証付き計算](#定数の精度保証付き計算)
+- [近似解の評価・出力](#近似解の評価出力)
+- [マクロ](#マクロ)
+- [コンパイル例](#コンパイル例)
+- [関連ファイル](#関連ファイル)
+
 ## Legendre 基底の定義
 
 区間 (0,1) 上の（シフトされた）Legendre 多項式 `P_n` に対して、
@@ -91,7 +108,7 @@ vcp::Legendre_Bases_Generator< _T, _TM, _PM >
 | --- | --- |
 | `_T` | 基底・積分点の生成に使う高精度型。オーバーフロー防止のため MPFR ベースの区間型がほぼ必須（例: `kv::interval< kv::mpfr<500> >`） |
 | `_TM` | 行列・積分値の計算に使う型（例: `double`, `kv::dd`, `kv::interval<double>`） |
-| `_PM` | `vcp::matrix` の計算 policy（省略時 `vcp::mats<_TM>`） |
+| `_PM` | `vcp::matrix` の計算 policy（省略時 `vcp::mats2<_TM>`） |
 
 典型的な typedef は次の通りです。
 
@@ -100,7 +117,7 @@ typedef kv::interval< kv::mpfr<500> > DataType; // 基底生成用（高精度�
 
 // 近似計算用
 typedef kv::dd AppData;
-typedef vcp::mats< AppData > POLICY;
+typedef vcp::mats2< AppData > POLICY;
 
 // 精度保証用（区間演算）
 typedef kv::interval< double > VData;
@@ -158,7 +175,7 @@ void setting_evenlist();  // 偶数番目（x = 1/2 で対称）の基底のみ�
 
 `setting()` の直後に必ずどちらかを呼びます。解が領域の中心に関して
 対称な場合は `setting_evenlist()` を使うと、1 次元あたりの基底数が
-約半分になり次元数の累乗で効きます。リストは
+約半分になり、全体の基底数は約 1/2^d になります。リストは
 
 ```cpp
 vcp::matrix< int > list_uh = Generator.output_list();
@@ -345,7 +362,7 @@ std::vector<double> uh_max = Generator.global_max(x, std::pow(2.0, -9));
 Ubuntu (WSL) + MKL の場合:
 
 ```bash
-g++ -I.. -std=c++11 -DNDEBUG -DKV_FASTROUND -O3 -m64 test_PDE/test_Emden.cpp \
+g++ -I.. -std=c++20 -DNDEBUG -DKV_FASTROUND -O3 -march=native -ffp-contract=off -frounding-math -m64 test_PDE/test_Emden.cpp \
 -L${MKLROOT}/lib/intel64 \
 -Wl,--no-as-needed \
 -lmkl_intel_lp64 \

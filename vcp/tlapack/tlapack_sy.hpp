@@ -47,22 +47,25 @@
 #ifndef TLAPACK_TLAPACK_SY_HPP
 #define TLAPACK_TLAPACK_SY_HPP
 
-// 対称不定値 (Bunch-Kaufman) と一般化対称固有値問題 (template 版)．
-// reference LAPACK 3.12.1 の dsytf2/dlasyf/dsytrf/dsytrs/dsysv/
-// dsygs2/dsygst/dsygv を移植．
+// Symmetric indefinite (Bunch-Kaufman) and generalized symmetric eigenvalue problem (template version).
+// Ported from dsytf2/dlasyf/dsytrf/dsytrs/dsysv/
+// dsygs2/dsygst/dsygv of reference LAPACK 3.12.1.
 //
-// - tsytf2/tsytrf の ipiv は LAPACK と同じ 1-based (2x2 block は負値) (注意)．
-// - tlasyf の GEMMTR (三角部分のみの GEMM, LAPACK 3.12 で導入) は
-//   LAPACK 3.11 の dlasyf と同じ blocked 更新 (gemv + gemm) で代替している．
-// - tsysv は dsytrs2 ではなく常に tsytrs を使う．
+// - ipiv of tsytf2/tsytrf is 1-based as in LAPACK (negative for a 2x2 block) (note).
+// - GEMMTR (GEMM for the triangular part only, introduced in LAPACK 3.12) in tlasyf is
+//   replaced by the same blocked update (gemv + gemm) as dlasyf of LAPACK 3.11.
+// - tsysv always uses tsytrs, not dsytrs2.
 
 #include "tlapack_geev.hpp"
 
 namespace vcp {
 
-// Bunch-Kaufman 分解 (unblocked)．ipiv は 1-based 符号付き
+// Bunch-Kaufman factorization (unblocked). ipiv is 1-based and signed
 template <typename T>
 inline int tsytf2(const char uplo, const int n, T* A, const int lda, int* ipiv) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::sytf2(uplo, n, A, lda, ipiv);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	if (!upper && !detail::option_is(uplo, 'L')) {
@@ -257,7 +260,7 @@ inline int tsytf2(const char uplo, const int n, T* A, const int lda, int* ipiv) 
 	return info;
 }
 
-// Bunch-Kaufman 分解の panel (blocked 用)．kb に処理済み列数を返す
+// Panel of the Bunch-Kaufman factorization (for the blocked version). The number of processed columns is returned in kb
 template <typename T>
 inline int tlasyf(const char uplo, const int n, const int nb, int& kb, T* A, const int lda,
 	int* ipiv, T* W, const int ldw) {
@@ -369,7 +372,7 @@ inline int tlasyf(const char uplo, const int n, const int nb, int& kb, T* A, con
 			}
 			k -= kstep;
 		}
-		// A(1:k, 1:k) の上三角を A11 := A11 - U12*W^T で更新 (GEMMTR 相当)
+		// Update the upper triangle of A(1:k, 1:k) by A11 := A11 - U12*W^T (equivalent of GEMMTR)
 		for (int j = ((k - 1) / nb) * nb + 1; j >= 1; j -= nb) {
 			const int jb = std::min(nb, k - j + 1);
 			for (int jj = j; jj <= j + jb - 1; jj++) {
@@ -381,7 +384,7 @@ inline int tlasyf(const char uplo, const int n, const int nb, int& kb, T* A, con
 					W + (j - 1) + LW * kw, ldw, T(1), A + L * (j - 1), lda);
 			}
 		}
-		// 部分的に行った交換を戻す
+		// Undo the interchanges that were partially done
 		{
 			int j = k + 1;
 			do {
@@ -497,7 +500,7 @@ inline int tlasyf(const char uplo, const int n, const int nb, int& kb, T* A, con
 			}
 			k += kstep;
 		}
-		// A(k:n, k:n) の下三角を A22 := A22 - L21*W^T で更新 (GEMMTR 相当)
+		// Update the lower triangle of A(k:n, k:n) by A22 := A22 - L21*W^T (equivalent of GEMMTR)
 		for (int j = k; j <= n; j += nb) {
 			const int jb = std::min(nb, n - j + 1);
 			for (int jj = j; jj <= j + jb - 1; jj++) {
@@ -509,7 +512,7 @@ inline int tlasyf(const char uplo, const int n, const int nb, int& kb, T* A, con
 					W + (j - 1), ldw, T(1), A + (j + jb - 1) + L * (j - 1), lda);
 			}
 		}
-		// 部分的に行った交換を戻す
+		// Undo the interchanges that were partially done
 		{
 			int j = k - 1;
 			while (j >= 1) {
@@ -533,9 +536,12 @@ inline int tlasyf(const char uplo, const int n, const int nb, int& kb, T* A, con
 	return info;
 }
 
-// Bunch-Kaufman 分解 (blocked)．ipiv は 1-based 符号付き
+// Bunch-Kaufman factorization (blocked). ipiv is 1-based and signed
 template <typename T>
 inline int tsytrf(const char uplo, const int n, T* A, const int lda, int* ipiv) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::sytrf(uplo, n, A, lda, ipiv);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	if (!upper && !detail::option_is(uplo, 'L')) {
@@ -604,10 +610,13 @@ inline int tsytrf(const char uplo, const int n, T* A, const int lda, int* ipiv) 
 	return info;
 }
 
-// Bunch-Kaufman 分解を使った連立一次方程式の求解
+// Solve a system of linear equations using the Bunch-Kaufman factorization
 template <typename T>
 inline int tsytrs(const char uplo, const int n, const int nrhs, const T* A, const int lda,
 	const int* ipiv, T* B, const int ldb) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::sytrs(uplo, n, nrhs, A, lda, ipiv, B, ldb);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	if (!upper && !detail::option_is(uplo, 'L')) {
@@ -622,7 +631,7 @@ inline int tsytrs(const char uplo, const int n, const int nrhs, const T* A, cons
 	const std::size_t L = static_cast<std::size_t>(lda);
 	const std::size_t LB = static_cast<std::size_t>(ldb);
 	if (upper) {
-		// B := U^-Tf D^-1 U^-1 B (後退方向 → 前進方向)
+		// B := U^-T D^-1 U^-1 B (backward direction -> forward direction)
 		int k = n;
 		while (k >= 1) {
 			if (ipiv[k - 1] > 0) {
@@ -744,10 +753,13 @@ inline int tsytrs(const char uplo, const int n, const int nrhs, const T* A, cons
 	return 0;
 }
 
-// 対称不定値の連立一次方程式 A*X = B の求解 (driver)
+// Solve the symmetric indefinite system of linear equations A*X = B (driver)
 template <typename T>
 inline int tsysv(const char uplo, const int n, const int nrhs, T* A, const int lda,
 	int* ipiv, T* B, const int ldb) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::sysv(uplo, n, nrhs, A, lda, ipiv, B, ldb);
+	}
 	namespace detail = tlapack_detail;
 	if (!detail::option_is(uplo, 'U') && !detail::option_is(uplo, 'L')) {
 		detail::tlapack_error("tsysv: invalid uplo");
@@ -762,11 +774,14 @@ inline int tsysv(const char uplo, const int n, const int nrhs, T* A, const int l
 	return info;
 }
 
-// 一般化対称固有値問題の標準形への変換 (unblocked)
-// itype = 1: A := inv(U^T)*A*inv(U) など, 2/3: A := U*A*U^T など (B は tpotrf 済み)
+// Reduction of a generalized symmetric eigenvalue problem to standard form (unblocked)
+// itype = 1: A := inv(U^T)*A*inv(U) etc., 2/3: A := U*A*U^T etc. (B has been factored by tpotrf)
 template <typename T>
 inline int tsygs2(const int itype, const char uplo, const int n, T* A, const int lda,
 	const T* B, const int ldb) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::sygs2(itype, uplo, n, A, lda, B, ldb);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	if (itype < 1 || itype > 3) {
@@ -847,10 +862,13 @@ inline int tsygs2(const int itype, const char uplo, const int n, T* A, const int
 	return 0;
 }
 
-// 一般化対称固有値問題の標準形への変換 (blocked)
+// Reduction of a generalized symmetric eigenvalue problem to standard form (blocked)
 template <typename T>
 inline int tsygst(const int itype, const char uplo, const int n, T* A, const int lda,
 	const T* B, const int ldb) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::sygst(itype, uplo, n, A, lda, B, ldb);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	if (itype < 1 || itype > 3) {
@@ -943,11 +961,14 @@ inline int tsygst(const int itype, const char uplo, const int n, T* A, const int
 	return 0;
 }
 
-// 一般化対称固有値問題 A*x = lambda*B*x (itype=1), A*B*x = lambda*x (2),
-// B*A*x = lambda*x (3) の driver (B は対称正定値，上書きされる)
+// Driver for the generalized symmetric eigenvalue problem A*x = lambda*B*x (itype=1), A*B*x = lambda*x (2),
+// B*A*x = lambda*x (3) (B is symmetric positive definite and is overwritten)
 template <typename T>
 inline int tsygv(const int itype, const char jobz, const char uplo, const int n,
 	T* A, const int lda, T* B, const int ldb, T* w) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::sygv(itype, jobz, uplo, n, A, lda, B, ldb, w);
+	}
 	namespace detail = tlapack_detail;
 	const bool wantz = detail::option_is(jobz, 'V');
 	const bool upper = detail::option_is(uplo, 'U');

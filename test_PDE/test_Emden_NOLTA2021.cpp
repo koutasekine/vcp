@@ -65,7 +65,7 @@ typedef kv::interval< ResData > VResData;
 typedef vcp::imats< ResData > VResPOLICY;
 
 //typedef vcp::pdblas POLICY;
-typedef vcp::mats< AppData > POLICY;
+typedef vcp::mats2< AppData > POLICY;
 
 typedef vcp::pidblas VPOLICY;
 
@@ -301,7 +301,7 @@ int main(void){
 		std::cout << "Ch = " << Ch << std::endl;
 		Generator.clear();
 
-		DF = D - 2*(uhphiphi + transpose(uhphiphi)) + uhphiphi*lss(D,transpose(uhphiphi));
+		DF = D - 2*(uhphiphi + transpose(uhphiphi)) + 4*uhphiphi*lss(D,transpose(uhphiphi));
 		uhphiphi.clear();
 		std::cout << "T is invertible!" << std::endl;
 

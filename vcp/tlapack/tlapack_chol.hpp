@@ -47,16 +47,19 @@
 #ifndef TLAPACK_TLAPACK_CHOL_HPP
 #define TLAPACK_TLAPACK_CHOL_HPP
 
-// Cholesky 分解 routine (template 版)．
-// reference LAPACK 3.12.1 の dpotf2/dpotrf2/dpotrf/dpotrs/dposv/dpotri を移植．
+// Cholesky factorization routines (template version).
+// Ported from dpotf2/dpotrf2/dpotrf/dpotrs/dposv/dpotri of reference LAPACK 3.12.1.
 
 #include "tlapack_lu.hpp"
 
 namespace vcp {
 
-// Cholesky 分解 (unblocked)
+// Cholesky factorization (unblocked)
 template <typename T>
 inline int tpotf2(const char uplo, const int n, T* A, const int lda) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::potf2(uplo, n, A, lda);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	if (!upper && !detail::option_is(uplo, 'L')) {
@@ -104,7 +107,7 @@ inline int tpotf2(const char uplo, const int n, T* A, const int lda) {
 	return 0;
 }
 
-// Cholesky 分解 (recursive)
+// Cholesky factorization (recursive)
 template <typename T>
 inline int tpotrf2(const char uplo, const int n, T* A, const int lda) {
 	namespace detail = tlapack_detail;
@@ -147,9 +150,12 @@ inline int tpotrf2(const char uplo, const int n, T* A, const int lda) {
 	return 0;
 }
 
-// Cholesky 分解 (blocked)
+// Cholesky factorization (blocked)
 template <typename T>
 inline int tpotrf(const char uplo, const int n, T* A, const int lda) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::potrf(uplo, n, A, lda);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	if (!upper && !detail::option_is(uplo, 'L')) {
@@ -201,10 +207,13 @@ inline int tpotrf(const char uplo, const int n, T* A, const int lda) {
 	return 0;
 }
 
-// Cholesky 分解を使った連立一次方程式の求解 (A は tpotrf の出力)
+// Solve a system of linear equations using the Cholesky factorization (A is the output of tpotrf)
 template <typename T>
 inline int tpotrs(const char uplo, const int n, const int nrhs, const T* A, const int lda,
 	T* B, const int ldb) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::potrs(uplo, n, nrhs, A, lda, B, ldb);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	if (!upper && !detail::option_is(uplo, 'L')) {
@@ -227,10 +236,13 @@ inline int tpotrs(const char uplo, const int n, const int nrhs, const T* A, cons
 	return 0;
 }
 
-// 対称正定値の連立一次方程式 A*X = B の求解 (driver)
+// Solve the symmetric positive definite system of linear equations A*X = B (driver)
 template <typename T>
 inline int tposv(const char uplo, const int n, const int nrhs, T* A, const int lda,
 	T* B, const int ldb) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::posv(uplo, n, nrhs, A, lda, B, ldb);
+	}
 	namespace detail = tlapack_detail;
 	if (!detail::option_is(uplo, 'U') && !detail::option_is(uplo, 'L')) {
 		detail::tlapack_error("tposv: invalid uplo");
@@ -245,9 +257,12 @@ inline int tposv(const char uplo, const int n, const int nrhs, T* A, const int l
 	return info;
 }
 
-// 対称正定値行列の逆行列 (A は tpotrf の出力)
+// Inverse of a symmetric positive definite matrix (A is the output of tpotrf)
 template <typename T>
 inline int tpotri(const char uplo, const int n, T* A, const int lda) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::potri(uplo, n, A, lda);
+	}
 	namespace detail = tlapack_detail;
 	if (!detail::option_is(uplo, 'U') && !detail::option_is(uplo, 'L')) {
 		detail::tlapack_error("tpotri: invalid uplo");

@@ -85,6 +85,6 @@ int main(void) {
 	std::cout << none((C || (AA != BB)) && (AA == CC)) << std::endl;
 
 	if (none((C || (AA != BB)) && (AA == CC))) {
-		std::cout << "nya---" << std::endl;
+		std::cout << "none((C || (AA != BB)) && (AA == CC)) is true" << std::endl;
 	}
 }

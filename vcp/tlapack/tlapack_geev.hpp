@@ -47,23 +47,26 @@
 #ifndef TLAPACK_TLAPACK_GEEV_HPP
 #define TLAPACK_TLAPACK_GEEV_HPP
 
-// 非対称固有値問題 (template 版)．
-// reference LAPACK 3.12.1 の dgebal/dgebak/dgehd2/dlahr2/dgehrd/dorghr/
-// dlahqr/dlaln2/dtrevc/dgeev を移植．
+// Nonsymmetric eigenvalue problem (template version).
+// Ported from dgebal/dgebak/dgehd2/dlahr2/dgehrd/dorghr/
+// dlahqr/dlaln2/dtrevc/dgeev of reference LAPACK 3.12.1.
 //
-// - ilo/ihi と scale の swap 先 index は LAPACK と同じ 1-based (注意)．
-// - thseqr は dlahqr (T-shift QR) を全 size に使う簡略版
-//   (reference の dlaqr0 系 multishift は移植していない．結果の意味は同じ)．
-// - ttrevc は howmny = 'A' / 'B' のみ (SELECT 指定は未対応)．
+// - ilo/ihi and the swap target indices in scale are 1-based as in LAPACK (note).
+// - thseqr is a simplified version that uses dlahqr (double-shift QR) for all sizes
+//   (the multishift dlaqr0 family of the reference is not ported; the meaning of the result is the same).
+// - ttrevc supports only howmny = 'A' / 'B' (the SELECT option is not supported).
 
 #include "tlapack_svd.hpp"
 
 namespace vcp {
 
-// 行列の balancing (permute + scale)．ilo/ihi は 1-based で返る
+// Balancing of a matrix (permute + scale). ilo/ihi are returned 1-based
 template <typename T>
 inline int tgebal(const char job, const int n, T* A, const int lda,
 	int& ilo, int& ihi, T* scale) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::gebal(job, n, A, lda, ilo, ihi, scale);
+	}
 	namespace detail = tlapack_detail;
 	if (!detail::option_is(job, 'N') && !detail::option_is(job, 'P') &&
 		!detail::option_is(job, 'S') && !detail::option_is(job, 'B')) {
@@ -89,7 +92,7 @@ inline int tgebal(const char job, const int n, T* A, const int lda,
 	int k = 1;
 	int l = n;
 	if (!detail::option_is(job, 'S')) {
-		// permutation: 行/列の zero 構造で対角 block へ分離
+		// permutation: isolate into diagonal blocks using the zero structure of the rows/columns
 		bool noconv = true;
 		while (noconv) {
 			noconv = false;
@@ -148,7 +151,7 @@ inline int tgebal(const char job, const int n, T* A, const int lda,
 		ihi = l;
 		return 0;
 	}
-	// scaling (基数 2 の冪で行/列 norm を揃える)
+	// scaling (make the row/column norms comparable by powers of the radix 2)
 	const T sclfac = T(2);
 	const T factor = (T(95) / T(100));
 	const T sfmin1 = tlamch<T>('S') / tlamch<T>('P');
@@ -218,10 +221,13 @@ inline int tgebal(const char job, const int n, T* A, const int lda,
 	return 0;
 }
 
-// balancing の逆変換を固有 vector へ適用 (ilo/ihi は 1-based)
+// Apply the inverse transformation of the balancing to the eigenvectors (ilo/ihi are 1-based)
 template <typename T>
 inline int tgebak(const char job, const char side, const int n, const int ilo, const int ihi,
 	const T* scale, const int m, T* V, const int ldv) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::gebak(job, side, n, ilo, ihi, scale, m, V, ldv);
+	}
 	namespace detail = tlapack_detail;
 	const bool rightv = detail::option_is(side, 'R');
 	const bool leftv = detail::option_is(side, 'L');
@@ -272,10 +278,13 @@ inline int tgebak(const char job, const char side, const int n, const int ilo, c
 	return 0;
 }
 
-// Hessenberg 化 (unblocked, ilo/ihi は 1-based)
+// Hessenberg reduction (unblocked, ilo/ihi are 1-based)
 template <typename T>
 inline int tgehd2(const int n, const int ilo, const int ihi, T* A, const int lda,
 	T* tau) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::gehd2(n, ilo, ihi, A, lda, tau);
+	}
 	namespace detail = tlapack_detail;
 	if (n < 0 || ilo < 1 || ilo > std::max(1, n) || ihi < std::min(ilo, n) || ihi > n ||
 		lda < std::max(1, n)) {
@@ -291,7 +300,7 @@ inline int tgehd2(const int n, const int ilo, const int ihi, T* A, const int lda
 	return 0;
 }
 
-// Hessenberg 化の先頭 nb 段 (blocked 用 panel, k は 1-based)
+// Leading nb steps of the Hessenberg reduction (panel for the blocked version, k is 1-based)
 template <typename T>
 inline void tlahr2(const int n, const int k, const int nb, T* A, const int lda,
 	T* tau, T* Tf, const int ldt, T* Y, const int ldy) {
@@ -343,10 +352,13 @@ inline void tlahr2(const int n, const int k, const int nb, T* A, const int lda,
 	ttrmm('R', 'U', 'N', 'N', k, nb, T(1), Tf, ldt, Y, ldy);
 }
 
-// Hessenberg 化 (blocked, ilo/ihi は 1-based)
+// Hessenberg reduction (blocked, ilo/ihi are 1-based)
 template <typename T>
 inline int tgehrd(const int n, const int ilo, const int ihi, T* A, const int lda,
 	T* tau) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::gehrd(n, ilo, ihi, A, lda, tau);
+	}
 	namespace detail = tlapack_detail;
 	if (n < 0 || ilo < 1 || ilo > std::max(1, n) || ihi < std::min(ilo, n) || ihi > n ||
 		lda < std::max(1, n)) {
@@ -395,10 +407,13 @@ inline int tgehrd(const int n, const int ilo, const int ihi, T* A, const int lda
 	return 0;
 }
 
-// tgehrd の Q の生成 (ilo/ihi は 1-based)
+// Generate Q of tgehrd (ilo/ihi are 1-based)
 template <typename T>
 inline int torghr(const int n, const int ilo, const int ihi, T* A, const int lda,
 	const T* tau) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::orghr(n, ilo, ihi, A, lda, tau);
+	}
 	namespace detail = tlapack_detail;
 	if (n < 0 || ilo < 1 || ilo > std::max(1, n) || ihi < std::min(ilo, n) || ihi > n ||
 		lda < std::max(1, n)) {
@@ -409,7 +424,7 @@ inline int torghr(const int n, const int ilo, const int ihi, T* A, const int lda
 	}
 	const std::size_t L = static_cast<std::size_t>(lda);
 	const int nh = ihi - ilo;
-	// 列を 1 つ右へ shift して reflector を配置し，外側は単位行列にする
+	// Shift the columns one to the right to place the reflectors, and set the outside to the identity matrix
 	for (int j = ihi; j >= ilo + 1; j--) {
 		for (int i = 1; i <= j - 1; i++) {
 			A[(i - 1) + L * (j - 1)] = T(0);
@@ -439,8 +454,8 @@ inline int torghr(const int n, const int ilo, const int ihi, T* A, const int lda
 	return 0;
 }
 
-// Hessenberg 行列の T-shift QR (小規模用 algorithm を全 size に使用)
-// ilo/ihi/iloz/ihiz は 1-based．返り値 info > 0 は非収束 (LAPACK と同じ意味)
+// Double-shift QR for a Hessenberg matrix (the small-size algorithm is used for all sizes)
+// ilo/ihi/iloz/ihiz are 1-based. A return value info > 0 means failure to converge (same meaning as in LAPACK)
 template <typename T>
 inline int tlahqr(const bool wantt, const bool wantz, const int n, const int ilo, const int ihi,
 	T* H, const int ldh, T* wr, T* wi, const int iloz, const int ihiz,
@@ -488,7 +503,7 @@ L20:
 		int k = 0;
 		int m = 0;
 		for (its = 0; its <= itmax; its++) {
-			// 副対角の無視できる要素を探す
+			// Look for a negligible subdiagonal entry
 			bool deflate = false;
 			for (k = i; k >= l + 1; k--) {
 				if (tlapack_detail::tabs(H[(k - 1) + LH * (k - 2)]) <= smlnum) {
@@ -535,7 +550,7 @@ L20:
 				i1 = l;
 				i2 = i;
 			}
-			// shift の決定
+			// Determine the shift
 			T h11, h12, h21, h22;
 			if (kdefl % 20 == 0) {
 				// exceptional shift
@@ -594,7 +609,7 @@ L20:
 					}
 				}
 			}
-			// 最初の列を決める位置 m を探す
+			// Look for the position m that determines the first column
 			for (m = i - 2; m >= l; m--) {
 				T h21s = H[m + LH * (m - 1)];
 				T s = tlapack_detail::tabs(H[(m - 1) + LH * (m - 1)] - rt2r) + tlapack_detail::tabs(rt2i) + tlapack_detail::tabs(h21s);
@@ -616,7 +631,7 @@ L20:
 					break;
 				}
 			}
-			// T-shift QR sweep
+			// double-shift QR sweep
 			for (k = m; k <= i - 1; k++) {
 				const int nr = std::min(3, i - k + 1);
 				T t1;
@@ -684,7 +699,7 @@ L20:
 				}
 			}
 		}
-		return i; // 非収束
+		return i; // failure to converge
 
 	L150:
 		if (l == i) {
@@ -712,11 +727,14 @@ L20:
 	}
 }
 
-// Hessenberg 行列の固有値 (と Schur 形) — tlahqr を全 size に使う簡略版
-// job: 'E' 固有値のみ / 'S' Schur 形も, compz: 'N'/'I'/'V', ilo/ihi は 1-based
+// Eigenvalues (and Schur form) of a Hessenberg matrix -- simplified version that uses tlahqr for all sizes
+// job: 'E' eigenvalues only / 'S' Schur form as well, compz: 'N'/'I'/'V', ilo/ihi are 1-based
 template <typename T>
 inline int thseqr(const char job, const char compz, const int n, const int ilo, const int ihi,
 	T* H, const int ldh, T* wr, T* wi, T* Z, const int ldz) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::hseqr(job, compz, n, ilo, ihi, H, ldh, wr, wi, Z, ldz);
+	}
 	namespace detail = tlapack_detail;
 	const bool wantt = detail::option_is(job, 'S');
 	const bool initz = detail::option_is(compz, 'I');
@@ -737,7 +755,7 @@ inline int thseqr(const char job, const char compz, const int n, const int ilo, 
 	if (initz) {
 		tlaset('F', n, n, T(0), T(1), Z, ldz);
 	}
-	// ilo..ihi の外側の固有値は対角要素
+	// The eigenvalues outside ilo..ihi are the diagonal entries
 	for (int i = 1; i <= ilo - 1; i++) {
 		wr[i - 1] = H[(i - 1) + static_cast<std::size_t>(ldh) * (i - 1)];
 		wi[i - 1] = T(0);
@@ -749,7 +767,7 @@ inline int thseqr(const char job, const char compz, const int n, const int ilo, 
 	return tlahqr(wantt, wantz, n, ilo, ihi, H, ldh, wr, wi, 1, n, Z, ldz);
 }
 
-// 1x1 / 2x2 の (ca*A - w*D) x = s*b を解く (固有 vector 計算用)
+// Solve the 1x1 / 2x2 system (ca*A - w*D) x = s*b (for eigenvector computation)
 template <typename T>
 inline int tlaln2(const bool ltrans, const int na, const int nw, const T& smin, const T& ca,
 	const T* A, const int lda, const T& d1, const T& d2, const T* B, const int ldb,
@@ -1020,18 +1038,21 @@ inline int tlaln2(const bool ltrans, const int na, const int nw, const T& smin, 
 	return info;
 }
 
-// 実 Schur 形 Tf の固有 vector (howmny: 'A' 全て / 'B' 全てを back-transform)
-// side: 'R' 右 / 'L' 左 / 'B' 両方．SELECT 指定 ('S') は未対応．
+// Eigenvectors of a real Schur form Tf (howmny: 'A' all / 'B' back-transform all)
+// side: 'R' right / 'L' left / 'B' both. The SELECT option ('S') is not supported.
 template <typename T>
 inline int ttrevc(const char side, const char howmny, const int n, const T* Tf, const int ldt,
 	T* VL, const int ldvl, T* VR, const int ldvr, const int mm, int& m) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::trevc(side, howmny, n, Tf, ldt, VL, ldvl, VR, ldvr, mm, m);
+	}
 	namespace detail = tlapack_detail;
 	const bool bothv = detail::option_is(side, 'B');
 	const bool rightv = detail::option_is(side, 'R') || bothv;
 	const bool leftv = detail::option_is(side, 'L') || bothv;
 	const bool over = detail::option_is(howmny, 'B');
 	if ((!rightv && !leftv) || (!detail::option_is(howmny, 'A') && !over)) {
-		detail::tlapack_error("ttrevc: invalid side/howmny (SELECT は未対応)");
+		detail::tlapack_error("ttrevc: invalid side/howmny (SELECT is not supported)");
 	}
 	m = n;
 	if (n < 0 || ldt < std::max(1, n) || ldvl < 1 || (leftv && ldvl < n) ||
@@ -1049,7 +1070,7 @@ inline int ttrevc(const char side, const char howmny, const int n, const T* Tf, 
 	const T smlnum = unfl * (n / ulp);
 	const T bignum = (T(1) - ulp) / smlnum;
 	std::vector<T> work(static_cast<std::size_t>(3) * n + 1, T(0));
-	T* wk = work.data(); // wk[X-1] が Fortran の WORK(X)
+	T* wk = work.data(); // wk[X-1] is Fortran WORK(X)
 	T x[4]; // X(2,2), ldx=2
 	wk[0] = T(0);
 	for (int j = 2; j <= n; j++) {
@@ -1080,7 +1101,7 @@ inline int ttrevc(const char side, const char howmny, const int n, const T* Tf, 
 				}
 				const T smin = std::max(ulp * (tlapack_detail::tabs(wr) + tlapack_detail::tabs(wi)), smlnum);
 				if (ip == 0) {
-					// 実固有値
+					// real eigenvalue
 					wk[ki + n - 1] = T(1);
 					for (int k = 1; k <= ki - 1; k++) {
 						wk[k + n - 1] = -Tf[(k - 1) + LT * (ki - 1)];
@@ -1149,7 +1170,7 @@ inline int ttrevc(const char side, const char howmny, const int n, const T* Tf, 
 					}
 				}
 				else {
-					// 複素共役対
+					// complex conjugate pair
 					if (tlapack_detail::tabs(Tf[(ki - 2) + LT * (ki - 1)]) >= tlapack_detail::tabs(Tf[(ki - 1) + LT * (ki - 2)])) {
 						wk[ki + n - 2] = T(1);
 						wk[ki + n2 - 1] = wi / Tf[(ki - 2) + LT * (ki - 1)];
@@ -1290,7 +1311,7 @@ inline int ttrevc(const char side, const char howmny, const int n, const T* Tf, 
 				}
 				const T smin = std::max(ulp * (tlapack_detail::tabs(wr) + tlapack_detail::tabs(wi)), smlnum);
 				if (ip == 0) {
-					// 実固有値
+					// real eigenvalue
 					wk[ki + n - 1] = T(1);
 					for (int k = ki + 1; k <= n; k++) {
 						wk[k + n - 1] = -Tf[(ki - 1) + LT * (k - 1)];
@@ -1369,7 +1390,7 @@ inline int ttrevc(const char side, const char howmny, const int n, const T* Tf, 
 					}
 				}
 				else {
-					// 複素共役対
+					// complex conjugate pair
 					if (tlapack_detail::tabs(Tf[(ki - 1) + LT * ki]) >= tlapack_detail::tabs(Tf[ki + LT * (ki - 1)])) {
 						wk[ki + n - 1] = wi / Tf[(ki - 1) + LT * ki];
 						wk[ki + n2] = T(1);
@@ -1505,13 +1526,16 @@ inline int ttrevc(const char side, const char howmny, const int n, const T* Tf, 
 	return 0;
 }
 
-// 非対称行列の固有値・固有 vector (driver)
-// jobvl/jobvr: 'V' 計算する / 'N' しない．固有値は wr + i*wi (複素対は連続して
-// wi[k] > 0, wi[k+1] < 0)．複素対の固有 vector は VL/VR の連続 2 列に
-// (実部, 虚部) で格納される (LAPACK と同じ)．
+// Eigenvalues and eigenvectors of a nonsymmetric matrix (driver)
+// jobvl/jobvr: 'V' compute / 'N' do not compute. The eigenvalues are wr + i*wi (a complex pair appears consecutively with
+// wi[k] > 0, wi[k+1] < 0). The eigenvectors of a complex pair are stored in two consecutive columns of VL/VR as
+// (real part, imaginary part) (same as LAPACK).
 template <typename T>
 inline int tgeev(const char jobvl, const char jobvr, const int n, T* A, const int lda,
 	T* wr, T* wi, T* VL, const int ldvl, T* VR, const int ldvr) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::geev(jobvl, jobvr, n, A, lda, wr, wi, VL, ldvl, VR, ldvr);
+	}
 	namespace detail = tlapack_detail;
 	const bool wantvl = detail::option_is(jobvl, 'V');
 	const bool wantvr = detail::option_is(jobvr, 'V');

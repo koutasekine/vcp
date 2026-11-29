@@ -32,11 +32,11 @@
 #ifndef VBLAS_RDBLAS_COMMON_HPP
 #define VBLAS_RDBLAS_COMMON_HPP
 
-// rdblas (丸めモード指定付き double BLAS) の共通基盤．
-// - rounding_mode の規約は rmatmul と同じ: 1 上向き，-1 下向き，それ以外は最近点
-// - 丸めモードの変更は「呼び出した thread と OpenMP の各 worker thread」の
-//   両方で行い，計算終了後はそれぞれの thread が計算前のモードへ復元する
-//   (RoundingGuard による RAII)
+// Common foundation of rdblas (double BLAS with a specified rounding mode).
+// - The convention of rounding_mode is the same as in rmatmul: 1 upward, -1 downward, otherwise to nearest
+// - The rounding mode is changed in both "the calling thread and each OpenMP worker thread",
+//   and after the computation each thread restores the mode it had before the computation
+//   (RAII by RoundingGuard)
 
 #include <algorithm>
 #include <cfenv>
@@ -44,8 +44,9 @@
 #include <cstddef>
 #include <cstdlib>
 #include <stdexcept>
+#include <vcp/error.hpp>
 
-#include <omp.h>
+#include "rdblas_omp.hpp"
 
 #include "rmatmul_common.hpp"
 
@@ -55,14 +56,14 @@ namespace vblas_rdblas_detail {
 
 inline void rdblas_error(const char* message) {
 #if defined(__cpp_exceptions) || defined(__EXCEPTIONS)
-	throw std::invalid_argument(message);
+	vcp::throw_error<vcp::invalid_argument>(message);
 #else
 	(void)message;
 	std::abort();
 #endif
 }
 
-// rounding_mode: 1 上向き，-1 下向き，それ以外は最近点 (rmatmul と同じ規約)
+// rounding_mode: 1 upward, -1 downward, otherwise to nearest (the same convention as rmatmul)
 inline int fe_rounding(const int rounding_mode) {
 	if (rounding_mode == 1) {
 		return FE_UPWARD;
@@ -73,10 +74,10 @@ inline int fe_rounding(const int rounding_mode) {
 	return FE_TONEAREST;
 }
 
-// 現在の thread の丸めモードを構築時に保存して fe_mode に変更し，
-// 破棄時に保存しておいたモードへ復元する．
-// OpenMP parallel region の内側で構築すれば，丸めモードは thread 毎の状態
-// なので，全 worker thread について保存・変更・復元が行われる．
+// Saves the rounding mode of the current thread on construction and changes it to fe_mode, and
+// restores the saved mode on destruction.
+// If it is constructed inside an OpenMP parallel region, the rounding mode is a per-thread state,
+// so the save, change and restore are done for every worker thread.
 class RoundingGuard {
 public:
 	explicit RoundingGuard(const int fe_mode) : previous_(vblas_rmatmul_common_detail::get_rounding_mode()) {
@@ -92,17 +93,17 @@ private:
 	RoundingGuard& operator=(const RoundingGuard&);
 };
 
-// BLAS の option 文字比較 (lsame 相当，target は大文字で渡す)
+// Comparison of a BLAS option character (the equivalent of lsame; target is passed in upper case)
 inline bool option_is(const char option, const char target) {
 	return option == target || option == target + ('a' - 'A');
 }
 
-// 増分 incx の vector の先頭 index (BLAS の負増分規約)
+// Leading index of a vector with increment incx (the BLAS convention for negative increments)
 inline int vec_start(const int n, const int inc) {
 	return inc > 0 ? 0 : (n - 1) * (-inc);
 }
 
-// O(N) ~ O(N^2) 演算用の thread 数 (演算量 flops に応じて制限)
+// Number of threads for O(N) ~ O(N^2) operations (limited according to the operation count flops)
 inline int threads_for_flops(const double flops) {
 	namespace common = vblas_rmatmul_common_detail;
 	const common::CpuInfo& info = common::cpu_info();
@@ -116,15 +117,17 @@ inline int threads_for_flops(const double flops) {
 	return std::max(1, std::min(max_threads, static_cast<int>(flops / 4.0e5) + 1));
 }
 
-// C(m x n, ldc 付き) := beta*C．beta==0 は exact な 0 埋め (BLAS 規約: C は読まない)，
-// beta==1 は何もしない．乗算は fe_mode の丸めで実行する．
+// C(m x n, with ldc) := beta*C. beta==0 is an exact zero fill (BLAS convention: C is not read),
+// beta==1 does nothing. The multiplications are executed with the rounding of fe_mode.
 inline void scale_matrix(const int m, const int n, const double beta, double* C, const int ldc, const int fe_mode) {
 	if (m <= 0 || n <= 0 || beta == 1.0) {
 		return;
 	}
 	const int threads = threads_for_flops(static_cast<double>(m) * n);
 	if (beta == 0.0) {
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel for schedule(static) num_threads(threads)
+#endif
 		for (int j = 0; j < n; j++) {
 			double* c = C + static_cast<std::size_t>(ldc) * j;
 			for (int i = 0; i < m; i++) {
@@ -133,10 +136,14 @@ inline void scale_matrix(const int m, const int n, const double beta, double* C,
 		}
 		return;
 	}
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel num_threads(threads)
+#endif
 	{
 		RoundingGuard guard(fe_mode);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp for schedule(static)
+#endif
 		for (int j = 0; j < n; j++) {
 			double* c = C + static_cast<std::size_t>(ldc) * j;
 			for (int i = 0; i < m; i++) {
@@ -146,9 +153,9 @@ inline void scale_matrix(const int m, const int n, const double beta, double* C,
 	}
 }
 
-// C(m x n, ldc 付き) := alpha*T + beta*C．T は m x n の連続格納．
-// 各要素は t1 = alpha*T(i,j) (1 丸め)，C(i,j) = fma(beta, C(i,j), t1) (1 丸め) で
-// 全演算を fe_mode の丸めで実行する．beta==0 のとき C は読まない (BLAS 規約)．
+// C(m x n, with ldc) := alpha*T + beta*C. T is stored contiguously as m x n.
+// Each entry is t1 = alpha*T(i,j) (1 rounding), C(i,j) = fma(beta, C(i,j), t1) (1 rounding), and
+// all operations are executed with the rounding of fe_mode. When beta==0, C is not read (BLAS convention).
 inline void apply_alpha_beta(
 	const int m,
 	const int n,
@@ -163,10 +170,14 @@ inline void apply_alpha_beta(
 		return;
 	}
 	const int threads = threads_for_flops(2.0 * m * n);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel num_threads(threads)
+#endif
 	{
 		RoundingGuard guard(fe_mode);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp for schedule(static)
+#endif
 		for (int j = 0; j < n; j++) {
 			const double* t = T + static_cast<std::size_t>(m) * j;
 			double* c = C + static_cast<std::size_t>(ldc) * j;
@@ -196,10 +207,12 @@ inline void apply_alpha_beta(
 	}
 }
 
-// dst(m x n 連続) := src(m x n, ld 付き)．FP 演算なしの copy．
+// dst(m x n contiguous) := src(m x n, with ld). A copy without FP operations.
 inline void pack_no_trans(const int m, const int n, const double* src, const int ld, double* dst) {
 	const int threads = threads_for_flops(static_cast<double>(m) * n);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel for schedule(static) num_threads(threads)
+#endif
 	for (int j = 0; j < n; j++) {
 		const double* s = src + static_cast<std::size_t>(ld) * j;
 		double* d = dst + static_cast<std::size_t>(m) * j;
@@ -209,13 +222,15 @@ inline void pack_no_trans(const int m, const int n, const double* src, const int
 	}
 }
 
-// dst(m x n 連続) := src(n x m, ld 付き)^T．FP 演算なしの blocked transpose copy．
+// dst(m x n contiguous) := src(n x m, with ld)^T. A blocked transpose copy without FP operations.
 inline void pack_trans(const int m, const int n, const double* src, const int ld, double* dst) {
 	const int TB = 64;
 	const int jblocks = (n + TB - 1) / TB;
 	const int iblocks = (m + TB - 1) / TB;
 	const int threads = threads_for_flops(static_cast<double>(m) * n);
+#if VCP_RDBLAS_USE_OPENMP
 #pragma omp parallel for collapse(2) schedule(static) num_threads(threads)
+#endif
 	for (int jb = 0; jb < jblocks; jb++) {
 		for (int ib = 0; ib < iblocks; ib++) {
 			const int j0 = jb * TB;
@@ -231,6 +246,19 @@ inline void pack_trans(const int m, const int n, const double* src, const int ld
 			}
 		}
 	}
+}
+
+// Convert the current rounding mode to the rounding_mode of rdblas / rdlapack
+// (FE_DOWNWARD -> -1, FE_UPWARD -> 1, otherwise -> 0)
+inline int current_rounding_mode() {
+	const int mode = vblas_rmatmul_common_detail::get_rounding_mode();
+	if (mode == FE_DOWNWARD) {
+		return -1;
+	}
+	if (mode == FE_UPWARD) {
+		return 1;
+	}
+	return 0;
 }
 
 } // namespace vblas_rdblas_detail

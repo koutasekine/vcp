@@ -47,14 +47,14 @@
 #ifndef VBLAS_RDLAPACK_SVD_HPP
 #define VBLAS_RDLAPACK_SVD_HPP
 
-// 特異値分解 (丸めモード指定付き)．
-// reference LAPACK 3.12.1 の dgebd2/dlabrd/dgebrd/dorgbr/dormbr/dbdsqr を移植．
+// Singular value decomposition (with a specified rounding mode).
+// Ported from dgebd2/dlabrd/dgebrd/dorgbr/dormbr/dbdsqr of reference LAPACK 3.12.1.
 //
-// reference からの変更点 (ドキュメントにも記載):
-// - rdbdsqr は特異値のみ (ncvt = nru = ncc = 0) の場合も dlasq1 (dqds) ではなく
-//   QR 反復で計算する (dlasq 系は移植していない．結果の意味は同じ)．
-// - rdgesvd は基本経路 (A を直接二重対角化) のみで，m >> n / n >> m 用の
-//   QR/LQ 前処理経路 (mnthr 分岐) は持たない．結果は同等で演算量のみ異なる．
+// Changes from the reference (also described in the documentation):
+// - rdbdsqr computes by QR iteration, not dlasq1 (dqds), even in the singular-values-only case (ncvt = nru = ncc = 0)
+//   (the dlasq family is not ported; the meaning of the result is the same).
+// - rdgesvd has only the basic path (direct bidiagonal reduction of A) and does not have the
+//   QR/LQ preprocessing path (mnthr branch) for m >> n / n >> m. The result is equivalent and only the operation count differs.
 
 #include "rdlapack_eig.hpp"
 
@@ -62,7 +62,7 @@
 
 namespace vcp {
 
-// 二重対角化 (unblocked): A = Q * B * P^T
+// Bidiagonal reduction (unblocked): A = Q * B * P^T
 inline int rdgebd2(const int m, const int n, double* A, const int lda,
 	double* d, double* e, double* tauq, double* taup, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -106,7 +106,7 @@ inline int rdgebd2(const int m, const int n, double* A, const int lda,
 	return 0;
 }
 
-// 二重対角化の先頭 nb 段 (blocked 用 panel, X/Y は更新行列)
+// Leading nb steps of the bidiagonal reduction (panel for the blocked version, X/Y are the update matrices)
 inline void rdlabrd(const int m, const int n, const int nb, double* A, const int lda,
 	double* d, double* e, double* tauq, double* taup,
 	double* X, const int ldx, double* Y, const int ldy, const int rounding_mode) {
@@ -197,7 +197,7 @@ inline void rdlabrd(const int m, const int n, const int nb, double* A, const int
 	}
 }
 
-// 二重対角化 (blocked)
+// Bidiagonal reduction (blocked)
 inline int rdgebrd(const int m, const int n, double* A, const int lda,
 	double* d, double* e, double* tauq, double* taup, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -246,7 +246,7 @@ inline int rdgebrd(const int m, const int n, double* A, const int lda,
 	return 0;
 }
 
-// rdgebrd の Q ('Q') または P^T ('P') の生成
+// Generate Q ('Q') or P^T ('P') of rdgebrd
 inline int rdorgbr(const char vect, const int m, const int n, const int k,
 	double* A, const int lda, const double* tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -307,7 +307,7 @@ inline int rdorgbr(const char vect, const int m, const int n, const int k,
 	return 0;
 }
 
-// rdgebrd の Q ('Q') または P^T ('P') の適用
+// Apply Q ('Q') or P^T ('P') of rdgebrd
 inline int rdormbr(const char vect, const char side, const char trans, const int m, const int n, const int k,
 	const double* A, const int lda, const double* tau, double* C, const int ldc, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -352,9 +352,9 @@ inline int rdormbr(const char vect, const char side, const char trans, const int
 	return 0;
 }
 
-// 二重対角行列の SVD (implicit QR / 0-shift QR)．
-// d, e は 1-based の Fortran 流 index で記述 (access は [idx-1])．
-// 注: 特異値のみの場合も dlasq1 ではなく QR 反復を使う (reference との相違)．
+// SVD of a bidiagonal matrix (implicit QR / 0-shift QR).
+// d, e are written with 1-based Fortran-style indices (access is [idx-1]).
+// Note: QR iteration, not dlasq1, is used even in the singular-values-only case (difference from the reference).
 inline int rdbdsqr(const char uplo, const int n, const int ncvt, const int nru, const int ncc,
 	double* d, double* e, double* VT, const int ldvt, double* U, const int ldu,
 	double* C, const int ldc, const int rounding_mode) {
@@ -385,12 +385,12 @@ inline int rdbdsqr(const char uplo, const int n, const int ncvt, const int nru, 
 		const int nm12 = nm1 + nm1;
 		const int nm13 = nm12 + nm1;
 		std::vector<double> work(static_cast<std::size_t>(4) * n);
-		double* wk = work.data(); // wk[X-1] が Fortran の WORK(X)
+		double* wk = work.data(); // wk[X-1] is Fortran WORK(X)
 		int idir = 0;
 		const double eps = DBL_EPSILON;
 		const double unfl = DBL_MIN;
 		if (lower) {
-			// 下二重対角を回転で上二重対角へ変換
+			// Transform lower bidiagonal to upper bidiagonal by rotations
 			for (int i = 1; i <= n - 1; i++) {
 				double cs, sn, r;
 				rdlartg(d[i - 1], e[i - 1], cs, sn, r, rm);
@@ -449,7 +449,7 @@ inline int rdbdsqr(const char uplo, const int n, const int ncvt, const int nru, 
 			iter -= n;
 			iterdivn++;
 			if (iterdivn >= maxitdivn) {
-				// 収束失敗
+				// failure to converge
 				for (int i = 1; i <= n - 1; i++) {
 					if (e[i - 1] != 0.0) {
 						info++;
@@ -484,7 +484,7 @@ inline int rdbdsqr(const char uplo, const int n, const int ncvt, const int nru, 
 		}
 		ll = ll + 1;
 		if (ll == m - 1) {
-			// 2x2 block は直接 SVD
+			// A 2x2 block is handled by a direct SVD
 			double sigmn, sigmx, sinr, cosr, sinl, cosl;
 			rdlasv2(d[m - 2], e[m - 2], d[m - 1], sigmn, sigmx, sinr, cosr, sinl, cosl, rm);
 			d[m - 2] = sigmx;
@@ -564,7 +564,7 @@ inline int rdbdsqr(const char uplo, const int n, const int ncvt, const int nru, 
 			}
 			iter += m - ll;
 			if (shift == 0.0) {
-				// 0-shift QR (高精度)
+				// 0-shift QR (high accuracy)
 				if (idir == 1) {
 					double cs = 1.0;
 					double oldcs = 1.0;
@@ -629,7 +629,7 @@ inline int rdbdsqr(const char uplo, const int n, const int ncvt, const int nru, 
 				}
 			}
 			else {
-				// shift 付き implicit QR
+				// implicit QR with shift
 				if (idir == 1) {
 					double f = (std::fabs(d[ll - 1]) - shift) *
 						(detail::f_sign(1.0, d[ll - 1]) + shift / d[ll - 1]);
@@ -718,7 +718,7 @@ inline int rdbdsqr(const char uplo, const int n, const int ncvt, const int nru, 
 	}
 
 L160:
-	// 特異値を正にして降順に sort
+	// Make the singular values positive and sort them in descending order
 	for (int i = 1; i <= n; i++) {
 		if (d[i - 1] < 0.0) {
 			d[i - 1] = -d[i - 1];
@@ -753,10 +753,10 @@ L160:
 	return info;
 }
 
-// 特異値分解 A = U * S * V^T (driver)
-// jobu/jobvt: 'A' 全列, 'S' min(m,n) 列, 'O' A に上書き, 'N' 計算しない
-// (jobu と jobvt を同時に 'O' にはできない)
-// 注: reference の m >> n 用 QR 前処理経路は持たない基本経路のみの実装．
+// Singular value decomposition A = U * S * V^T (driver)
+// jobu/jobvt: 'A' all columns, 'S' min(m,n) columns, 'O' overwrite A, 'N' do not compute
+// (jobu and jobvt cannot both be 'O')
+// Note: implementation with the basic path only, without the QR preprocessing path of the reference for m >> n.
 inline int rdgesvd(const char jobu, const char jobvt, const int m, const int n,
 	double* A, const int lda, double* s, double* U, const int ldu,
 	double* VT, const int ldvt, const int rounding_mode) {
@@ -785,7 +785,7 @@ inline int rdgesvd(const char jobu, const char jobvt, const int m, const int n,
 	detail::RoundingGuard guard(detail::fe_rounding(rounding_mode));
 	const int rm = rounding_mode;
 	const std::size_t L = static_cast<std::size_t>(lda);
-	// scaling (dgesvd と同じ)
+	// scaling (same as dgesvd)
 	const double eps = DBL_EPSILON * 0.5;
 	const double smlnum = std::sqrt(DBL_MIN) / eps;
 	const double bignum = 1.0 / smlnum;
@@ -799,13 +799,13 @@ inline int rdgesvd(const char jobu, const char jobvt, const int m, const int n,
 		iscale = 2;
 		rdlascl('G', 0, 0, anrm, bignum, m, n, A, lda, rm);
 	}
-	// 二重対角化
+	// Bidiagonal reduction
 	std::vector<double> d(static_cast<std::size_t>(minmn));
 	std::vector<double> e(static_cast<std::size_t>(std::max(1, minmn)));
 	std::vector<double> tauq(static_cast<std::size_t>(minmn));
 	std::vector<double> taup(static_cast<std::size_t>(minmn));
 	rdgebrd(m, n, A, lda, d.data(), e.data(), tauq.data(), taup.data(), rm);
-	// U の構築
+	// Build U
 	const bool wantu = wntua || wntus || wntuo;
 	const bool wantvt = wntva || wntvs || wntvo;
 	std::vector<double> ubuf, vbuf;
@@ -835,7 +835,7 @@ inline int rdgesvd(const char jobu, const char jobvt, const int m, const int n,
 		dlacpy('U', minmn, n, A, lda, Vmat, ldvmat);
 		rdorgbr('P', nrvt, n, m, Vmat, ldvmat, taup.data(), rm);
 	}
-	// 二重対角 SVD
+	// Bidiagonal SVD
 	const char bduplo = (m >= n) ? 'U' : 'L';
 	double dummy = 0.0;
 	const int info = rdbdsqr(bduplo, minmn, wantvt ? n : 0, wantu ? m : 0, 0,
@@ -844,14 +844,14 @@ inline int rdgesvd(const char jobu, const char jobvt, const int m, const int n,
 	for (int i = 0; i < minmn; i++) {
 		s[i] = d[i];
 	}
-	// 'O' の書き戻し
+	// Write back for 'O'
 	if (wntuo) {
 		dlacpy('A', m, minmn, Umat, ldumat, A, lda);
 	}
 	if (wntvo) {
 		dlacpy('A', minmn, n, Vmat, ldvmat, A, lda);
 	}
-	// scaling を戻す
+	// Undo the scaling
 	if (iscale == 1) {
 		rdlascl('G', 0, 0, smlnum, anrm, minmn, 1, s, minmn, rm);
 		if (info != 0) {

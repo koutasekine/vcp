@@ -47,14 +47,14 @@
 #ifndef VBLAS_RDLAPACK_SY_HPP
 #define VBLAS_RDLAPACK_SY_HPP
 
-// 対称不定値 (Bunch-Kaufman) と一般化対称固有値問題 (丸めモード指定付き)．
-// reference LAPACK 3.12.1 の dsytf2/dlasyf/dsytrf/dsytrs/dsysv/
-// dsygs2/dsygst/dsygv を移植．
+// Symmetric indefinite (Bunch-Kaufman) and generalized symmetric eigenvalue problem (with a specified rounding mode).
+// Ported from dsytf2/dlasyf/dsytrf/dsytrs/dsysv/
+// dsygs2/dsygst/dsygv of reference LAPACK 3.12.1.
 //
-// - rdsytf2/rdsytrf の ipiv は LAPACK と同じ 1-based (2x2 block は負値) (注意)．
-// - rdlasyf の GEMMTR (三角部分のみの GEMM, LAPACK 3.12 で導入) は
-//   LAPACK 3.11 の dlasyf と同じ blocked 更新 (gemv + gemm) で代替している．
-// - rdsysv は dsytrs2 ではなく常に rdsytrs を使う．
+// - ipiv of rdsytf2/rdsytrf is 1-based as in LAPACK (negative for a 2x2 block) (note).
+// - GEMMTR (GEMM for the triangular part only, introduced in LAPACK 3.12) in rdlasyf is
+//   replaced by the same blocked update (gemv + gemm) as dlasyf of LAPACK 3.11.
+// - rdsysv always uses rdsytrs, not dsytrs2.
 
 #include "rdlapack_geev.hpp"
 
@@ -62,7 +62,7 @@
 
 namespace vcp {
 
-// Bunch-Kaufman 分解 (unblocked)．ipiv は 1-based 符号付き
+// Bunch-Kaufman factorization (unblocked). ipiv is 1-based and signed
 inline int rdsytf2(const char uplo, const int n, double* A, const int lda, int* ipiv, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
@@ -260,7 +260,7 @@ inline int rdsytf2(const char uplo, const int n, double* A, const int lda, int* 
 	return info;
 }
 
-// Bunch-Kaufman 分解の panel (blocked 用)．kb に処理済み列数を返す
+// Panel of the Bunch-Kaufman factorization (for the blocked version). The number of processed columns is returned in kb
 inline int rdlasyf(const char uplo, const int n, const int nb, int& kb, double* A, const int lda,
 	int* ipiv, double* W, const int ldw, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -373,7 +373,7 @@ inline int rdlasyf(const char uplo, const int n, const int nb, int& kb, double* 
 			}
 			k -= kstep;
 		}
-		// A(1:k, 1:k) の上三角を A11 := A11 - U12*W^T で更新 (GEMMTR 相当)
+		// Update the upper triangle of A(1:k, 1:k) by A11 := A11 - U12*W^T (equivalent of GEMMTR)
 		for (int j = ((k - 1) / nb) * nb + 1; j >= 1; j -= nb) {
 			const int jb = std::min(nb, k - j + 1);
 			for (int jj = j; jj <= j + jb - 1; jj++) {
@@ -385,7 +385,7 @@ inline int rdlasyf(const char uplo, const int n, const int nb, int& kb, double* 
 					W + (j - 1) + LW * kw, ldw, 1.0, A + L * (j - 1), lda, rm);
 			}
 		}
-		// 部分的に行った交換を戻す
+		// Undo the interchanges that were partially done
 		{
 			int j = k + 1;
 			do {
@@ -501,7 +501,7 @@ inline int rdlasyf(const char uplo, const int n, const int nb, int& kb, double* 
 			}
 			k += kstep;
 		}
-		// A(k:n, k:n) の下三角を A22 := A22 - L21*W^T で更新 (GEMMTR 相当)
+		// Update the lower triangle of A(k:n, k:n) by A22 := A22 - L21*W^T (equivalent of GEMMTR)
 		for (int j = k; j <= n; j += nb) {
 			const int jb = std::min(nb, n - j + 1);
 			for (int jj = j; jj <= j + jb - 1; jj++) {
@@ -513,7 +513,7 @@ inline int rdlasyf(const char uplo, const int n, const int nb, int& kb, double* 
 					W + (j - 1), ldw, 1.0, A + (j + jb - 1) + L * (j - 1), lda, rm);
 			}
 		}
-		// 部分的に行った交換を戻す
+		// Undo the interchanges that were partially done
 		{
 			int j = k - 1;
 			while (j >= 1) {
@@ -537,7 +537,7 @@ inline int rdlasyf(const char uplo, const int n, const int nb, int& kb, double* 
 	return info;
 }
 
-// Bunch-Kaufman 分解 (blocked)．ipiv は 1-based 符号付き
+// Bunch-Kaufman factorization (blocked). ipiv is 1-based and signed
 inline int rdsytrf(const char uplo, const int n, double* A, const int lda, int* ipiv, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
@@ -608,7 +608,7 @@ inline int rdsytrf(const char uplo, const int n, double* A, const int lda, int* 
 	return info;
 }
 
-// Bunch-Kaufman 分解を使った連立一次方程式の求解
+// Solve a system of linear equations using the Bunch-Kaufman factorization
 inline int rdsytrs(const char uplo, const int n, const int nrhs, const double* A, const int lda,
 	const int* ipiv, double* B, const int ldb, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -627,7 +627,7 @@ inline int rdsytrs(const char uplo, const int n, const int nrhs, const double* A
 	const std::size_t L = static_cast<std::size_t>(lda);
 	const std::size_t LB = static_cast<std::size_t>(ldb);
 	if (upper) {
-		// B := U^-T D^-1 U^-1 B (後退方向 → 前進方向)
+		// B := U^-T D^-1 U^-1 B (backward direction -> forward direction)
 		int k = n;
 		while (k >= 1) {
 			if (ipiv[k - 1] > 0) {
@@ -749,7 +749,7 @@ inline int rdsytrs(const char uplo, const int n, const int nrhs, const double* A
 	return 0;
 }
 
-// 対称不定値の連立一次方程式 A*X = B の求解 (driver)
+// Solve the symmetric indefinite system of linear equations A*X = B (driver)
 inline int rdsysv(const char uplo, const int n, const int nrhs, double* A, const int lda,
 	int* ipiv, double* B, const int ldb, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -766,8 +766,8 @@ inline int rdsysv(const char uplo, const int n, const int nrhs, double* A, const
 	return info;
 }
 
-// 一般化対称固有値問題の標準形への変換 (unblocked)
-// itype = 1: A := inv(U^T)*A*inv(U) など, 2/3: A := U*A*U^T など (B は rdpotrf 済み)
+// Reduction of a generalized symmetric eigenvalue problem to standard form (unblocked)
+// itype = 1: A := inv(U^T)*A*inv(U) etc., 2/3: A := U*A*U^T etc. (B has been factored by rdpotrf)
 inline int rdsygs2(const int itype, const char uplo, const int n, double* A, const int lda,
 	const double* B, const int ldb, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -852,7 +852,7 @@ inline int rdsygs2(const int itype, const char uplo, const int n, double* A, con
 	return 0;
 }
 
-// 一般化対称固有値問題の標準形への変換 (blocked)
+// Reduction of a generalized symmetric eigenvalue problem to standard form (blocked)
 inline int rdsygst(const int itype, const char uplo, const int n, double* A, const int lda,
 	const double* B, const int ldb, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -949,8 +949,8 @@ inline int rdsygst(const int itype, const char uplo, const int n, double* A, con
 	return 0;
 }
 
-// 一般化対称固有値問題 A*x = lambda*B*x (itype=1), A*B*x = lambda*x (2),
-// B*A*x = lambda*x (3) の driver (B は対称正定値，上書きされる)
+// Driver for the generalized symmetric eigenvalue problem A*x = lambda*B*x (itype=1), A*B*x = lambda*x (2),
+// B*A*x = lambda*x (3) (B is symmetric positive definite and is overwritten)
 inline int rdsygv(const int itype, const char jobz, const char uplo, const int n,
 	double* A, const int lda, double* B, const int ldb, double* w, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;

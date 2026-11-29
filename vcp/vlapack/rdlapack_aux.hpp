@@ -47,10 +47,10 @@
 #ifndef VBLAS_RDLAPACK_AUX_HPP
 #define VBLAS_RDLAPACK_AUX_HPP
 
-// LAPACK 補助 routine (丸めモード指定付き)．reference LAPACK 3.12.1 からの移植．
-// FP 演算を含む routine は rd 接頭辞 + 末尾引数 rounding_mode．
-// FP 演算を含まない routine (dlaset, dlacpy, dlaswp, dlasrt, iladlr, iladlc) は
-// LAPACK と同名 (rounding_mode なし)．index は 0-based．
+// LAPACK auxiliary routines (with a specified rounding mode). Ported from reference LAPACK 3.12.1.
+// Routines that contain FP operations have the rd prefix + the last argument rounding_mode.
+// Routines that contain no FP operations (dlaset, dlacpy, dlaswp, dlasrt, iladlr, iladlc)
+// have the same names as in LAPACK (no rounding_mode). Indices are 0-based.
 
 #include <algorithm>
 #include <functional>
@@ -59,11 +59,11 @@
 
 #pragma STDC FENV_ACCESS ON
 
-// ---- 演算なし ----
+// ---- no arithmetic ----
 
 namespace vcp {
 
-// 末尾の zero 行を除いた行数 (A の非 zero 要素を含む最終行 + 1)
+// Number of rows excluding trailing zero rows (last row containing a nonzero entry of A, + 1)
 inline int iladlr(const int m, const int n, const double* A, const int lda) {
 	if (m == 0) {
 		return 0;
@@ -82,7 +82,7 @@ inline int iladlr(const int m, const int n, const double* A, const int lda) {
 	return result;
 }
 
-// 末尾の zero 列を除いた列数
+// Number of columns excluding trailing zero columns
 inline int iladlc(const int m, const int n, const double* A, const int lda) {
 	if (n == 0) {
 		return 0;
@@ -101,8 +101,8 @@ inline int iladlc(const int m, const int n, const double* A, const int lda) {
 	return 0;
 }
 
-// A の off-diagonal を alpha，diagonal を beta に設定 (uplo: 'U' 上三角のみ /
-// 'L' 下三角のみ / その他 全体)
+// Set the off-diagonal of A to alpha and the diagonal to beta (uplo: 'U' upper triangular only /
+// 'L' lower triangular only / otherwise the whole matrix)
 inline void dlaset(const char uplo, const int m, const int n, const double alpha, const double beta, double* A, const int lda) {
 	namespace detail = vblas_rdlapack_detail;
 	if (detail::option_is(uplo, 'U')) {
@@ -131,7 +131,7 @@ inline void dlaset(const char uplo, const int m, const int n, const double alpha
 	}
 }
 
-// B := A (uplo: 'U' 上三角 / 'L' 下三角 / その他 全体)
+// B := A (uplo: 'U' upper triangular / 'L' lower triangular / otherwise the whole matrix)
 inline void dlacpy(const char uplo, const int m, const int n, const double* A, const int lda, double* B, const int ldb) {
 	namespace detail = vblas_rdlapack_detail;
 	if (detail::option_is(uplo, 'U')) {
@@ -157,8 +157,8 @@ inline void dlacpy(const char uplo, const int m, const int n, const double* A, c
 	}
 }
 
-// 行交換: i = k1, ..., k2-1 (0-based 半開区間) について A の行 i と行 ipiv[i] を
-// 交換する (incx = 1: 昇順, incx = -1: 降順)．ipiv は 0-based．
+// Row interchanges: for i = k1, ..., k2-1 (0-based half-open interval), interchange row i of A with row ipiv[i]
+// (incx = 1: ascending order, incx = -1: descending order). ipiv is 0-based.
 inline void dlaswp(const int n, double* A, const int lda, const int k1, const int k2, const int* ipiv, const int incx) {
 	if (n <= 0) {
 		return;
@@ -191,7 +191,7 @@ inline void dlaswp(const int n, double* A, const int lda, const int k1, const in
 	}
 }
 
-// d を昇順 ('I') または降順 ('D') に sort (比較のみで丸め誤差なし)
+// Sort d in ascending ('I') or descending ('D') order (comparisons only, no rounding error)
 inline void dlasrt(const char id, const int n, double* d) {
 	namespace detail = vblas_rdlapack_detail;
 	if (n < 0) {
@@ -208,9 +208,9 @@ inline void dlasrt(const char id, const int n, double* d) {
 	}
 }
 
-// ---- 演算あり (rd 接頭辞 + rounding_mode) ----
+// ---- with arithmetic (rd prefix + rounding_mode) ----
 
-// scaled sum of squares: scale^2*sumsq += sum x_i^2 (overflow/underflow 回避付き)
+// scaled sum of squares: scale^2*sumsq += sum x_i^2 (avoiding overflow/underflow)
 inline void rdlassq(const int n, const double* x, const int incx, double& scale, double& sumsq, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (std::isnan(scale) || std::isnan(sumsq)) {
@@ -316,7 +316,7 @@ inline void rdlassq(const int n, const double* x, const int incx, double& scale,
 	}
 }
 
-// sqrt(x^2 + y^2) (overflow 回避付き)
+// sqrt(x^2 + y^2) (avoiding overflow)
 inline double rdlapy2(const double x, const double y, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (std::isnan(x)) {
@@ -336,7 +336,7 @@ inline double rdlapy2(const double x, const double y, const int rounding_mode) {
 	return w * std::sqrt(1.0 + (z / w) * (z / w));
 }
 
-// sqrt(x^2 + y^2 + z^2) (overflow 回避付き)
+// sqrt(x^2 + y^2 + z^2) (avoiding overflow)
 inline double rdlapy3(const double x, const double y, const double z, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	detail::RoundingGuard guard(detail::fe_rounding(rounding_mode));
@@ -376,7 +376,7 @@ inline void dladiv1(const double a, const double b, const double c, const double
 
 namespace vcp {
 
-// 複素数除算 p + iq := (a + ib) / (c + id) (overflow 回避付き, Baudin-Smith)
+// Complex division p + iq := (a + ib) / (c + id) (avoiding overflow, Baudin-Smith)
 inline void rdladiv(const double a, const double b, const double c, const double d, double& p, double& q, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	detail::RoundingGuard guard(detail::fe_rounding(rounding_mode));
@@ -422,7 +422,7 @@ inline void rdladiv(const double a, const double b, const double c, const double
 	q = q * s;
 }
 
-// Givens 回転の生成: [c s; -s c]^T [f; g] = [r; 0]
+// Generate a Givens rotation: [c s; -s c]^T [f; g] = [r; 0]
 inline void rdlartg(const double f, const double g, double& cs, double& sn, double& r, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	detail::RoundingGuard guard(detail::fe_rounding(rounding_mode));
@@ -460,7 +460,7 @@ inline void rdlartg(const double f, const double g, double& cs, double& sn, doub
 	}
 }
 
-// 対称 2x2 行列 [a b; b c] の固有値 (rt1 >= rt2)
+// Eigenvalues of a symmetric 2x2 matrix [a b; b c] (rt1 >= rt2)
 inline void rdlae2(const double a, const double b, const double c, double& rt1, double& rt2, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	detail::RoundingGuard guard(detail::fe_rounding(rounding_mode));
@@ -502,7 +502,7 @@ inline void rdlae2(const double a, const double b, const double c, double& rt1, 
 	}
 }
 
-// 対称 2x2 行列 [a b; b c] の固有値と固有 vector (回転 cs1, sn1)
+// Eigenvalues and eigenvector of a symmetric 2x2 matrix [a b; b c] (rotation cs1, sn1)
 inline void rdlaev2(const double a, const double b, const double c, double& rt1, double& rt2, double& cs1, double& sn1, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	detail::RoundingGuard guard(detail::fe_rounding(rounding_mode));
@@ -580,7 +580,7 @@ inline void rdlaev2(const double a, const double b, const double c, double& rt1,
 	}
 }
 
-// 2x2 上三角行列 [f g; 0 h] の特異値 (ssmin <= ssmax)
+// Singular values of a 2x2 upper triangular matrix [f g; 0 h] (ssmin <= ssmax)
 inline void rdlas2(const double f, const double g, const double h, double& ssmin, double& ssmax, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	detail::RoundingGuard guard(detail::fe_rounding(rounding_mode));
@@ -628,7 +628,7 @@ inline void rdlas2(const double f, const double g, const double h, double& ssmin
 	}
 }
 
-// 2x2 上三角行列 [f g; 0 h] の SVD (左右の回転付き)
+// SVD of a 2x2 upper triangular matrix [f g; 0 h] (with the left and right rotations)
 inline void rdlasv2(const double f, const double g, const double h,
 	double& ssmin, double& ssmax, double& snr, double& csr, double& snl, double& csl,
 	const int rounding_mode) {
@@ -747,14 +747,14 @@ inline void rdlasv2(const double f, const double g, const double h,
 	ssmin = detail::f_sign(ssmin, tsign * detail::f_sign(1.0, f) * detail::f_sign(1.0, h));
 }
 
-// 2x2 行列 [a b; c d] を実 Schur 標準形へ変換する回転 (cs, sn) と固有値
+// Rotation (cs, sn) that transforms a 2x2 matrix [a b; c d] to real Schur standard form, and the eigenvalues
 inline void rdlanv2(double& a, double& b, double& c, double& d,
 	double& rt1r, double& rt1i, double& rt2r, double& rt2i, double& cs, double& sn,
 	const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	detail::RoundingGuard guard(detail::fe_rounding(rounding_mode));
 	const double eps = DBL_EPSILON;
-	// safmn2 = 2^int(log(safmin/eps)/log(2)/2) = 2^-485 (reference LAPACK と同値)
+	// safmn2 = 2^int(log(safmin/eps)/log(2)/2) = 2^-485 (the same value as reference LAPACK)
 	const double safmn2 = std::ldexp(1.0, -485);
 	const double safmx2 = 1.0 / safmn2;
 	if (c == 0.0) {
@@ -868,9 +868,9 @@ inline void rdlanv2(double& a, double& b, double& c, double& d,
 	}
 }
 
-// A := A * (cto/cfrom) (overflow/underflow を避けて段階的に乗算)
-// type: 'G' 全体, 'L' 下三角, 'U' 上三角, 'H' Hessenberg,
-//       'B' 対称帯下三角格納, 'Q' 対称帯上三角格納, 'Z' 帯 (LU 用)
+// A := A * (cto/cfrom) (multiplied in steps to avoid overflow/underflow)
+// type: 'G' full, 'L' lower triangular, 'U' upper triangular, 'H' Hessenberg,
+//       'B' symmetric band (lower triangular storage), 'Q' symmetric band (upper triangular storage), 'Z' band (for LU)
 inline void rdlascl(const char type, const int kl, const int ku, const double cfrom, const double cto,
 	const int m, const int n, double* A, const int lda, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -919,14 +919,14 @@ inline void rdlascl(const char type, const int kl, const int ku, const double cf
 		double mul;
 		const double cfrom1 = cfromc * smlnum;
 		if (cfrom1 == cfromc) {
-			// cfromc は inf: mul は正規の値
+			// cfromc is inf: mul is the proper value
 			mul = ctoc / cfromc;
 			done = true;
 		}
 		else {
 			const double cto1 = ctoc / bignum;
 			if (cto1 == ctoc) {
-				// ctoc は 0 または inf
+				// ctoc is 0 or inf
 				mul = ctoc;
 				done = true;
 				cfromc = 1.0;
@@ -1010,9 +1010,9 @@ inline void rdlascl(const char type, const int kl, const int ku, const double cf
 	}
 }
 
-// 平面回転列の適用: side='L' で A := P*A, side='R' で A := A*P^T
-// pivot: 'V' 隣接 (i,i+1), 'T' 先頭 (1,i), 'B' 末尾 (i,last)
-// direct: 'F' 前進, 'B' 後退
+// Apply a sequence of plane rotations: A := P*A for side='L', A := A*P^T for side='R'
+// pivot: 'V' adjacent (i,i+1), 'T' top (1,i), 'B' bottom (i,last)
+// direct: 'F' forward, 'B' backward
 inline void rdlasr(const char side, const char pivot, const char direct, const int m, const int n,
 	const double* c, const double* s, double* A, const int lda, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -1139,7 +1139,7 @@ inline void rdlasr(const char side, const char pivot, const char direct, const i
 
 namespace vblas_rdlapack_detail {
 
-// LAPACK の norm 系で使う max 更新 (NaN を伝播させる)
+// max update used in the LAPACK norm routines (propagates NaN)
 inline void norm_max(double& value, const double sum) {
 	if (value < sum || std::isnan(sum)) {
 		value = sum;
@@ -1150,7 +1150,7 @@ inline void norm_max(double& value, const double sum) {
 
 namespace vcp {
 
-// 一般行列の norm ('M' max|a_ij|, '1'/'O' 1-norm, 'I' inf-norm, 'F'/'E' Frobenius)
+// Norm of a general matrix ('M' max|a_ij|, '1'/'O' 1-norm, 'I' inf-norm, 'F'/'E' Frobenius)
 inline double rdlange(const char norm, const int m, const int n, const double* A, const int lda, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (std::min(m, n) == 0) {
@@ -1200,7 +1200,7 @@ inline double rdlange(const char norm, const int m, const int n, const double* A
 	return value;
 }
 
-// 対称行列の norm
+// Norm of a symmetric matrix
 inline double rdlansy(const char norm, const char uplo, const int n, const double* A, const int lda, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (n == 0) {
@@ -1277,7 +1277,7 @@ inline double rdlansy(const char norm, const char uplo, const int n, const doubl
 	return value;
 }
 
-// 対称三重対角行列の norm (d: 対角 n 個, e: 副対角 n-1 個)
+// Norm of a symmetric tridiagonal matrix (d: n diagonal entries, e: n-1 subdiagonal entries)
 inline double rdlanst(const char norm, const int n, const double* d, const double* e, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (n <= 0) {
@@ -1320,7 +1320,7 @@ inline double rdlanst(const char norm, const int n, const double* d, const doubl
 	return value;
 }
 
-// 一般帯行列 (n x n, 帯幅 kl/ku, 帯格納) の norm
+// Norm of a general band matrix (n x n, bandwidths kl/ku, band storage)
 inline double rdlangb(const char norm, const int n, const int kl, const int ku, const double* AB, const int ldab, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (n == 0) {
@@ -1372,7 +1372,7 @@ inline double rdlangb(const char norm, const int n, const int kl, const int ku, 
 	return value;
 }
 
-// 対称帯行列 (帯幅 k, 帯格納) の norm
+// Norm of a symmetric band matrix (bandwidth k, band storage)
 inline double rdlansb(const char norm, const char uplo, const int n, const int k, const double* AB, const int ldab, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (n == 0) {
@@ -1451,8 +1451,8 @@ inline double rdlansb(const char norm, const char uplo, const int n, const int k
 	return value;
 }
 
-// Householder reflector の生成: H * [alpha; x] = [beta; 0]
-// alpha は beta に上書き，x は v(2:n) に上書きされる
+// Generate a Householder reflector: H * [alpha; x] = [beta; 0]
+// alpha is overwritten with beta, and x is overwritten with v(2:n)
 inline void rdlarfg(const int n, double& alpha, double* x, const int incx, double& tau, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	if (n <= 1) {
@@ -1488,7 +1488,7 @@ inline void rdlarfg(const int n, double& alpha, double* x, const int incx, doubl
 	}
 }
 
-// Householder reflector の適用: C := H*C (side='L') または C*H (side='R'),
+// Apply a Householder reflector: C := H*C (side='L') or C*H (side='R'),
 // H = I - tau*v*v^T
 inline void rdlarf(const char side, const int m, const int n, const double* v, const int incv,
 	const double tau, double* C, const int ldc, const int rounding_mode) {
@@ -1525,7 +1525,7 @@ inline void rdlarf(const char side, const int m, const int n, const double* v, c
 	}
 }
 
-// rdlarf の v(1) = 1 を暗黙とする版 (v の先頭要素は参照されない)
+// Version of rdlarf with v(1) = 1 implicit (the first element of v is not referenced)
 inline void rdlarf1f(const char side, const int m, const int n, const double* v, const int incv,
 	const double tau, double* C, const int ldc, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -1576,7 +1576,7 @@ inline void rdlarf1f(const char side, const int m, const int n, const double* v,
 	}
 }
 
-// rdlarf の v(last) = 1 を暗黙とする版 (v の末尾要素は参照されない)
+// Version of rdlarf with v(last) = 1 implicit (the last element of v is not referenced)
 inline void rdlarf1l(const char side, const int m, const int n, const double* v, const int incv,
 	const double tau, double* C, const int ldc, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -1617,8 +1617,8 @@ inline void rdlarf1l(const char side, const int m, const int n, const double* v,
 	}
 	else {
 		if (lastv == firstv) {
-			// H = I - tau*e*e^T (e は第 lastv 単位 vector): 列 lastv のみ scale
-			// (reference 3.12.1 は C(1,1) を scale するが，正しくは列 lastv)
+			// H = I - tau*e*e^T (e is the lastv-th unit vector): scale column lastv only
+			// (reference 3.12.1 scales C(1,1), but column lastv is the correct one)
 			rdscal(lastc, 1.0 - tau, C + L * (lastv - 1), 1, rounding_mode);
 		}
 		else {
@@ -1631,7 +1631,7 @@ inline void rdlarf1l(const char side, const int m, const int n, const double* v,
 	}
 }
 
-// block reflector の三角因子 T の生成 (recursive, reference LAPACK 3.12.1)
+// Generate the triangular factor T of a block reflector (recursive, reference LAPACK 3.12.1)
 // direct: 'F'/'B', storev: 'C'/'R'
 inline void rdlarft(const char direct, const char storev, const int n, const int k,
 	const double* V, const int ldv, const double* tau, double* T, const int ldt, const int rounding_mode) {
@@ -1703,7 +1703,7 @@ inline void rdlarft(const char direct, const char storev, const int n, const int
 	}
 }
 
-// block reflector の適用: C := H*C, H^T*C, C*H, C*H^T
+// Apply a block reflector: C := H*C, H^T*C, C*H, C*H^T
 inline void rdlarfb(const char side, const char trans, const char direct, const char storev,
 	const int m, const int n, const int k, const double* V, const int ldv,
 	const double* T, const int ldt, double* C, const int ldc, const int rounding_mode) {

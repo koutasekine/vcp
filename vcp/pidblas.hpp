@@ -41,8 +41,8 @@
 namespace vcp {
 	namespace pidblas_assist{
 		void midrad(const vcp::mats< kv::interval< double > >& A, vcp::pdblas& B, vcp::pdblas& C) {
-			B.zeros(A.row, A.column);
-			C.zeros(A.row, A.column);
+			B.zeros(static_cast<int>(A.row), static_cast<int>(A.column));
+			C.zeros(static_cast<int>(A.row), static_cast<int>(A.column));
 			for (int i = 0; i < A.row; i++) {
 				for (int j = 0; j < A.column; j++) {
 					midrad(A.v[i + A.row*j], B.v[i + A.row*j], C.v[i + A.row*j]);
@@ -50,8 +50,8 @@ namespace vcp {
 			}
 		}
 		void midrad(const vcp::imats< double, vcp::pdblas >& A, vcp::pdblas& B, vcp::pdblas& C) {
-			B.zeros(A.row, A.column);
-			C.zeros(A.row, A.column);
+			B.zeros(static_cast<int>(A.row), static_cast<int>(A.column));
+			C.zeros(static_cast<int>(A.row), static_cast<int>(A.column));
 			for (int i = 0; i < A.row; i++) {
 				for (int j = 0; j < A.column; j++) {
 					midrad(A.v[i + A.row*j], B.v[i + A.row*j], C.v[i + A.row*j]);
@@ -66,7 +66,7 @@ namespace vcp {
 				A.v[0] += B.v[0];
 				return;
 			}
-			for (int i = 0; i < A.n; i++) {
+			for (vcp::index_t i = 0; i < A.n; i++) {
 				A.v[i] += B.v[i];
 			}
 		}
@@ -78,7 +78,7 @@ namespace vcp {
 				A.v[0] -= B.v[0];
 				return;
 			}
-			for (int i = 0; i < A.n; i++) {
+			for (vcp::index_t i = 0; i < A.n; i++) {
 				A.v[i] -= B.v[i];
 			}
 		}
@@ -94,14 +94,14 @@ namespace vcp {
 				c.n = c.row * c.column;
 				c.v.resize(c.n);
 				c.type = B.type;
-				for (int i = 0; i < B.n; i++) {
+				for (vcp::index_t i = 0; i < B.n; i++) {
 					c.v[i] = B.v[i] * this->v[0];
 				}
 				return;
 			}
 			else if ((this->type == 'C' || this->type == 'R' || this->type == 'M') && B.type == 'S') {
 				c = *this;
-				for (int i = 0; i < this->n; i++) {
+				for (vcp::index_t i = 0; i < this->n; i++) {
 					c.v[i] *= B.v[0];
 				}
 				return;
@@ -132,8 +132,8 @@ namespace vcp {
 				pidblas_assist::subsmmA_sequential(lC, temp);
 			}
 			kv::hwround::roundnear();
-			c.zeros(uC.row, uC.column);
-			for (int i = 0; i < c.n; i++) {
+			c.zeros(static_cast<int>(uC.row), static_cast<int>(uC.column));
+			for (vcp::index_t i = 0; i < c.n; i++) {
 				c.v[i].lower() = lC.v[i];
 				c.v[i].upper() = uC.v[i];
 			}
@@ -146,7 +146,7 @@ namespace vcp {
 				c.n = c.row * c.column;
 				c.v.resize(c.n);
 				c.type = this->type;
-				for (int i = 0; i < this->n; i++) {
+				for (vcp::index_t i = 0; i < this->n; i++) {
 					c.v[i] = this->v[i] * B.v[0];
 				}
 				return;
@@ -157,7 +157,7 @@ namespace vcp {
 				c.n = c.row * c.column;
 				c.v.resize(c.n);
 				c.type = B.type;
-				for (int i = 0; i < B.n; i++) {
+				for (vcp::index_t i = 0; i < B.n; i++) {
 					c.v[i] = this->v[0] * B.v[i];
 				}
 				return;
@@ -188,15 +188,15 @@ namespace vcp {
 				pidblas_assist::subsmmA_sequential(lC, temp);
 			}
 			kv::hwround::roundnear();
-			c.zeros(uC.row, uC.column);
-			for (int i = 0; i < c.n; i++) {
+			c.zeros(static_cast<int>(uC.row), static_cast<int>(uC.column));
+			for (vcp::index_t i = 0; i < c.n; i++) {
 				c.v[i].lower() = lC.v[i];
 				c.v[i].upper() = uC.v[i];
 			}
 		}
 		//IC = transpose(A)*A with verification 
 		void vmulmm(const vcp::pdblas& C) override {
-			this->zeros(C.column);
+			this->zeros(static_cast<int>(C.column));
 			vcp::pdblas tmp;
 			const vcp::hwround_guard guard;
 			kv::hwround::roundup();
@@ -240,14 +240,14 @@ namespace vcp {
 			kv::hwround::roundnear();
 			if (type == 'S' && (B.type == 'C' || B.type == 'R' || B.type == 'M')) {
 				c = B;
-				for (int i = 0; i < B.n; i++) {
+				for (vcp::index_t i = 0; i < B.n; i++) {
 					c.v[i] *= v[0];
 				}
 				return;
 			}
 			else if ((type == 'C' || type == 'R' || type == 'M') && B.type == 'S') {
 				c = *this;
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
 					c.v[i] *= B.v[0];
 				}
 				return;
@@ -286,15 +286,15 @@ namespace vcp {
 				pidblas_assist::subsmmA_sequential(lC, temp);
 			}
 			kv::hwround::roundnear();
-			c.zeros(uC.row, uC.column);
-			for (int i = 0; i < c.n; i++) {
+			c.zeros(static_cast<int>(uC.row), static_cast<int>(uC.column));
+			for (vcp::index_t i = 0; i < c.n; i++) {
 				c.v[i].lower() = lC.v[i];
 				c.v[i].upper() = uC.v[i];
 			}
 		}
 		// C = transpose(A)*A : multiplication left side transpose
 		void mulltmm(vcp::mats< kv::interval< double > >& c)const override{
-			c.zeros(this->column, this->column);
+			c.zeros(static_cast<int>(this->column), static_cast<int>(this->column));
 			if (this->type == 'S') {
 				using std::pow;
 				c.v[0] = this->v[0] * this->v[0];
@@ -340,8 +340,8 @@ namespace vcp {
 					pidblas_assist::subsmmA_sequential(lC, temp);
 				}
 				kv::hwround::roundnear();
-				c.zeros(uC.row, uC.column);
-				for (int i = 0; i < c.n; i++) {
+				c.zeros(static_cast<int>(uC.row), static_cast<int>(uC.column));
+				for (vcp::index_t i = 0; i < c.n; i++) {
 					c.v[i].lower() = lC.v[i];
 					c.v[i].upper() = uC.v[i];
 				}

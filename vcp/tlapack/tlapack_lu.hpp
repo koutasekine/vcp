@@ -47,19 +47,22 @@
 #ifndef TLAPACK_TLAPACK_LU_HPP
 #define TLAPACK_TLAPACK_LU_HPP
 
-// LU 分解と三角行列 routine (template 版)．
-// reference LAPACK 3.12.1 の dgetf2/dgetrf2/dgetrf/dgetrs/dgesv/dgetri/
-// dtrti2/dtrtri/dtrtrs/dlauu2/dlauum を移植．
-// ipiv は 0-based．返り値は LAPACK の INFO (0: 成功, >0: LAPACK と同じ意味の
-// 1-based 位置)．引数 error は std::invalid_argument を投げる．
+// LU factorization and triangular matrix routines (template version).
+// Ported from dgetf2/dgetrf2/dgetrf/dgetrs/dgesv/dgetri/
+// dtrti2/dtrtri/dtrtrs/dlauu2/dlauum of reference LAPACK 3.12.1.
+// ipiv is 0-based. The return value is the LAPACK INFO (0: success, >0: 1-based position with the
+// same meaning as in LAPACK). Argument errors throw vcp::invalid_argument.
 
 #include "tlapack_aux.hpp"
 
 namespace vcp {
 
-// LU 分解 (部分 pivot 付き, unblocked)
+// LU factorization (with partial pivoting, unblocked)
 template <typename T>
 inline int tgetf2(const int m, const int n, T* A, const int lda, int* ipiv) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::getf2(m, n, A, lda, ipiv);
+	}
 	namespace detail = tlapack_detail;
 	if (m < 0 || n < 0 || lda < std::max(1, m)) {
 		detail::tlapack_error("tgetf2: invalid argument");
@@ -99,7 +102,7 @@ inline int tgetf2(const int m, const int n, T* A, const int lda, int* ipiv) {
 	return info;
 }
 
-// LU 分解 (部分 pivot 付き, recursive)
+// LU factorization (with partial pivoting, recursive)
 template <typename T>
 inline int tgetrf2(const int m, const int n, T* A, const int lda, int* ipiv) {
 	namespace detail = tlapack_detail;
@@ -163,9 +166,12 @@ inline int tgetrf2(const int m, const int n, T* A, const int lda, int* ipiv) {
 	return info;
 }
 
-// LU 分解 (部分 pivot 付き, blocked)
+// LU factorization (with partial pivoting, blocked)
 template <typename T>
 inline int tgetrf(const int m, const int n, T* A, const int lda, int* ipiv) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::getrf(m, n, A, lda, ipiv);
+	}
 	namespace detail = tlapack_detail;
 	if (m < 0 || n < 0 || lda < std::max(1, m)) {
 		detail::tlapack_error("tgetrf: invalid argument");
@@ -202,10 +208,13 @@ inline int tgetrf(const int m, const int n, T* A, const int lda, int* ipiv) {
 	return info;
 }
 
-// LU 分解を使った連立一次方程式の求解 (A は tgetrf の出力)
+// Solve a system of linear equations using the LU factorization (A is the output of tgetrf)
 template <typename T>
 inline int tgetrs(const char trans, const int n, const int nrhs, const T* A, const int lda,
 	const int* ipiv, T* B, const int ldb) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::getrs(trans, n, nrhs, A, lda, ipiv, B, ldb);
+	}
 	namespace detail = tlapack_detail;
 	const bool notran = detail::option_is(trans, 'N');
 	if (!notran && !detail::option_is(trans, 'T') && !detail::option_is(trans, 'C')) {
@@ -230,10 +239,13 @@ inline int tgetrs(const char trans, const int n, const int nrhs, const T* A, con
 	return 0;
 }
 
-// 連立一次方程式 A*X = B の求解 (driver)
+// Solve the system of linear equations A*X = B (driver)
 template <typename T>
 inline int tgesv(const int n, const int nrhs, T* A, const int lda, int* ipiv,
 	T* B, const int ldb) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::gesv(n, nrhs, A, lda, ipiv, B, ldb);
+	}
 	namespace detail = tlapack_detail;
 	if (n < 0 || nrhs < 0 || lda < std::max(1, n) || ldb < std::max(1, n)) {
 		detail::tlapack_error("tgesv: invalid argument");
@@ -245,9 +257,12 @@ inline int tgesv(const int n, const int nrhs, T* A, const int lda, int* ipiv,
 	return info;
 }
 
-// 三角行列の逆行列 (unblocked)
+// Inverse of a triangular matrix (unblocked)
 template <typename T>
 inline int ttrti2(const char uplo, const char diag, const int n, T* A, const int lda) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::trti2(uplo, diag, n, A, lda);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	const bool nounit = detail::option_is(diag, 'N');
@@ -295,9 +310,12 @@ inline int ttrti2(const char uplo, const char diag, const int n, T* A, const int
 	return 0;
 }
 
-// 三角行列の逆行列 (blocked)
+// Inverse of a triangular matrix (blocked)
 template <typename T>
 inline int ttrtri(const char uplo, const char diag, const int n, T* A, const int lda) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::trtri(uplo, diag, n, A, lda);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	const bool nounit = detail::option_is(diag, 'N');
@@ -349,10 +367,13 @@ inline int ttrtri(const char uplo, const char diag, const int n, T* A, const int
 	return 0;
 }
 
-// 三角行列の連立一次方程式 (特異性 check 付き)
+// Triangular system of linear equations (with singularity check)
 template <typename T>
 inline int ttrtrs(const char uplo, const char trans, const char diag, const int n, const int nrhs,
 	const T* A, const int lda, T* B, const int ldb) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::trtrs(uplo, trans, diag, n, nrhs, A, lda, B, ldb);
+	}
 	namespace detail = tlapack_detail;
 	const bool nounit = detail::option_is(diag, 'N');
 	if (!detail::option_is(uplo, 'U') && !detail::option_is(uplo, 'L')) {
@@ -381,9 +402,12 @@ inline int ttrtrs(const char uplo, const char trans, const char diag, const int 
 	return 0;
 }
 
-// U*U^T (uplo='U') または L^T*L (uplo='L') の三角部分計算 (unblocked)
+// Compute the triangular part of U*U^T (uplo='U') or L^T*L (uplo='L') (unblocked)
 template <typename T>
 inline int tlauu2(const char uplo, const int n, T* A, const int lda) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::lauu2(uplo, n, A, lda);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	if (!upper && !detail::option_is(uplo, 'L')) {
@@ -425,9 +449,12 @@ inline int tlauu2(const char uplo, const int n, T* A, const int lda) {
 	return 0;
 }
 
-// U*U^T または L^T*L の三角部分計算 (blocked)
+// Compute the triangular part of U*U^T or L^T*L (blocked)
 template <typename T>
 inline int tlauum(const char uplo, const int n, T* A, const int lda) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::lauum(uplo, n, A, lda);
+	}
 	namespace detail = tlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
 	if (!upper && !detail::option_is(uplo, 'L')) {
@@ -473,9 +500,12 @@ inline int tlauum(const char uplo, const int n, T* A, const int lda) {
 	return 0;
 }
 
-// 逆行列 (A は tgetrf の出力, ipiv 0-based)
+// Inverse matrix (A is the output of tgetrf, ipiv 0-based)
 template <typename T>
 inline int tgetri(const int n, T* A, const int lda, const int* ipiv) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::getri(n, A, lda, ipiv);
+	}
 	namespace detail = tlapack_detail;
 	if (n < 0 || lda < std::max(1, n)) {
 		detail::tlapack_error("tgetri: invalid argument");
@@ -491,7 +521,7 @@ inline int tgetri(const int n, T* A, const int lda, const int* ipiv) {
 	const int nb = detail::ilaenv(1, "GETRI", n, -1, -1, -1);
 	const int ldwork = n;
 	if (nb <= 1 || nb >= n) {
-		// unblocked: L^-1 を右から解く
+		// unblocked: solve with L^-1 from the right
 		std::vector<T> work(static_cast<std::size_t>(n), T(0));
 		for (int j = n - 1; j >= 0; j--) {
 			for (int i = j + 1; i < n; i++) {
@@ -522,7 +552,7 @@ inline int tgetri(const int n, T* A, const int lda, const int* ipiv) {
 			ttrsm('R', 'L', 'N', 'U', n, jb, T(1), work.data() + j, ldwork, A + L * j, lda);
 		}
 	}
-	// 列の pivot を戻す
+	// Undo the column pivoting
 	for (int j = n - 2; j >= 0; j--) {
 		const int jp = ipiv[j];
 		if (jp != j) {

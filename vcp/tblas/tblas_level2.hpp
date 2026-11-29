@@ -47,14 +47,16 @@
 #ifndef TBLAS_TBLAS_LEVEL2_HPP
 #define TBLAS_TBLAS_LEVEL2_HPP
 
-// Level 2 BLAS (template 版)．行列は column-major，index は 0-based．
-// 引数は reference BLAS と同順 (rounding_mode なし)，scalar は const T& 渡し．
-// tgemv / tsymv / tger / tsyr / tsyr2 は演算量が閾値を超えると OpenMP 並列，
-// banded / packed / 三角系は逐次．
+// Level 2 BLAS (template version). Matrices are column-major, indices are 0-based.
+// Arguments are in the same order as reference BLAS (no rounding_mode), scalars are passed as const T&.
+// tgemv / tsymv / tger / tsyr / tsyr2 are parallelized with OpenMP when the operation count exceeds the threshold;
+// the banded / packed / triangular routines are sequential.
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <atomic>
+#include <exception>
 
 #include "tblas_common.hpp"
 
@@ -68,6 +70,10 @@ inline void tgemv(
 	const T* x, const int incx,
 	const T& beta, T* y, const int incy
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::gemv(trans, m, n, alpha, A, lda, x, incx, beta, y, incy);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool ntrans = det::option_is(trans, 'N');
 	if (!ntrans && !det::option_is(trans, 'T') && !det::option_is(trans, 'C')) {
@@ -90,11 +96,15 @@ inline void tgemv(
 	const bool par = det::use_parallel(2.0 * m * n);
 
 	if (ntrans) {
-		// y_i (行方向) で並列化し，各 thread が全列 j を走査する
-#ifdef _OPENMP
+		// Parallelize over y_i (the row direction); each thread scans all columns j.
+		{ // capture exceptions thrown inside the OpenMP region
+		std::atomic<bool> omp_caught(false);
+		std::exception_ptr omp_eptr;
+#if VCP_TBLAS_USE_OPENMP
 #pragma omp parallel if (par)
 #endif
 		{
+			try {
 			const int nth = det::region_threads();
 			const int tid = det::region_thread_id();
 			const int chunk = (m + nth - 1) / nth;
@@ -117,13 +127,24 @@ inline void tgemv(
 					}
 				}
 			}
+			}
+			catch (...) {
+				bool omp_expected = false;
+				if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+			}
 		}
+		if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+		} // end of the exception-capturing block
 	}
 	else {
-#ifdef _OPENMP
+		{ // capture exceptions thrown inside the OpenMP region
+		std::atomic<bool> omp_caught(false);
+		std::exception_ptr omp_eptr;
+#if VCP_TBLAS_USE_OPENMP
 #pragma omp parallel for schedule(static) if (par)
 #endif
 		for (int j = 0; j < n; j++) {
+			try {
 			const T* a = A + static_cast<std::size_t>(lda) * j;
 			T temp = T(0);
 			if (incx == 1) {
@@ -137,11 +158,18 @@ inline void tgemv(
 				}
 			}
 			y[ky + j * incy] = alpha * temp + y[ky + j * incy];
+			}
+			catch (...) {
+				bool omp_expected = false;
+				if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+			}
 		}
+		if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+		} // end of the exception-capturing block
 	}
 }
 
-// y := alpha*op(A)*x + beta*y, A: band 行列 (kl 下帯域, ku 上帯域, band 格納)
+// y := alpha*op(A)*x + beta*y, A: band matrix (kl lower bandwidth, ku upper bandwidth, band storage)
 template <typename T>
 inline void tgbmv(
 	const char trans, const int m, const int n, const int kl, const int ku,
@@ -149,6 +177,10 @@ inline void tgbmv(
 	const T* x, const int incx,
 	const T& beta, T* y, const int incy
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::gbmv(trans, m, n, kl, ku, alpha, A, lda, x, incx, beta, y, incy);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool ntrans = det::option_is(trans, 'N');
 	if (!ntrans && !det::option_is(trans, 'T') && !det::option_is(trans, 'C')) {
@@ -191,7 +223,7 @@ inline void tgbmv(
 	}
 }
 
-// y := alpha*A*x + beta*y, A: n x n 対称 (uplo の三角のみ参照)
+// y := alpha*A*x + beta*y, A: n x n symmetric (only the uplo triangle is referenced)
 template <typename T>
 inline void tsymv(
 	const char uplo, const int n,
@@ -199,6 +231,10 @@ inline void tsymv(
 	const T* x, const int incx,
 	const T& beta, T* y, const int incy
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::symv(uplo, n, alpha, A, lda, x, incx, beta, y, incy);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	if (!upper && !det::option_is(uplo, 'L')) {
@@ -218,11 +254,15 @@ inline void tsymv(
 	const int ky = det::vec_start(n, incy);
 	const bool zero_beta = (beta == T(0));
 
-	// 出力行 i ごとの dot 形式 (行ごとに独立なので並列化できる)
-#ifdef _OPENMP
+	// dot form for each output row i (the rows are independent, so this can be parallelized)
+	{ // capture exceptions thrown inside the OpenMP region
+	std::atomic<bool> omp_caught(false);
+	std::exception_ptr omp_eptr;
+#if VCP_TBLAS_USE_OPENMP
 #pragma omp parallel for schedule(static) if (det::use_parallel(2.0 * n * n))
 #endif
 	for (int i = 0; i < n; i++) {
+		try {
 		T temp = T(0);
 		if (upper) {
 			const T* ai = A + static_cast<std::size_t>(lda) * i;
@@ -249,10 +289,17 @@ inline void tsymv(
 		else {
 			*yi = beta * *yi + alpha * temp;
 		}
+		}
+		catch (...) {
+			bool omp_expected = false;
+			if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+		}
 	}
+	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+	} // end of the exception-capturing block
 }
 
-// y := alpha*A*x + beta*y, A: n x n 対称 band (帯域 k, band 格納)
+// y := alpha*A*x + beta*y, A: n x n symmetric band (bandwidth k, band storage)
 template <typename T>
 inline void tsbmv(
 	const char uplo, const int n, const int k,
@@ -260,6 +307,10 @@ inline void tsbmv(
 	const T* x, const int incx,
 	const T& beta, T* y, const int incy
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::sbmv(uplo, n, k, alpha, A, lda, x, incx, beta, y, incy);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	if (!upper && !det::option_is(uplo, 'L')) {
@@ -300,7 +351,7 @@ inline void tsbmv(
 	}
 }
 
-// y := alpha*A*x + beta*y, A: n x n 対称 packed 格納
+// y := alpha*A*x + beta*y, A: n x n symmetric, packed storage
 template <typename T>
 inline void tspmv(
 	const char uplo, const int n,
@@ -308,6 +359,10 @@ inline void tspmv(
 	const T* x, const int incx,
 	const T& beta, T* y, const int incy
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::spmv(uplo, n, alpha, AP, x, incx, beta, y, incy);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	if (!upper && !det::option_is(uplo, 'L')) {
@@ -349,12 +404,16 @@ inline void tspmv(
 	}
 }
 
-// x := op(A)*x, A: n x n 三角行列
+// x := op(A)*x, A: n x n triangular matrix
 template <typename T>
 inline void ttrmv(
 	const char uplo, const char trans, const char diag, const int n,
 	const T* A, const int lda, T* x, const int incx
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::trmv(uplo, trans, diag, n, A, lda, x, incx);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	const bool ntrans = det::option_is(trans, 'N');
@@ -435,12 +494,16 @@ inline void ttrmv(
 	}
 }
 
-// op(A)*x = b を解いて x を解で上書き，A: n x n 三角行列
+// Solve op(A)*x = b and overwrite x with the solution, A: n x n triangular matrix
 template <typename T>
 inline void ttrsv(
 	const char uplo, const char trans, const char diag, const int n,
 	const T* A, const int lda, T* x, const int incx
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::trsv(uplo, trans, diag, n, A, lda, x, incx);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	const bool ntrans = det::option_is(trans, 'N');
@@ -521,12 +584,16 @@ inline void ttrsv(
 	}
 }
 
-// x := op(A)*x, A: n x n 三角 band 行列 (帯域 k, band 格納)
+// x := op(A)*x, A: n x n triangular band matrix (bandwidth k, band storage)
 template <typename T>
 inline void ttbmv(
 	const char uplo, const char trans, const char diag, const int n, const int k,
 	const T* A, const int lda, T* x, const int incx
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::tbmv(uplo, trans, diag, n, k, A, lda, x, incx);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	const bool ntrans = det::option_is(trans, 'N');
@@ -601,12 +668,16 @@ inline void ttbmv(
 	}
 }
 
-// op(A)*x = b を解く，A: n x n 三角 band 行列 (帯域 k, band 格納)
+// Solve op(A)*x = b, A: n x n triangular band matrix (bandwidth k, band storage)
 template <typename T>
 inline void ttbsv(
 	const char uplo, const char trans, const char diag, const int n, const int k,
 	const T* A, const int lda, T* x, const int incx
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::tbsv(uplo, trans, diag, n, k, A, lda, x, incx);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	const bool ntrans = det::option_is(trans, 'N');
@@ -681,12 +752,16 @@ inline void ttbsv(
 	}
 }
 
-// x := op(A)*x, A: n x n 三角行列 (packed 格納)
+// x := op(A)*x, A: n x n triangular matrix (packed storage)
 template <typename T>
 inline void ttpmv(
 	const char uplo, const char trans, const char diag, const int n,
 	const T* AP, T* x, const int incx
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::tpmv(uplo, trans, diag, n, AP, x, incx);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	const bool ntrans = det::option_is(trans, 'N');
@@ -761,12 +836,16 @@ inline void ttpmv(
 	}
 }
 
-// op(A)*x = b を解く，A: n x n 三角行列 (packed 格納)
+// Solve op(A)*x = b, A: n x n triangular matrix (packed storage)
 template <typename T>
 inline void ttpsv(
 	const char uplo, const char trans, const char diag, const int n,
 	const T* AP, T* x, const int incx
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::tpsv(uplo, trans, diag, n, AP, x, incx);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	const bool ntrans = det::option_is(trans, 'N');
@@ -848,6 +927,10 @@ inline void tger(
 	const T& alpha, const T* x, const int incx,
 	const T* y, const int incy, T* A, const int lda
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::ger(m, n, alpha, x, incx, y, incy, A, lda);
+		return;
+	}
 	namespace det = tblas_detail;
 	if (m < 0 || n < 0 || lda < std::max(1, m) || incx == 0 || incy == 0) {
 		det::tblas_error("tger: invalid argument");
@@ -857,10 +940,14 @@ inline void tger(
 	}
 	const int kx = det::vec_start(m, incx);
 	const int ky = det::vec_start(n, incy);
-#ifdef _OPENMP
+	{ // capture exceptions thrown inside the OpenMP region
+	std::atomic<bool> omp_caught(false);
+	std::exception_ptr omp_eptr;
+#if VCP_TBLAS_USE_OPENMP
 #pragma omp parallel for schedule(static) if (det::use_parallel(2.0 * m * n))
 #endif
 	for (int j = 0; j < n; j++) {
+		try {
 		const T temp = alpha * y[ky + j * incy];
 		if (temp == T(0)) {
 			continue;
@@ -876,16 +963,27 @@ inline void tger(
 				a[i] = x[kx + i * incx] * temp + a[i];
 			}
 		}
+		}
+		catch (...) {
+			bool omp_expected = false;
+			if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+		}
 	}
+	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+	} // end of the exception-capturing block
 }
 
-// A := alpha*x*x^T + A, A: n x n 対称 (uplo の三角のみ更新)
+// A := alpha*x*x^T + A, A: n x n symmetric (only the uplo triangle is updated)
 template <typename T>
 inline void tsyr(
 	const char uplo, const int n,
 	const T& alpha, const T* x, const int incx,
 	T* A, const int lda
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::syr(uplo, n, alpha, x, incx, A, lda);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	if (!upper && !det::option_is(uplo, 'L')) {
@@ -898,10 +996,14 @@ inline void tsyr(
 		return;
 	}
 	const int kx = det::vec_start(n, incx);
-#ifdef _OPENMP
+	{ // capture exceptions thrown inside the OpenMP region
+	std::atomic<bool> omp_caught(false);
+	std::exception_ptr omp_eptr;
+#if VCP_TBLAS_USE_OPENMP
 #pragma omp parallel for schedule(static) if (det::use_parallel(1.0 * n * n))
 #endif
 	for (int j = 0; j < n; j++) {
+		try {
 		const T temp = alpha * x[kx + j * incx];
 		if (temp == T(0)) {
 			continue;
@@ -917,16 +1019,27 @@ inline void tsyr(
 				a[i] = x[kx + i * incx] * temp + a[i];
 			}
 		}
+		}
+		catch (...) {
+			bool omp_expected = false;
+			if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+		}
 	}
+	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+	} // end of the exception-capturing block
 }
 
-// A := alpha*x*x^T + A, A: n x n 対称 packed 格納
+// A := alpha*x*x^T + A, A: n x n symmetric, packed storage
 template <typename T>
 inline void tspr(
 	const char uplo, const int n,
 	const T& alpha, const T* x, const int incx,
 	T* AP
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::spr(uplo, n, alpha, x, incx, AP);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	if (!upper && !det::option_is(uplo, 'L')) {
@@ -959,13 +1072,17 @@ inline void tspr(
 	}
 }
 
-// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n 対称 (uplo の三角のみ更新)
+// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n symmetric (only the uplo triangle is updated)
 template <typename T>
 inline void tsyr2(
 	const char uplo, const int n,
 	const T& alpha, const T* x, const int incx,
 	const T* y, const int incy, T* A, const int lda
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::syr2(uplo, n, alpha, x, incx, y, incy, A, lda);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	if (!upper && !det::option_is(uplo, 'L')) {
@@ -979,10 +1096,14 @@ inline void tsyr2(
 	}
 	const int kx = det::vec_start(n, incx);
 	const int ky = det::vec_start(n, incy);
-#ifdef _OPENMP
+	{ // capture exceptions thrown inside the OpenMP region
+	std::atomic<bool> omp_caught(false);
+	std::exception_ptr omp_eptr;
+#if VCP_TBLAS_USE_OPENMP
 #pragma omp parallel for schedule(static) if (det::use_parallel(2.0 * n * n))
 #endif
 	for (int j = 0; j < n; j++) {
+		try {
 		const T temp1 = alpha * y[ky + j * incy];
 		const T temp2 = alpha * x[kx + j * incx];
 		if (temp1 == T(0) && temp2 == T(0)) {
@@ -1001,16 +1122,27 @@ inline void tsyr2(
 				a[i] = y[ky + i * incy] * temp2 + a[i];
 			}
 		}
+		}
+		catch (...) {
+			bool omp_expected = false;
+			if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+		}
 	}
+	if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+	} // end of the exception-capturing block
 }
 
-// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n 対称 packed 格納
+// A := alpha*x*y^T + alpha*y*x^T + A, A: n x n symmetric, packed storage
 template <typename T>
 inline void tspr2(
 	const char uplo, const int n,
 	const T& alpha, const T* x, const int incx,
 	const T* y, const int incy, T* AP
 ) {
+	if (tblas_detail::double_route<T>::on) {
+		tblas_detail::double_route<T>::spr2(uplo, n, alpha, x, incx, y, incy, AP);
+		return;
+	}
 	namespace det = tblas_detail;
 	const bool upper = det::option_is(uplo, 'U');
 	if (!upper && !det::option_is(uplo, 'L')) {

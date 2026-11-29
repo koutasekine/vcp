@@ -32,27 +32,27 @@
 #ifndef VBLAS_RDBLAS_HPP
 #define VBLAS_RDBLAS_HPP
 
-// rdblas: 丸めモード指定付き double BLAS (LAPACK 構築に必要な全 routine)
+// rdblas: double BLAS with a specified rounding mode (all routines needed to build LAPACK)
 //
-// - FP 演算を含む routine は BLAS 名に r を付け，引数の末尾に rounding_mode を
-//   追加する (1: 上向き丸め, -1: 下向き丸め, それ以外: 最近点丸め)．
-//   例: dgemm -> rdgemm(transa, transb, m, n, k, alpha, A, lda, B, ldb,
+// - A routine that contains FP operations has r prepended to its BLAS name and rounding_mode
+//   added at the end of its arguments (1: rounding upward, -1: rounding downward, otherwise: rounding to nearest).
+//   Example: dgemm -> rdgemm(transa, transb, m, n, k, alpha, A, lda, B, ldb,
 //                       beta, C, ldc, rounding_mode)
-// - FP 演算を含まない routine は BLAS と同名のまま: dcopy, dswap, idamax
-//   (idamax の返り値は 0-based index)
-// - 行列は column-major．全 routine について，呼び出し thread と OpenMP の
-//   各 worker thread の丸めモードを計算前に保存し，指定丸めへ変更して計算，
-//   終了後に各 thread とも元の丸めモードへ復元する．
+// - A routine that contains no FP operations keeps the same name as in BLAS: dcopy, dswap, idamax
+//   (the return value of idamax is a 0-based index)
+// - Matrices are column-major. For every routine, the rounding modes of the calling thread and of
+//   each OpenMP worker thread are saved before the computation, changed to the specified rounding for the computation,
+//   and restored to the original rounding mode in each thread on exit.
 // - O(N^3) routine (rdgemm / rdgemmtr / rdsymm / rdsyrk / rdsyr2k / rdtrmm /
-//   rdtrsm) の核は rmatmul (AVX-512 / AVX2+FMA / NEON / no-SIMD を compile 時に
-//   自動選択) を使う．
+//   rdtrsm) use rmatmul as their core (AVX-512 / AVX2+FMA / NEON / no-SIMD is selected
+//   automatically at compile time).
 //
 // Level 1: rdscal rdaxpy rddot rdasum rdnrm2 rdrot rdrotg rdrotm rdrotmg
 //          dcopy dswap idamax
 // Level 2: rdgemv rdgbmv rdsymv rdsbmv rdspmv rdtrmv rdtbmv rdtpmv
 //          rdtrsv rdtbsv rdtpsv rdger rdsyr rdspr rdsyr2 rdspr2
 // Level 3: rdgemm rdgemmtr rdsymm rdsyrk rdsyr2k rdtrmm rdtrsm
-//          (rdgemmtr は LAPACK 3.12.1 で追加された GEMMTR に対応)
+//          (rdgemmtr corresponds to GEMMTR, which was added in LAPACK 3.12.1)
 
 #include "rdblas_common.hpp"
 #include "rdblas_level1.hpp"

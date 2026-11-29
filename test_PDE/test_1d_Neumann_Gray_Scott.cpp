@@ -51,8 +51,8 @@
 
 #include <cmath>
 
-/*  -Δu = -uv^2 + c(1-u)  */
-/*  -Δv =  uv^2 - (c+k)v  */
+/*  -Delta u = -uv^2 + c(1-u)  */
+/*  -Delta v =  uv^2 - (c+k)v  */
 template < typename _T, typename _P >
 struct Gray_Scott : public vcp::Newton< _T, _P > {
     int m;

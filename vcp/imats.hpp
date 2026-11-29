@@ -33,12 +33,13 @@
 #define VCP_IMATS_HPP
 
 #include <vcp/mats.hpp>
+#include <vcp/mats2.hpp>
 
 namespace vcp {
-	template <typename _T, class _P = vcp::mats< _T > > class imats : public mats< kv::interval< _T > > {
+	template <typename _T, class _P = vcp::mats2< _T > > class imats : public mats< kv::interval< _T > > {
 	protected:
 		void imid( _P& A )const{
-			A.zeros(this->row, this->column);
+			A.zeros(static_cast<int>(this->row), static_cast<int>(this->column));
 			for (int i = 0; i < A.row; i++) {
 				for (int j = 0; j < A.column; j++) {
 					A.v[i + this->row*j] = mid( this->v[i + this->row*j] );
@@ -54,19 +55,19 @@ namespace vcp {
 				c.n = c.row * c.column;
 				c.v.resize(c.n);
 				c.type = B.type;
-				for (int i = 0; i < B.n; i++) {
+				for (vcp::index_t i = 0; i < B.n; i++) {
 					c.v[i] = B.v[i]*this->v[0];
 				}
 				return;
 			}
 			else if ((this->type == 'C' || this->type == 'R' || this->type == 'M') && B.type == 'S') {
 				c = *this;
-				for (int i = 0; i < this->n; i++) {
+				for (vcp::index_t i = 0; i < this->n; i++) {
 					c.v[i] *= B.v[0];
 				}
 				return;
 			}
-			c.zeros(this->row, B.column);
+			c.zeros(static_cast<int>(this->row), static_cast<int>(B.column));
 			if (this->type == 'S' && B.type == 'S') {
 				c.type = 'S';
 				c.v[0] = this->v[0] * B.v[0];
@@ -75,7 +76,7 @@ namespace vcp {
 			else if (this->type == 'R' && B.type == 'C' && this->column == B.row) {
 				c.type = 'S';
 				c.v[0] = this->v[0] * B.v[0];
-				for (int i = 1; i < this->n; i++) {
+				for (vcp::index_t i = 1; i < this->n; i++) {
 					c.v[0] = this->v[i] * B.v[i] + c.v[0];
 				}
 				return;
@@ -83,8 +84,8 @@ namespace vcp {
 			else if (this->type == 'C' && B.type == 'R') {
 				c.type = 'M';
 				int k = 0;
-				for (int j = 0; j < B.n; j++) {
-					for (int i = 0; i < this->n; i++) {
+				for (vcp::index_t j = 0; j < B.n; j++) {
+					for (vcp::index_t i = 0; i < this->n; i++) {
 						c.v[k] = this->v[i] * B.v[j];
 						k++;
 					}
@@ -114,7 +115,7 @@ namespace vcp {
 			else if (this->type == 'M' && B.type == 'M' && this->column == B.row) {
 				c.type = 'M';
 
-				for (int i = 0; i < c.n; i++) {
+				for (vcp::index_t i = 0; i < c.n; i++) {
 					c.v[i] = kv::interval< _T >(0);
 				}
 
@@ -141,7 +142,7 @@ namespace vcp {
 				c.n = c.row * c.column;
 				c.v.resize(c.n);
 				c.type = this->type;
-				for (int i = 0; i < this->n; i++) {
+				for (vcp::index_t i = 0; i < this->n; i++) {
 					c.v[i] = this->v[i] * B.v[0];
 				}
 				return;
@@ -152,12 +153,12 @@ namespace vcp {
 				c.n = c.row * c.column;
 				c.v.resize(c.n);
 				c.type = B.type;
-				for (int i = 0; i < B.n; i++) {
+				for (vcp::index_t i = 0; i < B.n; i++) {
 					c.v[i] = this->v[0] * B.v[i];
 				}
 				return;
 			}
-			c.zeros(B.row, this->column);
+			c.zeros(static_cast<int>(B.row), static_cast<int>(this->column));
 			if (B.type == 'S' && this->type == 'S') {
 				c.type = 'S';
 				c.v[0] = B.v[0] * this->v[0];
@@ -166,7 +167,7 @@ namespace vcp {
 			else if (B.type == 'R' && this->type == 'C' && B.column == this->row) {
 				c.type = 'S';
 				c.v[0] = B.v[0] * this->v[0];
-				for (int i = 1; i < B.n; i++) {
+				for (vcp::index_t i = 1; i < B.n; i++) {
 					c.v[0] = B.v[i] * this->v[i] + c.v[0];
 				}
 				return;
@@ -174,8 +175,8 @@ namespace vcp {
 			else if (B.type == 'C' && this->type == 'R') {
 				c.type = 'M';
 				int k = 0;
-				for (int j = 0; j < this->n; j++) {
-					for (int i = 0; i < B.n; i++) {
+				for (vcp::index_t j = 0; j < this->n; j++) {
+					for (vcp::index_t i = 0; i < B.n; i++) {
 						c.v[k] = B.v[i] * this->v[j];
 						k++;
 					}
@@ -204,7 +205,7 @@ namespace vcp {
 			}
 			else if (B.type == 'M' && this->type == 'M' && B.column == this->row) {
 				c.type = 'M';
-				for (int i = 0; i < c.n; i++) {
+				for (vcp::index_t i = 0; i < c.n; i++) {
 					c.v[i] = kv::interval< _T >(0);
 				}
 				for (int k = 0; k < this->column; k++) {
@@ -232,7 +233,7 @@ namespace vcp {
 				return;
 			}
 			else {
-				for (int i = 0; i < this->n; i++) {
+				for (vcp::index_t i = 0; i < this->n; i++) {
 					this->v[i] += B.v[i];
 				}
 				return;
@@ -241,7 +242,7 @@ namespace vcp {
 
 		//IC = transpose(A)*A with verification 
 		virtual void vmulmm(const _P& C ){
-			this->zeros(C.column);
+			this->zeros(static_cast<int>(C.column));
 			if (C.type == 'S') {
 				using std::pow;
 				this->type = 'S';
@@ -252,7 +253,7 @@ namespace vcp {
 				using std::pow;
 				this->type = 'S';
 				this->v[0] = kv::interval< _T >(0);
-				for (int i = 0; i < C.n; i++) {
+				for (vcp::index_t i = 0; i < C.n; i++) {
 					this->v[0] += pow(kv::interval< _T >(C.v[i]), 2);
 				}
 			}
@@ -343,7 +344,7 @@ namespace vcp {
 			// G = || R*(A*mx - b) ||_inf/(1 - || RA - I ||_inf)
 			G.v[0] = T.v[0] / (one - G.v[0]);
 			// T = || R*(A*mx - b) ||_inf/(1 - || RA - I ||_inf)*e
-			T.zeros(x.row, x.column);
+			T.zeros(static_cast<int>(x.row), static_cast<int>(x.column));
 			for (int i = 0; i < x.row; i++) {
 				for (int j = 0; j < x.column; j++){
 					T.v[i + x.row*j] = G.v[0];
@@ -385,7 +386,7 @@ namespace vcp {
 			C.normone(T);
 			// T = sqrt(Tone*Tinf); ||A*V - V*Lambda||_2 <= sqrt(||A*V - V*Lambda||_1 * ||A*V - V*Lambda||_inf)
 			T.v[0] = sqrt(T.v[0] *Tinf.v[0]);
-			int thisrow = this->row;
+			int thisrow = static_cast<int>(this->row);
 			// (*this) = transpose(V)*V, C is Transpose matrix.
 			this->vmulmm(V);
 			_T one = _T(1);
@@ -409,7 +410,7 @@ namespace vcp {
 				T.v[i].upper() = G.v[0].upper();
 				T.v[i].lower() = -T.v[i].upper();
 			}
-			this->zeros(mA.row, mA.column);
+			this->zeros(static_cast<int>(mA.row), static_cast<int>(mA.column));
 			for (int i = 0; i < thisrow; i++) {
 				this->v[i + thisrow*i] = mA.v[i + thisrow*i] + T.v[i];
 			}
@@ -417,7 +418,7 @@ namespace vcp {
 
 		// Shinya Miyajima: Numerical enclosure for each eigenvalue in generalized eigenvalue problem, JCAM, 236, pp.2545-2552 (2012) Theorem 3
 		void eigsymge(imats< _T, _P >& B, int itep = 1) {
-			int thisrow = this->row;
+			int thisrow = static_cast<int>(this->row);
 			
 			_P app_lambda;
 			_T one = _T(1);
@@ -450,20 +451,22 @@ namespace vcp {
 					}
 				}
 
-				// R = Y(AX- BX*Lambda);
-				C.mul_m_im(Y, R);
+				// S = Y*B*X;
+				this->mul_m_im(Y, S);
+				// (*this) = A*X - B*X*Lambda;
+				(*this) = std::move(C);
 				C.clear();
+
+				// R = Y(AX- BX*Lambda);
+				this->mul_m_im(Y, R);
+				this->clear();
+				Y.clear();
 
 				e.ones(thisrow, 1);
 				R.norminf(Rinf);
 				R.abs();
 				R.mul_im_m(e, Re);
 				R.clear();
-
-				// S = Y*B*X;
-				this->mul_m_im(Y, S);
-				this->clear();
-				Y.clear();
 
 				for (int i = 0; i < thisrow; i++) {
 					S.v[i + thisrow*i] -= one;

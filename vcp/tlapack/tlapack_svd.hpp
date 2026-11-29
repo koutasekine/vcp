@@ -47,23 +47,26 @@
 #ifndef TLAPACK_TLAPACK_SVD_HPP
 #define TLAPACK_TLAPACK_SVD_HPP
 
-// 特異値分解 (template 版)．
-// reference LAPACK 3.12.1 の dgebd2/dlabrd/dgebrd/dorgbr/dormbr/dbdsqr を移植．
+// Singular value decomposition (template version).
+// Ported from dgebd2/dlabrd/dgebrd/dorgbr/dormbr/dbdsqr of reference LAPACK 3.12.1.
 //
-// reference からの変更点 (ドキュメントにも記載):
-// - tbdsqr は特異値のみ (ncvt = nru = ncc = 0) の場合も dlasq1 (dqds) ではなく
-//   QR 反復で計算する (dlasq 系は移植していない．結果の意味は同じ)．
-// - tgesvd は基本経路 (A を直接二重対角化) のみで，m >> n / n >> m 用の
-//   QR/LQ 前処理経路 (mnthr 分岐) は持たない．結果は同等で演算量のみ異なる．
+// Changes from the reference (also described in the documentation):
+// - tbdsqr computes by QR iteration, not dlasq1 (dqds), even in the singular-values-only case (ncvt = nru = ncc = 0)
+//   (the dlasq family is not ported; the meaning of the result is the same).
+// - tgesvd has only the basic path (direct bidiagonal reduction of A) and does not have the
+//   QR/LQ preprocessing path (mnthr branch) for m >> n / n >> m. The result is equivalent and only the operation count differs.
 
 #include "tlapack_eig.hpp"
 
 namespace vcp {
 
-// 二重対角化 (unblocked): A = Q * B * P^T
+// Bidiagonal reduction (unblocked): A = Q * B * P^T
 template <typename T>
 inline int tgebd2(const int m, const int n, T* A, const int lda,
 	T* d, T* e, T* tauq, T* taup) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::gebd2(m, n, A, lda, d, e, tauq, taup);
+	}
 	namespace detail = tlapack_detail;
 	if (m < 0 || n < 0 || lda < std::max(1, m)) {
 		detail::tlapack_error("tgebd2: invalid argument");
@@ -104,7 +107,7 @@ inline int tgebd2(const int m, const int n, T* A, const int lda,
 	return 0;
 }
 
-// 二重対角化の先頭 nb 段 (blocked 用 panel, X/Y は更新行列)
+// Leading nb steps of the bidiagonal reduction (panel for the blocked version, X/Y are the update matrices)
 template <typename T>
 inline void tlabrd(const int m, const int n, const int nb, T* A, const int lda,
 	T* d, T* e, T* tauq, T* taup,
@@ -194,10 +197,13 @@ inline void tlabrd(const int m, const int n, const int nb, T* A, const int lda,
 	}
 }
 
-// 二重対角化 (blocked)
+// Bidiagonal reduction (blocked)
 template <typename T>
 inline int tgebrd(const int m, const int n, T* A, const int lda,
 	T* d, T* e, T* tauq, T* taup) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::gebrd(m, n, A, lda, d, e, tauq, taup);
+	}
 	namespace detail = tlapack_detail;
 	if (m < 0 || n < 0 || lda < std::max(1, m)) {
 		detail::tlapack_error("tgebrd: invalid argument");
@@ -243,10 +249,13 @@ inline int tgebrd(const int m, const int n, T* A, const int lda,
 	return 0;
 }
 
-// tgebrd の Q ('Q') または P^T ('P') の生成
+// Generate Q ('Q') or P^T ('P') of tgebrd
 template <typename T>
 inline int torgbr(const char vect, const int m, const int n, const int k,
 	T* A, const int lda, const T* tau) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::orgbr(vect, m, n, k, A, lda, tau);
+	}
 	namespace detail = tlapack_detail;
 	const bool wantq = detail::option_is(vect, 'Q');
 	if (!wantq && !detail::option_is(vect, 'P')) {
@@ -304,10 +313,13 @@ inline int torgbr(const char vect, const int m, const int n, const int k,
 	return 0;
 }
 
-// tgebrd の Q ('Q') または P^T ('P') の適用
+// Apply Q ('Q') or P^T ('P') of tgebrd
 template <typename T>
 inline int tormbr(const char vect, const char side, const char trans, const int m, const int n, const int k,
 	const T* A, const int lda, const T* tau, T* C, const int ldc) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::ormbr(vect, side, trans, m, n, k, A, lda, tau, C, ldc);
+	}
 	namespace detail = tlapack_detail;
 	const bool applyq = detail::option_is(vect, 'Q');
 	const bool left = detail::option_is(side, 'L');
@@ -350,13 +362,16 @@ inline int tormbr(const char vect, const char side, const char trans, const int 
 	return 0;
 }
 
-// 二重対角行列の SVD (implicit QR / 0-shift QR)．
-// d, e は 1-based の Fortran 流 index で記述 (access は [idx-1])．
-// 注: 特異値のみの場合も dlasq1 ではなく QR 反復を使う (reference との相違)．
+// SVD of a bidiagonal matrix (implicit QR / 0-shift QR).
+// d, e are written with 1-based Fortran-style indices (access is [idx-1]).
+// Note: QR iteration, not dlasq1, is used even in the singular-values-only case (difference from the reference).
 template <typename T>
 inline int tbdsqr(const char uplo, const int n, const int ncvt, const int nru, const int ncc,
 	T* d, T* e, T* VT, const int ldvt, T* U, const int ldu,
 	T* C, const int ldc) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::bdsqr(uplo, n, ncvt, nru, ncc, d, e, VT, ldvt, U, ldu, C, ldc);
+	}
 	namespace detail = tlapack_detail;
 	const bool lower = detail::option_is(uplo, 'L');
 	if (!detail::option_is(uplo, 'U') && !lower) {
@@ -382,12 +397,12 @@ inline int tbdsqr(const char uplo, const int n, const int ncvt, const int nru, c
 		const int nm12 = nm1 + nm1;
 		const int nm13 = nm12 + nm1;
 		std::vector<T> work(static_cast<std::size_t>(4) * n, T(0));
-		T* wk = work.data(); // wk[X-1] が Fortran の WORK(X)
+		T* wk = work.data(); // wk[X-1] is Fortran WORK(X)
 		int idir = 0;
 		const T eps = tlamch<T>('P');
 		const T unfl = tlamch<T>('S');
 		if (lower) {
-			// 下二重対角を回転で上二重対角へ変換
+			// Transform lower bidiagonal to upper bidiagonal by rotations
 			for (int i = 1; i <= n - 1; i++) {
 				T cs, sn, r;
 				tlartg(d[i - 1], e[i - 1], cs, sn, r);
@@ -446,7 +461,7 @@ inline int tbdsqr(const char uplo, const int n, const int ncvt, const int nru, c
 			iter -= n;
 			iterdivn++;
 			if (iterdivn >= maxitdivn) {
-				// 収束失敗
+				// failure to converge
 				for (int i = 1; i <= n - 1; i++) {
 					if (e[i - 1] != T(0)) {
 						info++;
@@ -481,7 +496,7 @@ inline int tbdsqr(const char uplo, const int n, const int ncvt, const int nru, c
 		}
 		ll = ll + 1;
 		if (ll == m - 1) {
-			// 2x2 block は直接 SVD
+			// A 2x2 block is handled by a direct SVD
 			T sigmn, sigmx, sinr, cosr, sinl, cosl;
 			tlasv2(d[m - 2], e[m - 2], d[m - 1], sigmn, sigmx, sinr, cosr, sinl, cosl);
 			d[m - 2] = sigmx;
@@ -561,7 +576,7 @@ inline int tbdsqr(const char uplo, const int n, const int ncvt, const int nru, c
 			}
 			iter += m - ll;
 			if (shift == T(0)) {
-				// 0-shift QR (高精度)
+				// 0-shift QR (high accuracy)
 				if (idir == 1) {
 					T cs = T(1);
 					T oldcs = T(1);
@@ -626,7 +641,7 @@ inline int tbdsqr(const char uplo, const int n, const int ncvt, const int nru, c
 				}
 			}
 			else {
-				// shift 付き implicit QR
+				// implicit QR with shift
 				if (idir == 1) {
 					T f = (tlapack_detail::tabs(d[ll - 1]) - shift) *
 						(detail::f_sign(T(1), d[ll - 1]) + shift / d[ll - 1]);
@@ -715,7 +730,7 @@ inline int tbdsqr(const char uplo, const int n, const int ncvt, const int nru, c
 	}
 
 L160:
-	// 特異値を正にして降順に sort
+	// Make the singular values positive and sort them in descending order
 	for (int i = 1; i <= n; i++) {
 		if (d[i - 1] < T(0)) {
 			d[i - 1] = -d[i - 1];
@@ -750,14 +765,17 @@ L160:
 	return info;
 }
 
-// 特異値分解 A = U * S * V^T (driver)
-// jobu/jobvt: 'A' 全列, 'S' min(m,n) 列, 'O' A に上書き, 'N' 計算しない
-// (jobu と jobvt を同時に 'O' にはできない)
-// 注: reference の m >> n 用 QR 前処理経路は持たない基本経路のみの実装．
+// Singular value decomposition A = U * S * V^T (driver)
+// jobu/jobvt: 'A' all columns, 'S' min(m,n) columns, 'O' overwrite A, 'N' do not compute
+// (jobu and jobvt cannot both be 'O')
+// Note: implementation with the basic path only, without the QR preprocessing path of the reference for m >> n.
 template <typename T>
 inline int tgesvd(const char jobu, const char jobvt, const int m, const int n,
 	T* A, const int lda, T* s, T* U, const int ldu,
 	T* VT, const int ldvt) {
+	if (tlapack_detail::double_route<T>::on) {
+		return tlapack_detail::double_route<T>::gesvd(jobu, jobvt, m, n, A, lda, s, U, ldu, VT, ldvt);
+	}
 	namespace detail = tlapack_detail;
 	const int minmn = std::min(m, n);
 	const bool wntua = detail::option_is(jobu, 'A');
@@ -781,7 +799,7 @@ inline int tgesvd(const char jobu, const char jobvt, const int m, const int n,
 		return 0;
 	}
 	const std::size_t L = static_cast<std::size_t>(lda);
-	// scaling (dgesvd と同じ)
+	// scaling (same as dgesvd)
 	const T eps = tlamch<T>('E');
 	const T smlnum = tlapack_detail::tsqrt(tlamch<T>('S')) / eps;
 	const T bignum = T(1) / smlnum;
@@ -795,13 +813,13 @@ inline int tgesvd(const char jobu, const char jobvt, const int m, const int n,
 		iscale = 2;
 		tlascl('G', 0, 0, anrm, bignum, m, n, A, lda);
 	}
-	// 二重対角化
+	// Bidiagonal reduction
 	std::vector<T> d(static_cast<std::size_t>(minmn), T(0));
 	std::vector<T> e(static_cast<std::size_t>(std::max(1, minmn)), T(0));
 	std::vector<T> tauq(static_cast<std::size_t>(minmn), T(0));
 	std::vector<T> taup(static_cast<std::size_t>(minmn), T(0));
 	tgebrd(m, n, A, lda, d.data(), e.data(), tauq.data(), taup.data());
-	// U の構築
+	// Build U
 	const bool wantu = wntua || wntus || wntuo;
 	const bool wantvt = wntva || wntvs || wntvo;
 	std::vector<T> ubuf, vbuf;
@@ -831,7 +849,7 @@ inline int tgesvd(const char jobu, const char jobvt, const int m, const int n,
 		tlacpy('U', minmn, n, A, lda, Vmat, ldvmat);
 		torgbr('P', nrvt, n, m, Vmat, ldvmat, taup.data());
 	}
-	// 二重対角 SVD
+	// Bidiagonal SVD
 	const char bduplo = (m >= n) ? 'U' : 'L';
 	T dummy = T(0);
 	const int info = tbdsqr(bduplo, minmn, wantvt ? n : 0, wantu ? m : 0, 0,
@@ -840,14 +858,14 @@ inline int tgesvd(const char jobu, const char jobvt, const int m, const int n,
 	for (int i = 0; i < minmn; i++) {
 		s[i] = d[i];
 	}
-	// 'O' の書き戻し
+	// Write back for 'O'
 	if (wntuo) {
 		tlacpy('A', m, minmn, Umat, ldumat, A, lda);
 	}
 	if (wntvo) {
 		tlacpy('A', minmn, n, Vmat, ldvmat, A, lda);
 	}
-	// scaling を戻す
+	// Undo the scaling
 	if (iscale == 1) {
 		tlascl('G', 0, 0, smlnum, anrm, minmn, 1, s, minmn);
 		if (info != 0) {

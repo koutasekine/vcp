@@ -52,13 +52,15 @@
 #include <utility>
 
 #include <vcp/matrix.hpp>
+#include <atomic>
+#include <exception>
 
 namespace vcp{
 	template <typename _T> class minimats {
 	public:
-		int row;
-		int column;
-		int n;
+		vcp::index_t row;
+		vcp::index_t column;
+		vcp::index_t n;
 		char type;      //'N':NULL  'S':Scala  'R' Row Vector 'C':Column Vector 'M':Matrix
 		std::vector< _T > v;
 
@@ -84,14 +86,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif	
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] += B.v[i];
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -102,14 +115,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif	
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] = a + v[i];
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -120,14 +144,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] = v[i] + a;
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -145,14 +180,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] = v[i] - B.v[i];
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -166,14 +212,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] = B.v[i] - v[i];
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -184,14 +241,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] = a - v[i];
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -202,14 +270,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] = v[i] - a;
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -220,14 +299,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] = -v[i];
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -236,14 +326,14 @@ namespace vcp{
 		virtual void mulmm(const minimats< _T >& B, minimats< _T >& c)const {
 			if (type == 'S' && (B.type == 'C' || B.type == 'R' || B.type == 'M')) {
 				c = B;
-				for (int i = 0; i < B.n; i++) {
+				for (vcp::index_t i = 0; i < B.n; i++) {
 					c.v[i] *= v[0];
 				}
 				return;
 			}
 			else if ((type == 'C' || type == 'R' || type == 'M') && B.type == 'S') {
 				c = *this;
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
 					c.v[i] *= B.v[0];
 				}
 				return;
@@ -260,7 +350,7 @@ namespace vcp{
 			else if (type == 'R' && B.type == 'C' && column == B.row) {
 				c.type = 'S';
 				c.v[0] = v[0] * B.v[0];
-				for (int i = 1; i < n; i++) {
+				for (vcp::index_t i = 1; i < n; i++) {
 					c.v[0] = v[i] * B.v[i] + c.v[0];
 				}
 				return;
@@ -268,8 +358,8 @@ namespace vcp{
 			else if (type == 'C' && B.type == 'R') {
 				c.type = 'M';
 				int k = 0;
-				for (int j = 0; j < B.n; j++) {
-					for (int i = 0; i < n; i++) {
+				for (vcp::index_t j = 0; j < B.n; j++) {
+					for (vcp::index_t i = 0; i < n; i++) {
 						c.v[k] = v[i] * B.v[j];
 						k++;
 					}
@@ -299,21 +389,32 @@ namespace vcp{
 			else if (type == 'M' && B.type == 'M' && column == B.row) {
 				c.type = 'M';
 
-				for (int i = 0; i < c.n; i++) {
+				for (vcp::index_t i = 0; i < c.n; i++) {
 					c.v[i] = _T(0);
 				}
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif
 				for (int k = 0; k < B.column; k++) {
+					try {
 					for (int j = 0; j < B.row; j++) {
 						for (int i = 0; i < row; i++) {
 							c.v[i + c.row*k] += v[i + row*j] * B.v[j + B.row*k];
 						}
 					}
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 			else {
@@ -331,14 +432,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] = a * v[i];
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -349,14 +461,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] = v[i] * a;
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -368,14 +491,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] = a / v[i];
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -386,14 +520,25 @@ namespace vcp{
 				return;
 			}
 			else {
+				{ // capture exceptions thrown inside the OpenMP region
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 				#pragma omp parallel for
 #endif
 #endif
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
+					try {
 					v[i] = v[i] / a;
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 				return;
 			}
 		}
@@ -404,16 +549,16 @@ namespace vcp{
 				return;
 			}
 			else if (type == 'R' || type == 'C') {
-				B.zeros(n);
-				for (int i = 0; i < n; i++) {
+				B.zeros(static_cast<int>(n));
+				for (vcp::index_t i = 0; i < n; i++) {
 					B.v[i + B.row*i] = v[i];
 				}
 				return;
 			}
 			else if (type == 'M') {
 				using std::min;
-				int nn = min(column, row);
-				B.zeros(nn, 1);
+				vcp::index_t nn = min(column, row);
+				B.zeros(static_cast<int>(nn), 1);
 				for (int i = 0; i < nn; i++) {
 					B.v[i] = v[i + row*i];
 				}
@@ -441,7 +586,7 @@ namespace vcp{
 				B.type = 'R';
 			}
 			else if (type == 'M') {
-				B.zeros(column, row);
+				B.zeros(static_cast<int>(column), static_cast<int>(row));
 				for (int i = 0; i < row; i++) {
 					for (int j = 0; j < column; j++) {
 						B.v[j + B.row*i] = v[i + row*j];
@@ -456,17 +601,17 @@ namespace vcp{
 		// matlab C = [A,B]
 		void horzcat(const minimats< _T >& B, minimats< _T >& C)const {
 			int An, Am, Bn, Bm;
-			An = row;
-			Am = column;
-			Bn = B.row;
-			Bm = B.column;
+			An = static_cast<int>(row);
+			Am = static_cast<int>(column);
+			Bn = static_cast<int>(B.row);
+			Bm = static_cast<int>(B.column);
 
 			if (An != Bn) {
 				vcp::throw_error<vcp::dimension_error>(
 					"horzcat: row size mismatch: ", An, " != ", Bn);
 			}
 			C.zeros(An, Am);
-			for (int i = 0; i < n; i++) {
+			for (vcp::index_t i = 0; i < n; i++) {
 				C.v[i] = v[i];
 			}
 			C.resize(An, Am + Bm);
@@ -480,17 +625,17 @@ namespace vcp{
 		// matlab [A;B]
 		void vercat(const minimats< _T >& B, minimats< _T >& C)const {
 			int An, Am, Bn, Bm;
-			An = row;
-			Am = column;
-			Bn = B.row;
-			Bm = B.column;
+			An = static_cast<int>(row);
+			Am = static_cast<int>(column);
+			Bn = static_cast<int>(B.row);
+			Bm = static_cast<int>(B.column);
 
 			if (Am != Bm) {
 				vcp::throw_error<vcp::dimension_error>(
 					"vercat: column size mismatch: ", Am, " != ", Bm);
 			}
 			C.zeros(An, Am);
-			for (int i = 0; i < n; i++) {
+			for (vcp::index_t i = 0; i < n; i++) {
 				C.v[i] = v[i];
 			}
 			C.resize(An + Bn, Am);
@@ -519,7 +664,7 @@ namespace vcp{
 					if (l2[0] < 0 || l2[0] >= this->column) {
 						vcp::throw_error<vcp::index_error>("submat: column index out of range: ", l2[0]);
 					}
-					B.zeros(this->row, 1);
+					B.zeros(static_cast<int>(this->row), 1);
 					for (int i = 0; i < this->row; i++) {
 						B.v[i] = this->v[i + this->row*l2[0]];
 					}
@@ -531,7 +676,7 @@ namespace vcp{
 							"submat: invalid column range: ", l2[0], ":", l2[1]);
 					}
 					int l2i = l2[1] - l2[0] + 1;
-					B.zeros(this->row, l2i);
+					B.zeros(static_cast<int>(this->row), l2i);
 					int k = 0;
 					for (int i = 0; i < this->row; i++) {
 						for (int j = l2[0]; j <= l2[1]; j++) {
@@ -552,7 +697,7 @@ namespace vcp{
 						k++;
 					}
 
-					B.zeros(this->row, k);
+					B.zeros(static_cast<int>(this->row), k);
 					k = 0;
 					for (int i = 0; i < this->row; i++) {
 						for (int j = l2[0]; j <= l2[2]; j += l2[1]) {
@@ -569,7 +714,7 @@ namespace vcp{
 					vcp::throw_error<vcp::index_error>("submat: row index out of range: ", l1[0]);
 				}
 				if (list2.size() == 0) {
-					B.zeros(1, this->column);
+					B.zeros(1, static_cast<int>(this->column));
 					for (int i = 0; i < this->column; i++) {
 						B.v[i] = this->v[l1[0] + this->row*i];
 					}
@@ -623,7 +768,7 @@ namespace vcp{
 				}
 				int l1i = l1[1] - l1[0] + 1;
 				if (list2.size() == 0) {
-					B.zeros(l1i, this->column);
+					B.zeros(l1i, static_cast<int>(this->column));
 					int k = 0;
 					for (int i = l1[0]; i <= l1[1]; i++) {
 						for (int j = 0; j < this->column; j++) {
@@ -698,7 +843,7 @@ namespace vcp{
 					l1i++;
 				}
 				if (list2.size() == 0) {
-					B.zeros(l1i, this->column);
+					B.zeros(l1i, static_cast<int>(this->column));
 					int k = 0;
 					for (int i = l1[0]; i <= l1[2]; i += l1[1]) {
 						for (int j = 0; j < this->column; j++) {
@@ -767,7 +912,7 @@ namespace vcp{
 		
 		int length()const {
 			using std::max;
-			return max(column, row);
+			return static_cast<int>(max(column, row));
 		}
 
 		
@@ -788,7 +933,7 @@ namespace vcp{
 			}
 			else if (type == 'M') {
 				for (int j = 0; j <= row - 1; j++) {
-					for (int i = j; i <= row*(column - 1) + j; i = i + row) {
+					for (vcp::index_t i = j; i <= row*(column - 1) + j; i = i + row) {
 						os << v[i] << "  ";
 					}
 					os << "\n";
@@ -807,7 +952,7 @@ namespace vcp{
 		void zeros(const int i) {
 			row = i;
 			column = i;
-			n = i*i;
+			n = static_cast<vcp::index_t>(i) * i;
 			if (i == 1) {
 				type = 'S';
 			}
@@ -815,14 +960,25 @@ namespace vcp{
 				type = 'M';
 			}
 			v.resize(n);
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 			#pragma omp parallel for
 #endif
 #endif
-			for (int j = 0; j < n; j++) {
+			for (vcp::index_t j = 0; j < n; j++) {
+				try {
 				v[j] = _T(0);
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 		}
 		void zeros(const int r, const int c) {
 			_T a0 = _T(0);
@@ -842,22 +998,33 @@ namespace vcp{
 				type = 'M';
 			}
 			v.resize(n);
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 			#pragma omp parallel for
 #endif
 #endif
 			for (int j = 0; j < column; j++) {
+				try {
 				for (int i = 0; i < row; i++) {
 					v[i + row*j] = a0;
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 		}
 
 		void ones(const int i) {
 			row = i;
 			column = i;
-			n = i*i;
+			n = static_cast<vcp::index_t>(i) * i;
 			if (i == 1) {
 				type = 'S';
 			}
@@ -865,14 +1032,25 @@ namespace vcp{
 				type = 'M';
 			}
 			v.resize(n);
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 			#pragma omp parallel for
 #endif
 #endif
-			for (int j = 0; j < n; j++) {
+			for (vcp::index_t j = 0; j < n; j++) {
+				try {
 				v[j] = _T(1);
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 		}
 		void ones(const int r, const int c) {
 			_T a0 = _T(1);
@@ -892,25 +1070,35 @@ namespace vcp{
 				type = 'M';
 			}
 			v.resize(n);
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_MATS_NOMP
 			#pragma omp parallel for
 #endif
 #endif
 			for (int j = 0; j < column; j++) {
+				try {
 				for (int i = 0; i < row; i++) {
 					v[i + row*j] = a0;
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 		}
 
 		void resize(const int i, const int j) {
-			int nn = i*j;
-			int orow, ocolumn, on;
+			vcp::index_t nn = static_cast<vcp::index_t>(i) * j;
+			int orow, ocolumn;
 			_T a0 = _T(0);
-			orow = row;
-			ocolumn = column;
-			on = n;
+			orow = static_cast<int>(row);
+			ocolumn = static_cast<int>(column);
 
 			if (row > i || column > j) {
 				vcp::throw_error<vcp::dimension_error>(
@@ -993,14 +1181,15 @@ namespace vcp{
 				return this->v[i + this->row*j];
 			}
 		}
-	/*
-		_T& operator [] (const int i) {
-			return this->v[i];
+		// 64-bit flat (linear) element access. Same semantics as the
+		// one-argument operator() (no range check, v[k] directly, no 'R' special
+		// case), but the index type is vcp::index_t so that k > INT_MAX is reachable.
+		_T& operator [] (const vcp::index_t k) {
+			return this->v[static_cast<std::size_t>(k)];
 		}
-		_T operator [] (const int i) const {
-			return this->v[i];
+		_T operator [] (const vcp::index_t k) const {
+			return this->v[static_cast<std::size_t>(k)];
 		}
-		*/
 		
 //***************** Operator Overload *****************//
 		friend matrix< _T, vcp::minimats< _T > > operator+(const matrix< _T, vcp::minimats< _T > >& A, const matrix< _T, vcp::minimats< _T > >& B) {
@@ -1222,9 +1411,15 @@ namespace vcp{
 			return A;
 		}
 
-		int elementsize()const { return this->n; }
-		int columnsize()const { return this->column; }
-		int rowsize()const { return this->row; }
+		int elementsize()const {
+			if (this->n > static_cast<vcp::index_t>(2147483647)) {
+				vcp::throw_error<vcp::dimension_error>(
+					"elementsize(): n exceeds INT_MAX and cannot be returned as int (n = ", this->n, ")");
+			}
+			return static_cast<int>(this->n);
+		}
+		int columnsize()const { return static_cast<int>(this->column); }
+		int rowsize()const { return static_cast<int>(this->row); }
 		char matstype()const {
 			return this->type;
 		}

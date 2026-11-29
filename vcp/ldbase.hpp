@@ -53,6 +53,8 @@
 #include <vcp/matrix.hpp>
 
 #include <vcp/legendre_integral.hpp>
+#include <atomic>
+#include <exception>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -186,16 +188,27 @@ namespace vcp {
 			for (int i = 0; i < phi.size(); i++) {
 				out[i].resize(Point.size());
 			}
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			#pragma omp parallel for
 #endif
 #endif
 			for (int i = 0; i < phi.size(); i++) {
+				try {
 				for (int j = 0; j < Point.size(); j++) {
 					psa_value_Horner(phi[i], Point[j], out[i][j]);
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 
 		}
 
@@ -221,7 +234,7 @@ namespace vcp {
 		}
 	};
 	
-	template <typename _T, typename _TM, class _PM = mats< _TM >> class Legendre_Bases_Generator : protected interval_ld_weightpoint< _T > {
+	template <typename _T, typename _TM, class _PM = mats2< _TM >> class Legendre_Bases_Generator : protected interval_ld_weightpoint< _T > {
 	protected:
 //	public:
 		int Order_of_Base;   // Order of Legendre Base
@@ -294,6 +307,7 @@ namespace vcp {
 				std::cout << "even_list_set:" << std::endl;
 				std::cout << "Error: Matrix size: (" << powers[dim] << ", " << dim << " )" << std::endl;
 				std::cerr << "Length error: " << le.what() << '\n';
+				throw;   // list is not allocated; never fill it (out-of-bounds writes)
 			}
 			int ii = 0;
 			for (int d = 0; d < dim; d++) {
@@ -360,18 +374,29 @@ namespace vcp {
 			std::cout << ">> Matrix size of Legendre Base is (" << row_Point << "," << column_Pointlist << ")" << std::endl;
 #endif
 			this->phi_point.ones(row_Point, column_Pointlist);
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			#pragma omp parallel for
 #endif
 #endif	
 			for (int i = 0; i < row_Point; i++) {
+				try {
 				for (int j = 0; j < column_Pointlist; j++) {
 					for (int d = 0; d < this->list.columnsize(); d++) {
 						this->phi_point(i, j) *= this->Legendre_with_GLpoint(this->list(i, d), this->Pointlist(j, d));
 					}
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 		}
 		void uhphi_point_set() {
 			int column_Pointlist = this->Pointlist.rowsize();
@@ -587,7 +612,7 @@ namespace vcp {
 			this->disp_args(vs, args...);
 		}
 
-		template <class _TC, class _PTCM = mats< _TC >> matrix< _TC, _PTCM> func(std::vector< _TC > x) {
+		template <class _TC, class _PTCM = mats2< _TC >> matrix< _TC, _PTCM> func(std::vector< _TC > x) {
 			int mmax = this->phi.size();
 			int dim = this->dimension;
 			int var = this->variablesize;
@@ -987,28 +1012,50 @@ namespace vcp {
 
 			matrix< _TM, _PM > A;
 			A.zeros(this->elementsize, this->elementsize);
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			#pragma omp parallel for
 #endif
 #endif
 			for (int i = 0; i < this->elementsize; i++) {
+				try {
 				for (int j = i; j < this->elementsize; j++) {
 					for (int k = 0; k < this->Pointlist.rowsize(); k++) {
 						A(i, j) += this->weight_point(0, k) * uh_p_phi_point(0, k) * this->phi_point(i, k) * this->phi_point(j, k);
 					}
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 #pragma omp parallel for
 #endif
 #endif	
 			for (int i = 1; i < this->elementsize; i++) {
+				try {
 				for (int j = 0; j < i; j++) {
 					A(i, j) = A(j, i);
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 			return A;
 		}
 		
@@ -1048,16 +1095,27 @@ namespace vcp {
 
 			matrix< _TM, _PM > A;
 			A.zeros(this->elementsize, 1);
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			#pragma omp parallel for
 #endif
 #endif	
 			for (int i = 0; i < this->elementsize; i++) {
+				try {
 				for (int k = 0; k < this->Pointlist.rowsize(); k++) {
 					A(i, 0) += this->weight_point(0, k) * uh_p_phi_point(0, k) * this->phi_point(i, k);
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 			return A;
 		}
 
@@ -1078,12 +1136,16 @@ namespace vcp {
 			int listmax = lmax(0) + 1;
 			matrix< _TM, _PM > OneDimL;
 			OneDimL.zeros(listmax, listmax);
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			#pragma omp parallel for
 #endif
 #endif	
 			for (int i = 0; i < listmax; i++){
+				try {
 				for (int j = 0; j < listmax; j ++){
 					if (i == j){
 						OneDimL(i, j) = 1 / (_TM(2)*(2 * _TM(i) + 1)*(2 * _TM(i) + 5)*(2 * _TM(i) + 3));
@@ -1095,13 +1157,24 @@ namespace vcp {
 						OneDimL(i, j) = -1 / (4 * (2 * _TM(i) + 5)*(2 * _TM(i) + 7)*(2 * _TM(i) + 3));
 					}
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			#pragma omp parallel for
 #endif
 #endif	
 			for (int i = 0; i < this->elementsize; i++) {
+				try {
 				for (int j = i; j < this->elementsize; j++) {
 					_TM Phi_Time = _TM(1);
 					for (int d = 0; d < this->list.columnsize(); d++) {
@@ -1109,17 +1182,35 @@ namespace vcp {
 					}
 					L(i, j) = Phi_Time;
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			#pragma omp parallel for
 #endif
 #endif	
 			for (int i = 1; i < this->elementsize; i++) {
+				try {
 				for (int j = 0; j < i; j++) {
 					L(i, j) = L(j, i);
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 			return L;
 		}
 
@@ -1134,16 +1225,27 @@ namespace vcp {
 			}
 			matrix< _TM, _PM > A;
 			A.zeros(this->elementsize, 1);
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 #pragma omp parallel for
 #endif
 #endif	
 			for (int i = 0; i < this->elementsize; i++) {
+				try {
 				for (int k = 0; k < this->Pointlist.rowsize(); k++) {
 					A(i, 0) += this->weight_point(0, k) * this->phi_point(i, k);
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 			return A;
 
 		}
@@ -1164,12 +1266,16 @@ namespace vcp {
 			int listmax = lmax(0) + 1;
 			matrix< _TM, _PM > OneDimL;
 			OneDimL.zeros(listmax, listmax);
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			#pragma omp parallel for
 #endif
 #endif	
 			for (int i = 0; i < listmax; i++) {
+				try {
 				for (int j = 0; j < listmax; j++) {
 					if (i == j) {
 						OneDimL(i, j) = 1 / (_TM(2)*(2 * _TM(i) + 1)*(2 * _TM(i) + 5)*(2 * _TM(i) + 3));
@@ -1181,18 +1287,29 @@ namespace vcp {
 						OneDimL(i, j) = -1 / (4 * (2 * _TM(i) + 5)*(2 * _TM(i) + 7)*(2 * _TM(i) + 3));
 					}
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 			matrix< _TM, _PM > OneDimDL;
 			OneDimDL.zeros(listmax, listmax);
 			for (int i = 0; i < listmax; i++) {
 				OneDimDL(i,i) = 1 / (2 * _TM(i) + 3);
 			}
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			#pragma omp parallel for
 #endif
 #endif			
 			for (int i = 0; i < this->elementsize; i++) {
+				try {
 				for (int j = i; j < this->elementsize; j++) {
 					for (int dc = 0; dc < this->list.columnsize(); dc++) {
 						_TM Phi_Time = _TM(1);
@@ -1207,18 +1324,36 @@ namespace vcp {
 						DL(i, j) += Phi_Time;
 					}
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			#pragma omp parallel for
 #endif
 #endif	
 			for (int i = 1; i < this->elementsize; i++) {
+				try {
 				for (int j = 0; j < i; j++) {
 					DL(i, j) = DL(j, i);
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 			return DL;
 		}
 
@@ -1244,12 +1379,16 @@ namespace vcp {
 			
 			list_of_Output_data.zeros(Output_data_row_size, dim);
 			
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 #pragma omp parallel for
 #endif
 #endif	
 			for (int d = 0; d < dim; d++) {
+				try {
 				int di = dim - d;
 				const int lower_block = output_powers[di - 1];
 				const int upper_block = output_powers[di];
@@ -1260,7 +1399,14 @@ namespace vcp {
 						}
 					}
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 			
 			_T mesh_size_T = 1 / _T(Div_number);
 			_TM mesh_size = 1 / _TM(Div_number);
@@ -1268,26 +1414,41 @@ namespace vcp {
 			vcp::matrix< _T > p_phi_T;
 			vcp::matrix< _TM, _PM > p_phi;
 			p_phi_T.zeros(mmax, Div_number + 1);
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 #pragma omp parallel for
 #endif
 #endif	
 			for (int i = 0; i < mmax; i++) {
+				try {
 				for (int j = 0; j < Div_number + 1; j++){
 					psa_value_Horner(phi[i],j*mesh_size_T,p_phi_T(i, j));
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 
 			convert(p_phi_T, p_phi);
 			Output_Data.zeros(Output_data_row_size,this->variablesize + dim);
 
+			{ // capture exceptions thrown inside the OpenMP region
+			std::atomic<bool> omp_caught(false);
+			std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 #pragma omp parallel for
 #endif
 #endif	
 			for (int i = 0; i < Output_data_row_size; i++) {
+				try {
 				for (int di = 0; di < dim; di++){
 					Output_Data(i, di) = list_of_Output_data(i, di)*mesh_size;
 				}
@@ -1301,7 +1462,14 @@ namespace vcp {
 						Output_Data(i, dim + v) += tmp;
 					}
 				}
+				}
+				catch (...) {
+					bool omp_expected = false;
+					if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+				}
 			}
+			if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+			} // end of the exception-capturing block
 
 			return Output_Data;
 		}
@@ -1371,6 +1539,9 @@ namespace vcp {
 				int active_workers = 0;
 				bool done = false;
 
+				{ // capture exceptions thrown inside the OpenMP region (work-queue form)
+				std::atomic<bool> omp_caught(false);
+				std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			#pragma omp parallel
@@ -1387,11 +1558,22 @@ namespace vcp {
 				{
 #endif
 #endif
+					if (omp_caught.load()) {
+						should_break = true;
+					}
+					else
 					if (!list_stack.empty()) {
+						try {
 						local_point = list_stack.top();
 						list_stack.pop();
 						active_workers++;
 						have_work = true;
+						}
+						catch (...) {
+							bool omp_expected = false;
+							if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+							should_break = true;
+						}
 					}
 					else if (active_workers == 0) {
 						done = true;
@@ -1411,6 +1593,7 @@ namespace vcp {
 					if (!have_work) {
 						continue;
 					}
+					try {
 					
 					kv::interval< _TC > tmp = this->template func<  kv::interval< _TC > >(local_point, v);
 					_TC local_delta;
@@ -1511,24 +1694,37 @@ namespace vcp {
 				{
 #endif
 #endif
+					try {
 					for (int i = 0; i < div_list_size; i++) {
 						for (int d = 0; d < dim; d++) {
 							local_point[d] = div_interval_list[div_list(i, d)][d];
 						}
 						list_stack.push(local_point);
 					}					
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 					active_workers--;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 				}
 #endif
 #endif
+					}
+					catch (...) {
+						bool omp_expected = false;
+						if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+					}
 				}
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			}
 #endif
 #endif	
+				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+				} // end of the exception-capturing block
 
 			}
 			return gmin;
@@ -1599,6 +1795,9 @@ namespace vcp {
 				int active_workers = 0;
 				bool done = false;
 
+					{ // capture exceptions thrown inside the OpenMP region (work-queue form)
+					std::atomic<bool> omp_caught(false);
+					std::exception_ptr omp_eptr;
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 #pragma omp parallel
@@ -1615,11 +1814,22 @@ namespace vcp {
 						{
 #endif
 #endif
+							if (omp_caught.load()) {
+								should_break = true;
+							}
+							else
 							if (!list_stack.empty()) {
+								try {
 								local_point = list_stack.top();
 								list_stack.pop();
 								active_workers++;
 								have_work = true;
+								}
+								catch (...) {
+									bool omp_expected = false;
+									if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+									should_break = true;
+								}
 							}
 							else if (active_workers == 0) {
 								done = true;
@@ -1639,6 +1849,7 @@ namespace vcp {
 						if (!have_work) {
 							continue;
 						}
+						try {
 
 						kv::interval< _TC > tmp = this->template func<  kv::interval< _TC > >(local_point, v);
 						_TC local_delta;
@@ -1738,11 +1949,17 @@ namespace vcp {
 						{
 #endif
 #endif
+							try {
 							for (int i = 0; i < div_list_size; i++) {
 								for (int d = 0; d < dim; d++) {
 									local_point[d] = div_interval_list[div_list(i, d)][d];
 								}
 								list_stack.push(local_point);
+							}
+							}
+							catch (...) {
+								bool omp_expected = false;
+								if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
 							}
 							active_workers--;
 #ifdef _OPENMP
@@ -1750,12 +1967,19 @@ namespace vcp {
 						}
 #endif
 #endif
+						}
+						catch (...) {
+							bool omp_expected = false;
+							if (omp_caught.compare_exchange_strong(omp_expected, true)) omp_eptr = std::current_exception();
+						}
 				}
 #ifdef _OPENMP
 #ifndef VCP_LEGENDRE_NOMP
 			}
 #endif
 #endif	
+					if (omp_caught.load()) std::rethrow_exception(omp_eptr);
+					} // end of the exception-capturing block
 
 			}
 			return gmax;
@@ -2112,11 +2336,19 @@ namespace vcp {
 			_TC n = _TC(this->dimension);
 
 			if (this->dimension == 1) {
-				if (p <= 0) {
+				// Nazarov--Shcheglova, Proc. Steklov Inst. Math. 331 (2025), Theorem 2.1, (2.1)--(2.3)
+				// with p = 2 (p' = 2), l = 1, and q = (the argument p of this function):
+				//   || u ||_{L^q(0,1)} <= lambda_1(2,q) || u' ||_{L^2(0,1)},  u(0) = u(1) = 0,
+				//   lambda_1(2,q) = F(1/2 + 1/q) / (2 F(1/2) F(1/q)),  F(s) = Gamma(s+1) / s^s
+				if (p < 1) {
 					vcp::throw_error<vcp::domain_error>(
-						">> ERROR : Not exist a Sobolev's constant : Please set p > 0  : p <= ", p);
+						">> ERROR : Not exist a Sobolev's constant : Please set p >= 1  : p < ", p);
 				}
-				return pow(2 / (_TC(p) + 2), 1/_TC(p));
+				auto F = [](const _TC& s) -> _TC {
+					using std::pow;
+					return kv::gamma(s + 1) / pow(s, s);   // s in (0, 1]
+				};
+				return F(_TC(1) / 2 + 1 / _TC(p)) / (2 * F(_TC(1) / 2) * F(1 / _TC(p)));
 			}
 			else if (this->dimension == 2) {
 				if (p <= 2) {

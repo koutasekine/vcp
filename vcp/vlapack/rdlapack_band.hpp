@@ -47,11 +47,11 @@
 #ifndef VBLAS_RDLAPACK_BAND_HPP
 #define VBLAS_RDLAPACK_BAND_HPP
 
-// 帯行列の連立一次方程式 (丸めモード指定付き)．
-// reference LAPACK 3.12.1 の dgbtf2/dgbtrf/dgbtrs/dgbsv/
-// dpbtf2/dpbtrf/dpbtrs/dpbsv を移植．
-// AB は LAPACK の帯格納 (dgb 系: ldab >= 2*kl+ku+1 の LU 用格納)．
-// ipiv は 0-based．
+// Systems of linear equations with band matrices (with a specified rounding mode).
+// Ported from dgbtf2/dgbtrf/dgbtrs/dgbsv/
+// dpbtf2/dpbtrf/dpbtrs/dpbsv of reference LAPACK 3.12.1.
+// AB is in LAPACK band storage (dgb family: storage for LU with ldab >= 2*kl+ku+1).
+// ipiv is 0-based.
 
 #include "rdlapack_sy.hpp"
 
@@ -59,7 +59,7 @@
 
 namespace vcp {
 
-// 帯行列の LU 分解 (unblocked)．ipiv は 0-based
+// LU factorization of a band matrix (unblocked). ipiv is 0-based
 inline int rdgbtf2(const int m, const int n, const int kl, const int ku,
 	double* AB, const int ldab, int* ipiv, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -74,7 +74,7 @@ inline int rdgbtf2(const int m, const int n, const int kl, const int ku,
 	const int rm = rounding_mode;
 	const std::size_t L = static_cast<std::size_t>(ldab);
 	int info = 0;
-	// fill-in 部分を 0 に初期化
+	// Initialize the fill-in part to 0
 	for (int j = ku + 2; j <= std::min(kv, n); j++) {
 		for (int i = kv - j + 2; i <= kl; i++) {
 			AB[(i - 1) + L * (j - 1)] = 0.0;
@@ -113,7 +113,7 @@ inline int rdgbtf2(const int m, const int n, const int kl, const int ku,
 	return info;
 }
 
-// 帯行列の LU 分解 (blocked)．ipiv は 0-based
+// LU factorization of a band matrix (blocked). ipiv is 0-based
 inline int rdgbtrf(const int m, const int n, const int kl, const int ku,
 	double* AB, const int ldab, int* ipiv, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -149,7 +149,7 @@ inline int rdgbtrf(const int m, const int n, const int kl, const int ku,
 		const int jb = std::min(nb, std::min(m, n) - j + 1);
 		const int i2 = std::min(kl - jb, m - j - jb + 1);
 		const int i3 = std::min(jb, m - j - kl + 1);
-		// panel の分解 (pivot は band 内と work31 に分けて適用)
+		// Factorization of the panel (pivots are applied separately within the band and to work31)
 		for (int jj = j; jj <= j + jb - 1; jj++) {
 			if (jj + kv <= n) {
 				for (int i = 1; i <= kl; i++) {
@@ -158,7 +158,7 @@ inline int rdgbtrf(const int m, const int n, const int kl, const int ku,
 			}
 			const int km = std::min(kl, m - jj);
 			const int jp = idamax(km + 1, AB + kv + L * (jj - 1), 1) + 1;
-			ipiv[jj - 1] = jp + jj - j; // 一時的に block 内 1-based
+			ipiv[jj - 1] = jp + jj - j; // temporarily 1-based within the block
 			if (AB[(kv + jp - 1) + L * (jj - 1)] != 0.0) {
 				ju = std::max(ju, std::min(jj + ku + jp - 1, n));
 				if (jp != 1) {
@@ -193,7 +193,7 @@ inline int rdgbtrf(const int m, const int n, const int kl, const int ku,
 		if (j + jb <= n) {
 			const int j2 = std::min(ju - j + 1, kv) - jb;
 			const int j3 = std::max(0, ju - j - kv + 1);
-			// block 内 pivot を A12 (band 内) に適用 (ipiv は 0-based block 相対へ)
+			// Apply the pivots within the block to A12 (within the band) (ipiv becomes 0-based relative to the block)
 			{
 				std::vector<int> piv0(static_cast<std::size_t>(jb));
 				for (int i = 0; i < jb; i++) {
@@ -202,7 +202,7 @@ inline int rdgbtrf(const int m, const int n, const int kl, const int ku,
 				dlaswp(j2, AB + (kv - jb) + L * (j + jb - 1), ldab - 1, 0, jb, piv0.data(), 1);
 			}
 			for (int i = j; i <= j + jb - 1; i++) {
-				ipiv[i - 1] = (ipiv[i - 1] + j - 1) - 1; // 0-based global へ
+				ipiv[i - 1] = (ipiv[i - 1] + j - 1) - 1; // to 0-based global
 			}
 			const int k2 = j - 1 + jb + j2;
 			for (int i = 1; i <= j3; i++) {
@@ -255,12 +255,12 @@ inline int rdgbtrf(const int m, const int n, const int kl, const int ku,
 		}
 		else {
 			for (int i = j; i <= j + jb - 1; i++) {
-				ipiv[i - 1] = (ipiv[i - 1] + j - 1) - 1; // 0-based global へ
+				ipiv[i - 1] = (ipiv[i - 1] + j - 1) - 1; // to 0-based global
 			}
 		}
-		// panel 内で work31 へ退避した部分の swap を band 構造に合うよう戻す
+		// Undo the swaps of the part saved to work31 within the panel so that they fit the band structure
 		for (int jj = j + jb - 1; jj >= j; jj--) {
-			const int jp = (ipiv[jj - 1] + 1) - jj + 1; // 1-based 相対
+			const int jp = (ipiv[jj - 1] + 1) - jj + 1; // 1-based relative
 			if (jp != 1) {
 				if (jp + jj - 1 < j + kl) {
 					dswap(jj - j, AB + (kv + jj - j) + L * (j - 1), ldab - 1,
@@ -280,7 +280,7 @@ inline int rdgbtrf(const int m, const int n, const int kl, const int ku,
 	return info;
 }
 
-// 帯行列の LU 分解を使った連立一次方程式の求解 (ipiv は 0-based)
+// Solve a system of linear equations using the LU factorization of a band matrix (ipiv is 0-based)
 inline int rdgbtrs(const char trans, const int n, const int kl, const int ku, const int nrhs,
 	const double* AB, const int ldab, const int* ipiv, double* B, const int ldb, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -334,7 +334,7 @@ inline int rdgbtrs(const char trans, const int n, const int kl, const int ku, co
 	return 0;
 }
 
-// 帯行列の連立一次方程式 A*X = B の求解 (driver)．ipiv は 0-based
+// Solve the band system of linear equations A*X = B (driver). ipiv is 0-based
 inline int rdgbsv(const int n, const int kl, const int ku, const int nrhs,
 	double* AB, const int ldab, int* ipiv, double* B, const int ldb, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -348,7 +348,7 @@ inline int rdgbsv(const int n, const int kl, const int ku, const int nrhs,
 	return info;
 }
 
-// 対称正定値帯行列の Cholesky 分解 (unblocked)
+// Cholesky factorization of a symmetric positive definite band matrix (unblocked)
 inline int rdpbtf2(const char uplo, const int n, const int kd, double* AB, const int ldab, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
@@ -398,7 +398,7 @@ inline int rdpbtf2(const char uplo, const int n, const int kd, double* AB, const
 	return 0;
 }
 
-// 対称正定値帯行列の Cholesky 分解 (blocked)
+// Cholesky factorization of a symmetric positive definite band matrix (blocked)
 inline int rdpbtrf(const char uplo, const int n, const int kd, double* AB, const int ldab, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
 	const bool upper = detail::option_is(uplo, 'U');
@@ -502,7 +502,7 @@ inline int rdpbtrf(const char uplo, const int n, const int kd, double* AB, const
 	return 0;
 }
 
-// 対称正定値帯行列の Cholesky 分解を使った求解
+// Solve using the Cholesky factorization of a symmetric positive definite band matrix
 inline int rdpbtrs(const char uplo, const int n, const int kd, const int nrhs,
 	const double* AB, const int ldab, double* B, const int ldb, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;
@@ -530,7 +530,7 @@ inline int rdpbtrs(const char uplo, const int n, const int kd, const int nrhs,
 	return 0;
 }
 
-// 対称正定値帯行列の連立一次方程式 A*X = B の求解 (driver)
+// Solve the symmetric positive definite band system of linear equations A*X = B (driver)
 inline int rdpbsv(const char uplo, const int n, const int kd, const int nrhs,
 	double* AB, const int ldab, double* B, const int ldb, const int rounding_mode) {
 	namespace detail = vblas_rdlapack_detail;

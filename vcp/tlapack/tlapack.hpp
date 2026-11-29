@@ -48,31 +48,32 @@
 #ifndef TLAPACK_TLAPACK_HPP
 #define TLAPACK_TLAPACK_HPP
 
-// tlapack: 要素型 T を template parameter とする LAPACK
-// (reference LAPACK 3.12.1 由来の vlapack/rdlapack の template 化)
+// tlapack: LAPACK with the element type T as a template parameter
+// (template version of vlapack/rdlapack, which derives from reference LAPACK 3.12.1)
 //
-// - 関数名は double LAPACK の d を t に読み替えたもの (dgesv -> tgesv<T> など)．
-//   引数は rdlapack から rounding_mode を除いたもの (= reference LAPACK と同順)．
-// - 丸めモードは扱わない．丸めモード指定が必要な場合は vlapack/rdlapack を使う．
-// - 要素型 T の要件は tlapack/README_tlapack.md:
-//   tblas の R1-R4 (四則・比較・ADL の abs/sqrt) に加えて
-//   R5: std::numeric_limits<T> の特殊化 (epsilon/min/max/radix/digits)，
-//   R6: NaN との == が false (既定の tisnan = !(x == x) が機能すること)．
-//   double / float / long double / kv::dd / kv::mpfr<N> は追加作業なしで使える．
-//   区間型は対象外 (分岐が多く数学的に不適切)．
-// - 行列は column-major，index は 0-based (例外: tsytrf 系の ipiv は
-//   LAPACK と同じ 1-based 符号付き，tgebal/tgehrd 系の ilo/ihi は 1-based)．
-// - LAPACK の INFO は返り値 (int)．引数 error は std::invalid_argument を投げる．
-// - WORK/LWORK 引数は持たず，作業領域は内部で確保する．
+// - Function names are those of double LAPACK with d replaced by t (dgesv -> tgesv<T> and so on).
+//   The arguments are those of rdlapack without rounding_mode (= the same order as reference LAPACK).
+// - Rounding modes are not handled. Use vlapack/rdlapack when a specified rounding mode is needed.
+// - The requirements on the element type T are in docs/kernels/tlapack.md:
+//   in addition to R1-R4 of tblas (the four arithmetic operations, comparisons, abs/sqrt through ADL),
+//   R5: a specialization of std::numeric_limits<T> (epsilon/min/max/radix/digits),
+//   R6: == with NaN is false (so that the default tisnan = !(x == x) works).
+//   double / float / long double / kv::dd / kv::mpfr<N> can be used without additional work.
+//   Interval types are out of scope (many branches; mathematically inappropriate).
+// - Matrices are column-major and indices are 0-based (exceptions: ipiv of the tsytrf family is
+//   1-based and signed as in LAPACK, and ilo/ihi of the tgebal/tgehrd family are 1-based).
+// - The LAPACK INFO is the return value (int). Argument errors throw vcp::invalid_argument.
+// - There are no WORK/LWORK arguments; workspace is allocated internally.
 //
-// 提供 routine (駆動 routine):
-//   tgesv  tposv  tsysv  tgbsv  tpbsv      (連立一次方程式)
-//   tgels                                  (最小二乗)
-//   tgetri tpotri ttrtri                   (逆行列)
-//   tsyev  tsygv                           (対称固有値)
-//   tgeev                                  (非対称固有値)
-//   tgesvd                                 (特異値分解)
-// 各分解・補助 routine は各 header を参照．
+// Provided routines (driver routines):
+//   tgesv  tposv  tsysv  tgbsv  tpbsv      (systems of linear equations)
+//   tgels                                  (least squares)
+//   tgetri tpotri ttrtri                   (inverse matrix)
+//   tsyev  tsygv                           (symmetric eigenvalues)
+//   tsyevd tsygvd                          (symmetric eigenvalues, divide and conquer)
+//   tgeev                                  (nonsymmetric eigenvalues)
+//   tgesvd                                 (singular value decomposition)
+// For the factorization and auxiliary routines, see each header.
 
 #include "tlapack_common.hpp"
 #include "tlapack_aux.hpp"
@@ -84,5 +85,6 @@
 #include "tlapack_geev.hpp"
 #include "tlapack_sy.hpp"
 #include "tlapack_band.hpp"
+#include <vcp/tlapack/tlapack_eigdc.hpp>
 
 #endif // TLAPACK_TLAPACK_HPP

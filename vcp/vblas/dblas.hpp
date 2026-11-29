@@ -32,30 +32,30 @@
 #ifndef VBLAS_DBLAS_HPP
 #define VBLAS_DBLAS_HPP
 
-// dblas: rdblas を呼び出して構築する「通常の」double BLAS (Fortran 互換 wrapper)
+// dblas: an "ordinary" double BLAS built by calling rdblas (Fortran-compatible wrapper)
 //
-// - 関数名は Fortran BLAS に合わせて末尾 underscore (dgemm_ など)，
-//   引数は全て pointer 渡し (Fortran 互換 ABI，INTEGER は 32bit int / LP64)．
-// - 各関数は呼び出し時点の丸めモードを取得し，
-//     FE_DOWNWARD -> -1, FE_UPWARD -> 1, それ以外 -> 0 (最近点)
-//   を rdblas の末尾引数 rounding_mode として渡す．
-//   つまり「現在の丸めモードを尊重して計算する BLAS」になる
-//   (外部 BLAS と異なり，全 OpenMP worker thread でも同じ丸めが保証され，
-//   計算後は各 thread の丸めモードが呼び出し前の状態へ復元される)．
-// - idamax_ の返り値は Fortran BLAS と同じ 1-based index (n<=0 等では 0)．
-// - 引数 error は rdblas に従い std::invalid_argument を投げる (xerbla は呼ばない)．
-// - lsame_ / xerbla_ は提供しない (LAPACK や他の BLAS 側の実装を使うこと)．
+// - Function names have a trailing underscore to match Fortran BLAS (dgemm_ and so on), and
+//   all arguments are passed by pointer (Fortran-compatible ABI, INTEGER is 32bit int / LP64).
+// - Each function obtains the rounding mode at the time of the call and passes
+//     FE_DOWNWARD -> -1, FE_UPWARD -> 1, otherwise -> 0 (to nearest)
+//   as the last argument rounding_mode of rdblas.
+//   That is, it becomes "a BLAS that computes respecting the current rounding mode"
+//   (unlike an external BLAS, the same rounding is guaranteed in all OpenMP worker threads, and
+//   after the computation the rounding mode of each thread is restored to the state before the call).
+// - The return value of idamax_ is a 1-based index as in Fortran BLAS (0 for n<=0 and the like).
+// - Argument errors follow rdblas and throw vcp::invalid_argument (xerbla is not called).
+// - lsame_ / xerbla_ are not provided (use the implementation of LAPACK or of another BLAS).
 //
-// header-only で extern "C" inline 定義のため，Fortran object と link する
-// library を作る場合は，1 つの翻訳単位で VBLAS_DBLAS_EMIT_SYMBOLS を定義して
-// 本 header を include し，全関数の symbol を強制的に発行させる:
+// Because this is header-only with extern "C" inline definitions, to make a library that is
+// linked with Fortran objects, define VBLAS_DBLAS_EMIT_SYMBOLS in one translation unit,
+// include this header, and force the symbols of all functions to be emitted:
 //
 //   // dblas_symbols.cpp
 //   #define VBLAS_DBLAS_EMIT_SYMBOLS
 //   #include <vcp/vblas/dblas.hpp>
 //
-// このとき MKL 等の他の BLAS と同名 symbol が衝突しないよう，link する
-// library 構成に注意すること．
+// In that case, take care with the set of libraries that are linked so that the symbols
+// do not collide with symbols of the same name in another BLAS such as MKL.
 
 #include <cfenv>
 
@@ -65,18 +65,9 @@
 
 namespace vblas_dblas_detail {
 
-// 現在の丸めモードを rdblas の rounding_mode へ変換する
-// (FE_DOWNWARD -> -1, FE_UPWARD -> 1, それ以外 -> 0)
-inline int current_rounding_mode() {
-	const int mode = vblas_rmatmul_common_detail::get_rounding_mode();
-	if (mode == FE_DOWNWARD) {
-		return -1;
-	}
-	if (mode == FE_UPWARD) {
-		return 1;
-	}
-	return 0;
-}
+// Convert the current rounding mode to the rounding_mode of rdblas
+// (FE_DOWNWARD -> -1, FE_UPWARD -> 1, otherwise -> 0). The definition is in rdblas_common.hpp
+using vblas_rdblas_detail::current_rounding_mode;
 
 } // namespace vblas_dblas_detail
 
@@ -92,7 +83,7 @@ inline void dswap_(const int* n, double* x, const int* incx, double* y, const in
 	vcp::dswap(*n, x, *incx, y, *incy);
 }
 
-// Fortran BLAS と同じ 1-based index を返す (n<=0 や incx<=0 では 0)
+// Returns a 1-based index as in Fortran BLAS (0 for n<=0 or incx<=0)
 inline int idamax_(const int* n, const double* x, const int* incx) {
 	return vcp::idamax(*n, x, *incx) + 1;
 }
@@ -239,7 +230,7 @@ inline void dgemm_(const char* transa, const char* transb,
 	vcp::rdgemm(*transa, *transb, *m, *n, *k, *alpha, a, *lda, b, *ldb, *beta, c, *ldc, vblas_dblas_detail::current_rounding_mode());
 }
 
-// LAPACK 3.12.1 で追加された GEMMTR (C の uplo 三角部分のみ更新する GEMM)
+// GEMMTR, which was added in LAPACK 3.12.1 (a GEMM that updates only the uplo triangular part of C)
 inline void dgemmtr_(const char* uplo, const char* transa, const char* transb,
 	const int* n, const int* k,
 	const double* alpha, const double* a, const int* lda,
@@ -287,15 +278,15 @@ inline void dtrsm_(const char* side, const char* uplo, const char* transa, const
 
 } // extern "C"
 
-// Fortran object と link する library を作る場合に，1 つの翻訳単位で
-// VBLAS_DBLAS_EMIT_SYMBOLS を定義して全 symbol を強制発行させる
+// To make a library that is linked with Fortran objects, define VBLAS_DBLAS_EMIT_SYMBOLS
+// in one translation unit to force all symbols to be emitted.
 #ifdef VBLAS_DBLAS_EMIT_SYMBOLS
 namespace vblas_dblas_detail {
 
 typedef void (*emit_fn)();
 
-// __attribute__((used)) がないと未使用 static 配列として最適化で削除され，
-// inline 関数の symbol が発行されない
+// Without __attribute__((used)), the table is removed by the optimizer as an unused static array, and
+// the symbols of the inline functions are not emitted.
 __attribute__((used)) static const emit_fn emit_table[] = {
 	reinterpret_cast<emit_fn>(dcopy_),
 	reinterpret_cast<emit_fn>(dswap_),

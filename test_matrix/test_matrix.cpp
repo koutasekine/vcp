@@ -134,8 +134,8 @@ int main(void) {
 */
 /* 
 	// Portable file save and load 
-	vcp::save_portable(A, "A");  // A.vcpmat に保存
-	vcp::load_portable(B, "A");  // A.vcpmat から読み込み
+	vcp::save_portable(A, "A");  // save to A.vcpmat
+	vcp::load_portable(B, "A");  // load from A.vcpmat
 	// file io check
 	for (int i = 0; i < A.rowsize(); i++) {
 		std::cout << i << std::endl;
