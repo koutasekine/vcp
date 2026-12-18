@@ -41,6 +41,7 @@
 
 #include <immintrin.h>
 #include "rdblas_omp.hpp"
+#include "rmatmul_common.hpp"
 
 
 namespace vblas_udmatmul_detail {
@@ -176,13 +177,6 @@ inline int limited_threads(const int requested) {
 	return std::max(1, std::min(requested, std::max(1, vblas_omp_detail::max_threads())));
 }
 
-inline int default_thread_cap(const CpuInfo& info) {
-	if (info.logical_threads <= 8) {
-		return std::max(1, info.logical_threads);
-	}
-	return 16;
-}
-
 inline Blocking sanitize_blocking(const Blocking& b) {
 	Blocking r = b;
 	r.mc = std::max(MR, round_up_to(r.mc, MR));
@@ -301,15 +295,16 @@ inline bool prefer_backend(const int m, const int n, const int k) {
 
 inline Blocking select_blocking(const int m, const int n, const int k) {
 	const CpuInfo& info = cpu_info();
-	const int t = limited_threads(default_thread_cap(info));
+	// the same rule as rmatmul, with the constants of udmatmul (two rounded products per term)
+	const int t = vblas_rmatmul_common_detail::threads_for_work(
+		static_cast<double>(m) * static_cast<double>(n) * static_cast<double>(k),
+		vblas_rmatmul_common_detail::UDMATMUL_ONE_THREAD_WORK, vblas_rmatmul_common_detail::UDMATMUL_WORK_PER_THREAD);
 	const int max_dim = std::max(m, std::max(n, k));
 	const int max_nk = std::max(n, k);
 	const int max_mn = std::max(m, n);
 
 	if (use_direct_path(m, n, k)) {
-		const double work = static_cast<double>(m) * static_cast<double>(n) * static_cast<double>(k);
-		const int direct_threads = work >= 1.0e7 ? t : std::min(t, 8);
-		return finish_blocking({MR, n, 0, NR, direct_threads, PARALLEL_2D, true}, m, k);
+		return finish_blocking({MR, n, 0, NR, t, PARALLEL_2D, true}, m, k);
 	}
 
 	const int kc = cache_based_kc(info, 192);
@@ -647,11 +642,22 @@ inline void compute_packed_ic_column_tile(
 }
 
 inline void udmatmul_direct(const int m, const int n, const int k, double* A, double* B, double* CU, double* CD, const Blocking& blocking) {
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static) num_threads(blocking.threads)
-#endif
-	for (int jr = 0; jr < k; jr += NR) {
-		for (int ir = 0; ir < m; ir += MR) {
+	// The tiles (jr, ir) are numbered (jr / NR) * m_tiles + ir / MR (jr outer, ir inner), and
+	// each thread takes a contiguous run of them.
+	const int m_tiles = ceil_div(m, MR);
+	const long long tiles = static_cast<long long>(ceil_div(k, NR)) * m_tiles;
+	vblas_omp_detail::run_team(blocking.threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
+		long long t0, t1;
+		vblas_omp_detail::static_range(tiles, tid, nth, t0, t1);
+		int jt = static_cast<int>(t0 / m_tiles);
+		int it = static_cast<int>(t0 % m_tiles);
+		for (long long t = t0; t < t1; t++) {
+			const int jr = jt * NR;
+			const int ir = it * MR;
+			if (++it == m_tiles) {
+				it = 0;
+				jt++;
+			}
 			const int nr = std::min(NR, k - jr);
 			const int mr = std::min(MR, m - ir);
 			double* cup = CU + ir + static_cast<std::size_t>(m) * jr;
@@ -665,98 +671,141 @@ inline void udmatmul_direct(const int m, const int n, const int k, double* A, do
 				kernel_16x4_direct_masked(n, mr, nr, ap, m, bp, n, cup, cdp, m);
 			}
 		}
+	});
+}
+
+// ---- The packed paths.
+// The computation of one (pc, jcg) step is in the functions below; each takes the share of thread
+// tid of a team of nth threads, and none of them contains an OpenMP construct. The drivers
+// after them run the (pc, jcg) loop on one thread, or on every thread of a parallel region.
+
+// Parallel in the m direction: the blocks ic = 0, mc, 2 mc, ... are shared among the threads.
+inline void compute_m_only_step(
+	const int m, const int pb, const int ng, const int pc, const int jcg, const Blocking& blocking,
+	double* A, const double* packed_b, double* packed_a, double* CU, double* CD,
+	const int tid, const int nth
+) {
+	long long b0, b1;
+	vblas_omp_detail::static_range(ceil_div(m, blocking.mc), tid, nth, b0, b1);
+	for (long long b = b0; b < b1; b++) {
+		const int ic = static_cast<int>(b) * blocking.mc;
+		compute_packed_ic_block(m, pb, ng, ic, pc, jcg, blocking, A, packed_b, packed_a, CU, CD);
 	}
+}
+
+// Parallel in two directions: the tasks (jc_offset, ic) are numbered
+// (jc_offset / column_tile) * m_blocks + ic / mc (jc_offset outer, ic inner), and each thread takes
+// a contiguous run of them.
+inline void compute_2d_step(
+	const int m, const int pb, const int ng, const int pc, const int jcg, const Blocking& blocking,
+	double* A, const double* packed_b, double* packed_a, double* CU, double* CD,
+	const int tid, const int nth
+) {
+	const int m_blocks = ceil_div(m, blocking.mc);
+	long long t0, t1;
+	vblas_omp_detail::static_range(static_cast<long long>(ceil_div(ng, blocking.column_tile)) * m_blocks, tid, nth, t0, t1);
+	for (long long t = t0; t < t1; t++) {
+		const int jc_offset = static_cast<int>(t / m_blocks) * blocking.column_tile;
+		const int ic = static_cast<int>(t % m_blocks) * blocking.mc;
+		const int nb = std::min(blocking.column_tile, ng - jc_offset);
+		compute_packed_ic_column_tile(
+			m, pb, nb, ic, pc, jcg + jc_offset,
+			blocking, A, packed_b + static_cast<std::size_t>(pb) * jc_offset, packed_a, CU, CD);
+	}
+}
+
+inline void compute_step(
+	const bool two_d,
+	const int m, const int pb, const int ng, const int pc, const int jcg, const Blocking& blocking,
+	double* A, const double* packed_b, double* packed_a, double* CU, double* CD,
+	const int tid, const int nth
+) {
+	if (two_d) {
+		compute_2d_step(m, pb, ng, pc, jcg, blocking, A, packed_b, packed_a, CU, CD, tid, nth);
+	}
+	else {
+		compute_m_only_step(m, pb, ng, pc, jcg, blocking, A, packed_b, packed_a, CU, CD, tid, nth);
+	}
+}
+
+// Driver for one thread: the (pc, jcg) loop on the calling thread, without any OpenMP construct.
+inline void udmatmul_packed_one_thread(
+	const bool two_d, const int m, const int n, const int k, double* A, double* B, double* CU, double* CD,
+	const Blocking& blocking, std::vector<double>& packed_b, double* const packed_a, const std::size_t packed_a_stride
+) {
+	std::fill(packed_a, packed_a + packed_a_stride, 0.0);
+
+	for (int pc = 0; pc < n; pc += blocking.kc) {
+		const int pb = std::min(blocking.kc, n - pc);
+
+		for (int jcg = 0; jcg < k; jcg += blocking.nc_group) {
+			const int ng = std::min(blocking.nc_group, k - jcg);
+			packed_b.resize(static_cast<std::size_t>(pb) * ng);
+			pack_b_panel(n, pb, ng, B + pc + static_cast<std::size_t>(n) * jcg, packed_b.data());
+			compute_step(two_d, m, pb, ng, pc, jcg, blocking, A, packed_b.data(), packed_a, CU, CD, 0, 1);
+		}
+	}
+}
+
+// Driver for several threads: every thread runs the (pc, jcg) loop; in each step one thread
+// packs B, and after it has finished all threads compute.
+#if VCP_RDBLAS_USE_OPENMP
+inline void udmatmul_packed_team(
+	const bool two_d, const int m, const int n, const int k, double* A, double* B, double* CU, double* CD,
+	const Blocking& blocking, std::vector<double>& packed_b, double* const packed_a_all, const std::size_t packed_a_stride
+) {
+#pragma omp parallel num_threads(blocking.threads)
+	{
+		const int tid = omp_get_thread_num();
+		const int nth = omp_get_num_threads();
+		double* const packed_a = packed_a_all + packed_a_stride * static_cast<std::size_t>(tid);
+		std::fill(packed_a, packed_a + packed_a_stride, 0.0);
+
+		for (int pc = 0; pc < n; pc += blocking.kc) {
+			const int pb = std::min(blocking.kc, n - pc);
+
+			for (int jcg = 0; jcg < k; jcg += blocking.nc_group) {
+				const int ng = std::min(blocking.nc_group, k - jcg);
+
+#pragma omp single
+				{
+					packed_b.resize(static_cast<std::size_t>(pb) * ng);
+					pack_b_panel(n, pb, ng, B + pc + static_cast<std::size_t>(n) * jcg, packed_b.data());
+				}
+				compute_step(two_d, m, pb, ng, pc, jcg, blocking, A, packed_b.data(), packed_a, CU, CD, tid, nth);
+#pragma omp barrier
+			}
+		}
+	}
+}
+#endif
+
+inline void udmatmul_packed(const bool two_d, const int m, const int n, const int k, double* A, double* B, double* CU, double* CD, const Blocking& blocking) {
+	const int max_mb_padded = round_up_to(std::min(blocking.mc, m), MR);
+	const int max_pb = std::min(blocking.kc, n);
+	std::vector<double> packed_b;
+	packed_b.reserve(static_cast<std::size_t>(max_pb) * std::min(blocking.nc_group, k));
+	// Allocate the packed A of every thread at once before the parallel region (an allocation failure inside
+	// the region would lead to std::terminate; if it fails here, std::bad_alloc goes out to the caller).
+	// Each block is aligned to a multiple of 8 elements (64 bytes), and each thread zero-fills its own block (first touch and the initial values are as before).
+	const std::size_t packed_a_stride = (static_cast<std::size_t>(max_mb_padded) * max_pb + 7) / 8 * 8;
+	std::unique_ptr<double[]> packed_a_all(new double[packed_a_stride * static_cast<std::size_t>(std::max(1, blocking.threads))]);
+
+#if VCP_RDBLAS_USE_OPENMP
+	if (blocking.threads > 1) {
+		udmatmul_packed_team(two_d, m, n, k, A, B, CU, CD, blocking, packed_b, packed_a_all.get(), packed_a_stride);
+		return;
+	}
+#endif
+	udmatmul_packed_one_thread(two_d, m, n, k, A, B, CU, CD, blocking, packed_b, packed_a_all.get(), packed_a_stride);
 }
 
 inline void udmatmul_packed_m_only(const int m, const int n, const int k, double* A, double* B, double* CU, double* CD, const Blocking& blocking) {
-	const int max_mb_padded = round_up_to(std::min(blocking.mc, m), MR);
-	const int max_pb = std::min(blocking.kc, n);
-	std::vector<double> packed_b;
-	packed_b.reserve(static_cast<std::size_t>(max_pb) * std::min(blocking.nc_group, k));
-	// Allocate the packed A of every thread at once before the parallel region (an allocation failure inside
-	// the region would lead to std::terminate; if it fails here, std::bad_alloc goes out to the caller).
-	// Each block is aligned to a multiple of 8 elements (64 bytes), and each thread zero-fills its own block (first touch and the initial values are as before).
-	const std::size_t packed_a_stride = (static_cast<std::size_t>(max_mb_padded) * max_pb + 7) / 8 * 8;
-	std::unique_ptr<double[]> packed_a_all(new double[packed_a_stride * static_cast<std::size_t>(blocking.threads)]);
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(blocking.threads)
-#endif
-	{
-		double* const packed_a = packed_a_all.get() + packed_a_stride * static_cast<std::size_t>(vblas_omp_detail::region_thread_id());
-		std::fill(packed_a, packed_a + packed_a_stride, 0.0);
-
-		for (int pc = 0; pc < n; pc += blocking.kc) {
-			const int pb = std::min(blocking.kc, n - pc);
-
-			for (int jcg = 0; jcg < k; jcg += blocking.nc_group) {
-				const int ng = std::min(blocking.nc_group, k - jcg);
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp single
-#endif
-				{
-					packed_b.resize(static_cast<std::size_t>(pb) * ng);
-					pack_b_panel(n, pb, ng, B + pc + static_cast<std::size_t>(n) * jcg, packed_b.data());
-				}
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-				for (int ic = 0; ic < m; ic += blocking.mc) {
-					compute_packed_ic_block(m, pb, ng, ic, pc, jcg, blocking, A, packed_b.data(), packed_a, CU, CD);
-				}
-			}
-		}
-	}
+	udmatmul_packed(false, m, n, k, A, B, CU, CD, blocking);
 }
 
 inline void udmatmul_packed_2d(const int m, const int n, const int k, double* A, double* B, double* CU, double* CD, const Blocking& blocking) {
-	const int max_mb_padded = round_up_to(std::min(blocking.mc, m), MR);
-	const int max_pb = std::min(blocking.kc, n);
-	std::vector<double> packed_b;
-	packed_b.reserve(static_cast<std::size_t>(max_pb) * std::min(blocking.nc_group, k));
-	// Allocate the packed A of every thread at once before the parallel region (an allocation failure inside
-	// the region would lead to std::terminate; if it fails here, std::bad_alloc goes out to the caller).
-	// Each block is aligned to a multiple of 8 elements (64 bytes), and each thread zero-fills its own block (first touch and the initial values are as before).
-	const std::size_t packed_a_stride = (static_cast<std::size_t>(max_mb_padded) * max_pb + 7) / 8 * 8;
-	std::unique_ptr<double[]> packed_a_all(new double[packed_a_stride * static_cast<std::size_t>(blocking.threads)]);
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(blocking.threads)
-#endif
-	{
-		double* const packed_a = packed_a_all.get() + packed_a_stride * static_cast<std::size_t>(vblas_omp_detail::region_thread_id());
-		std::fill(packed_a, packed_a + packed_a_stride, 0.0);
-
-		for (int pc = 0; pc < n; pc += blocking.kc) {
-			const int pb = std::min(blocking.kc, n - pc);
-
-			for (int jcg = 0; jcg < k; jcg += blocking.nc_group) {
-				const int ng = std::min(blocking.nc_group, k - jcg);
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp single
-#endif
-				{
-					packed_b.resize(static_cast<std::size_t>(pb) * ng);
-					pack_b_panel(n, pb, ng, B + pc + static_cast<std::size_t>(n) * jcg, packed_b.data());
-				}
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for collapse(2) schedule(static)
-#endif
-				for (int jc_offset = 0; jc_offset < ng; jc_offset += blocking.column_tile) {
-					for (int ic = 0; ic < m; ic += blocking.mc) {
-						const int nb = std::min(blocking.column_tile, ng - jc_offset);
-						compute_packed_ic_column_tile(
-							m, pb, nb, ic, pc, jcg + jc_offset,
-							blocking, A, packed_b.data() + static_cast<std::size_t>(pb) * jc_offset, packed_a, CU, CD);
-					}
-				}
-			}
-		}
-	}
+	udmatmul_packed(true, m, n, k, A, B, CU, CD, blocking);
 }
 
 } // namespace vblas_udmatmul_detail

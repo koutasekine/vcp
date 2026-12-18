@@ -98,12 +98,21 @@ std::fesetround(FE_TONEAREST);
   `VBLAS_DBLAS_EMIT_SYMBOLS` を定義して include すると全 symbol が発行されます
   (MKL 等と同名 symbol が衝突しないよう link 構成に注意)。
 
-注意 (libiomp5 の FP 制御継承): Intel OpenMP runtime は既定
+注意 (libiomp5 の FP 制御継承): これは Intel OpenMP runtime (libiomp5) と、x86 の LLVM libomp の話です。
+GNU の libgomp と、AArch64 の libomp には、この継承はありません。Intel OpenMP runtime は既定
 (`KMP_INHERIT_FP_CONTROL=true`) で、並列領域の入口に master の FP 制御状態を
 各 worker へ継承させ、join 時に master の状態を入口時点へ戻します。
 そのため `std::fesetround()` や `kv::hwround::roundup()` / `rounddown()` は
 **並列領域の外で** (master thread に対して) 実行してください。
 並列領域の内側で設定した丸めモードは join 後の master には残りません。
+
+注意 (macOS の libgomp): macOS で GNU の g++ (libgomp) を使うとき、rdblas を呼ぶ前に
+利用者が OpenMP の worker thread に設定していた丸めモードが、呼んだ後に最近点に
+戻っていることがあります。libgomp は parallel region の本数が変わるときに worker thread を
+作り直し、macOS では新しい thread の丸めモードが最近点で始まるためです。rdblas の計算結果には
+影響しません (rdblas は各 parallel region の中で丸めモードを設定し直します)。
+Apple clang (libomp) と Linux では起きません。丸めモードは、parallel region の外で、
+呼び出し thread に対して設定することを勧めます。
 
 ## vcp との統合 (`-DUSE_VCP_BLAS`)
 
@@ -141,7 +150,8 @@ VCP Library の精度保証付き計算 (`vcp::pidblas`) において、有向�
 
 1. **計算前に丸めモードを保存**: 呼び出し thread と、OpenMP parallel region に
    入った各 worker thread のそれぞれが、自分の現在の丸めモードを保存します
-   (`RoundingGuard` による RAII)。
+   (`RoundingGuard` による RAII)。スレッドが 1 本のときは parallel region を作らず、
+   呼び出し thread だけが保存・変更・復元を行います。
    保存時の読み取りも dblas と同じく `KV_FASTROUND` 対応です。
 2. **全 thread で丸めモードを変更**: 丸めモードは thread ごとの状態
    (x86 では MXCSR / x87 CW) なので、並列計算する全ての worker thread が
@@ -205,6 +215,12 @@ rdblas・rmatmul・udmatmul は、`-fopenmp` を付けて compile し、下の m
 - `-DVCP_RDBLAS_NOMP`: `vcp/vblas/` (rdblas・rmatmul・udmatmul) の OpenMP だけを止めます。
 - `-DVCP_TBLAS_NOMP`: tblas の OpenMP を止める macro ですが、特殊化ヘッダを include しない `double` の tblas が rdblas を
   呼ぶため、`-DVCP_RDBLAS_NOMP` も定義されます。
+
+使うスレッドの本数は、計算量 (行列積では m·n·k) から決めます。小さい問題では 1 本です。
+本数は、`omp_get_max_threads()` と `VCP_RDBLAS_MAX_THREADS` のうち小さいほうを超えません。
+`VCP_RDBLAS_MAX_THREADS` はコンパイルのときに `-DVCP_RDBLAS_MAX_THREADS=<本数>` で指定します
+(指定しなければ 64)。Apple Silicon では、高性能コアの数までです。スレッドの本数を減らしたいときは、
+`OMP_NUM_THREADS` か `omp_set_num_threads()` を使ってください。
 
 `-fopenmp` を付けない compile でも build できます。`-fopenmp` が無いとき、または上の
 macro を定義したときは、`<omp.h>` を include せず、呼び出した thread 1 本で計算します。

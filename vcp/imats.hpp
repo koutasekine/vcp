@@ -83,7 +83,7 @@ namespace vcp {
 			}
 			else if (this->type == 'C' && B.type == 'R') {
 				c.type = 'M';
-				int k = 0;
+				vcp::index_t k = 0;
 				for (vcp::index_t j = 0; j < B.n; j++) {
 					for (vcp::index_t i = 0; i < this->n; i++) {
 						c.v[k] = this->v[i] * B.v[j];
@@ -174,7 +174,7 @@ namespace vcp {
 			}
 			else if (B.type == 'C' && this->type == 'R') {
 				c.type = 'M';
-				int k = 0;
+				vcp::index_t k = 0;
 				for (vcp::index_t j = 0; j < this->n; j++) {
 					for (vcp::index_t i = 0; i < B.n; i++) {
 						c.v[k] = B.v[i] * this->v[j];
@@ -386,7 +386,7 @@ namespace vcp {
 			C.normone(T);
 			// T = sqrt(Tone*Tinf); ||A*V - V*Lambda||_2 <= sqrt(||A*V - V*Lambda||_1 * ||A*V - V*Lambda||_inf)
 			T.v[0] = sqrt(T.v[0] *Tinf.v[0]);
-			int thisrow = static_cast<int>(this->row);
+			vcp::index_t thisrow = this->row;
 			// (*this) = transpose(V)*V, C is Transpose matrix.
 			this->vmulmm(V);
 			_T one = _T(1);
@@ -405,20 +405,20 @@ namespace vcp {
 					"eigsym verification failed: ||I - X^T X|| <= ", G.v[0].upper());
 			}
 			G.v[0] = T.v[0] / (one - G.v[0]);
-			T.zeros(thisrow, 1);
+			T.zeros(static_cast<int>(thisrow), 1);
 			for (int i = 0; i < thisrow; i++) {
 				T.v[i].upper() = G.v[0].upper();
 				T.v[i].lower() = -T.v[i].upper();
 			}
 			this->zeros(static_cast<int>(mA.row), static_cast<int>(mA.column));
-			for (int i = 0; i < thisrow; i++) {
+			for (vcp::index_t i = 0; i < thisrow; i++) {
 				this->v[i + thisrow*i] = mA.v[i + thisrow*i] + T.v[i];
 			}
 		}
 
 		// Shinya Miyajima: Numerical enclosure for each eigenvalue in generalized eigenvalue problem, JCAM, 236, pp.2545-2552 (2012) Theorem 3
 		void eigsymge(imats< _T, _P >& B, int itep = 1) {
-			int thisrow = static_cast<int>(this->row);
+			vcp::index_t thisrow = this->row;
 			
 			_P app_lambda;
 			_T one = _T(1);
@@ -445,8 +445,8 @@ namespace vcp {
 				Y.inv();
 
 				// C = A*X - B*X*Lambda;
-				for (int j = 0; j < thisrow; j++) {
-					for (int i = 0; i < thisrow; i++) {				
+				for (vcp::index_t j = 0; j < thisrow; j++) {
+					for (vcp::index_t i = 0; i < thisrow; i++) {				
 						C.v[i + thisrow*j] -= this->v[i + thisrow*j] * kv::interval< _T >(app_lambda.v[j]);
 					}
 				}
@@ -462,13 +462,13 @@ namespace vcp {
 				this->clear();
 				Y.clear();
 
-				e.ones(thisrow, 1);
+				e.ones(static_cast<int>(thisrow), 1);
 				R.norminf(Rinf);
 				R.abs();
 				R.mul_im_m(e, Re);
 				R.clear();
 
-				for (int i = 0; i < thisrow; i++) {
+				for (vcp::index_t i = 0; i < thisrow; i++) {
 					S.v[i + thisrow*i] -= one;
 				}
 				S.norminf(Sinf);

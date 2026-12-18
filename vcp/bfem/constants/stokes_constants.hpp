@@ -906,7 +906,7 @@ std::vector<T> stokes_eigenvalue_lower_bounds_h01_dense(
 }
 
 // ===========================================================================
-// STK-S1 additions (everything from here to the matching END marker): the
+// Sparse Stokes eigenvalue path (everything from here to the matching END marker): the
 // SPARSE path of the Stokes eigenvalue entry and the entry that picks a path.
 //
 // This marker and the matching END marker are marks by which the internal tests of the
@@ -1270,7 +1270,7 @@ std::vector<T> stokes_eigenvalue_lower_bounds_h01(
         stokes_eigenvalue_report<T>* rep = nullptr) {
     return stokes_eigenvalue_lower_bounds_h01_sparse<D, T, DP, SP>(Th, nev, rep);
 }
-// END of the STK-S1 additions
+// END of the sparse Stokes eigenvalue path
 // ===========================================================================
 
 // ---------------------------------------------------------------------------

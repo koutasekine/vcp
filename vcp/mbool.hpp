@@ -32,6 +32,7 @@
 #ifndef VCP_MBOOL_HPP
 #define VCP_MBOOL_HPP
 
+#include <cstddef>
 #include <iostream>
 #include <algorithm>
 #include <vector>
@@ -40,11 +41,13 @@
 #include <vcp/error.hpp>
 
 namespace vcp {
+	typedef std::ptrdiff_t index_t;   // 64-bit element index / element count type (same as in mats.hpp)
+
 	class mbool {
 	public:
-		int row;
-		int column;
-		int n;
+		vcp::index_t row;
+		vcp::index_t column;
+		vcp::index_t n;
 		char type;      //'N':NULL  'S':Scala  'R' Row Vector 'C':Column Vector 'M':Matrix
 		std::vector< bool > v;
 
@@ -84,9 +87,15 @@ namespace vcp {
 			}
 		}
 
-		int elementsize()const { return this->n; }
-		int columnsize()const { return this->column; }
-		int rowsize()const { return this->row; }
+		int elementsize()const {
+			if (this->n > static_cast<vcp::index_t>(2147483647)) {
+				vcp::throw_error<vcp::dimension_error>(
+					"elementsize(): n exceeds INT_MAX and cannot be returned as int (n = ", this->n, ")");
+			}
+			return static_cast<int>(this->n);
+		}
+		int columnsize()const { return static_cast<int>(this->column); }
+		int rowsize()const { return static_cast<int>(this->row); }
 		char matstype()const {
 			return this->type;
 		}
@@ -100,7 +109,7 @@ namespace vcp {
 		void alltrue(const int i) {
 			row = i;
 			column = i;
-			n = i*i;
+			n = static_cast<vcp::index_t>(i) * i;
 			if (i == 1) {
 				type = 'S';
 			}
@@ -108,7 +117,7 @@ namespace vcp {
 				type = 'M';
 			}
 			v.resize(n);
-			for (int j = 0; j < n; j++) {
+			for (vcp::index_t j = 0; j < n; j++) {
 				v[j] = true;
 			}
 		}
@@ -145,7 +154,7 @@ namespace vcp {
 		void allfalse(const int i) {
 			row = i;
 			column = i;
-			n = i*i;
+			n = static_cast<vcp::index_t>(i) * i;
 			if (i == 1) {
 				type = 'S';
 			}
@@ -153,7 +162,7 @@ namespace vcp {
 				type = 'M';
 			}
 			v.resize(n);
-			for (int j = 0; j < n; j++) {
+			for (vcp::index_t j = 0; j < n; j++) {
 				v[j] = false;
 			}
 		}
@@ -192,7 +201,7 @@ namespace vcp {
 		}
 
 		bool all() const {
-			for (int i = 0; i < this->n; i++) {
+			for (vcp::index_t i = 0; i < this->n; i++) {
 				if (!this->v[i]) {
 					return false;
 				}
@@ -200,7 +209,7 @@ namespace vcp {
 			return true;
 		}
 		bool any() const {
-			for (int i = 0; i < this->n; i++) {
+			for (vcp::index_t i = 0; i < this->n; i++) {
 				if (this->v[i]) {
 					return true;
 				}
@@ -208,7 +217,7 @@ namespace vcp {
 			return false;
 		}
 		bool none() const {
-			for (int i = 0; i < this->n; i++) {
+			for (vcp::index_t i = 0; i < this->n; i++) {
 				if (this->v[i]) {
 					return false;
 				}
@@ -236,7 +245,7 @@ namespace vcp {
 				return;
 			}
 			else {
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
 					this->v[i] = this->v[i] && B.v[i];
 				}
 				return;
@@ -252,7 +261,7 @@ namespace vcp {
 				return;
 			}
 			else {
-				for (int i = 0; i < n; i++) {
+				for (vcp::index_t i = 0; i < n; i++) {
 					this->v[i] = this->v[i] || B.v[i];
 				}
 				return;
@@ -310,12 +319,12 @@ namespace vcp {
 
 		int length()const {
 			using std::max;
-			return max(column, row);
+			return static_cast<int>(max(column, row));
 		}
 
 		void resize(const int i, const int j) {
-			int nn = i*j;
-			int orow, ocolumn, on;
+			vcp::index_t nn = static_cast<vcp::index_t>(i) * j;
+			vcp::index_t orow, ocolumn, on;
 			orow = row;
 			ocolumn = column;
 			on = n;
@@ -343,8 +352,8 @@ namespace vcp {
 			}
 			v.resize(nn);
 			if (row > orow) {
-				for (int jj = ocolumn - 1; jj >= 1; jj--) {
-					for (int ii = orow - 1; ii >= 0; ii--) {
+				for (vcp::index_t jj = ocolumn - 1; jj >= 1; jj--) {
+					for (vcp::index_t ii = orow - 1; ii >= 0; ii--) {
 						v[ii + row*jj] = v[ii + orow*jj];
 						v[ii + orow*jj] = false;
 					}
@@ -376,7 +385,7 @@ namespace vcp {
 			}
 			else if (type == 'M') {
 				for (int j = 0; j <= row - 1; j++) {
-					for (int i = j; i <= row*(column - 1) + j; i = i + row) {
+					for (vcp::index_t i = j; i <= row*(column - 1) + j; i = i + row) {
 						os << v[i] << "  ";
 					}
 					os << "\n";

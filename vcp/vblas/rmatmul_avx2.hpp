@@ -96,8 +96,8 @@ inline void pack_a_micro(const int m, const int mb, const int pb, const double* 
 	common::pack_a_micro<MR>(m, mb, pb, A, packed);
 }
 
-inline void pack_b_micro_parallel(const int n, const int pb, const int nb, const double* B, double* packed) {
-	common::pack_b_micro_parallel<NR>(n, pb, nb, B, packed);
+inline void pack_b_micro_range(const int n, const int pb, const int nb, const double* B, double* packed, const int jp_begin, const int jp_end) {
+	common::pack_b_micro_range<NR>(n, pb, nb, B, packed, jp_begin, jp_end);
 }
 
 template<int ROUNDING>
@@ -355,143 +355,207 @@ inline void compute_packed_ic_column_tile(
 
 inline void zero_output(const int m, const int k, double* CU, const int threads) {
 	const long long size = static_cast<long long>(m) * k;
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel for schedule(static) num_threads(threads)
-#endif
-	for (long long i = 0; i < size; i++) {
-		CU[i] = 0.0;
-	}
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
+		long long i0, i1;
+		vblas_omp_detail::static_range(size, tid, nth, i0, i1);
+		for (long long i = i0; i < i1; i++) {
+			CU[i] = 0.0;
+		}
+	});
 }
 
 template<int ROUNDING>
 inline void rmatmul_direct_avx2(const int m, const int n, const int k, const double* A, const double* B, double* CU, const Blocking& blocking) {
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(blocking.threads)
-#endif
-	{
+	// The tiles (jr, ir) are numbered (jr / NR) * m_tiles + ir / MR (jr outer, ir inner), and
+	// each thread takes a contiguous run of them.
+	const int m_tiles = ceil_div(m, MR);
+	const long long tiles = static_cast<long long>(ceil_div(k, NR)) * m_tiles;
+	vblas_omp_detail::run_team(blocking.threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		const int previous_rounding = get_rounding_mode();
 		set_rounding_mode(ROUNDING);
+		long long t0, t1;
+		vblas_omp_detail::static_range(tiles, tid, nth, t0, t1);
+		int jt = static_cast<int>(t0 / m_tiles);
+		int it = static_cast<int>(t0 % m_tiles);
+		for (long long t = t0; t < t1; t++) {
+			const int jr = jt * NR;
+			const int ir = it * MR;
+			if (++it == m_tiles) {
+				it = 0;
+				jt++;
+			}
+			const int nr = std::min(NR, k - jr);
+			const int mr = std::min(MR, m - ir);
+			const double* ap = A + ir;
+			const double* bp = B + static_cast<std::size_t>(n) * jr;
+			double* cup = CU + ir + static_cast<std::size_t>(m) * jr;
+			if (mr == MR && nr == NR) {
+				kernel_mrx4<ROUNDING>(n, ap, m, bp, n, cup, m, true);
+			}
+			else {
+				kernel_mrx4_masked<ROUNDING>(n, mr, nr, ap, m, bp, n, cup, m, true);
+			}
+		}
+		reset_rounding_mode(previous_rounding);
+	});
+}
+
+// ---- The packed paths.
+// The work of one (pc, jcg) step is in the three functions below; each takes the share of thread
+// tid of a team of nth threads, and none of them contains an OpenMP construct. The drivers
+// after them run the (pc, jcg) loop on one thread, or on every thread of a parallel region.
+
+// Pack B(pb x ng) into packed_b: the micro-panels are shared among the threads.
+inline void pack_b_step(const int n, const int pb, const int ng, const double* B, double* packed_b, const int tid, const int nth) {
+	long long p0, p1;
+	vblas_omp_detail::static_range(ceil_div(ng, NR), tid, nth, p0, p1);
+	pack_b_micro_range(n, pb, ng, B, packed_b, static_cast<int>(p0), static_cast<int>(p1));
+}
+
+// Parallel in the m direction: the blocks ic = 0, mc, 2 mc, ... are shared among the threads.
+template<int ROUNDING>
+inline void compute_m_only_step(
+	const int m, const int pb, const int ng, const int pc, const int jcg, const Blocking& blocking,
+	const double* A, const double* packed_b, double* packed_a, double* CU, const bool init_zero,
+	const int tid, const int nth
+) {
+	long long b0, b1;
+	vblas_omp_detail::static_range(ceil_div(m, blocking.mc), tid, nth, b0, b1);
+	for (long long b = b0; b < b1; b++) {
+		const int ic = static_cast<int>(b) * blocking.mc;
+		compute_packed_ic_block<ROUNDING>(m, pb, ng, ic, pc, jcg, blocking, A, packed_b, packed_a, CU, init_zero);
+	}
+}
+
+// Parallel in two directions: the tasks (jc_offset, ic) are numbered
+// (jc_offset / column_tile) * m_blocks + ic / mc (jc_offset outer, ic inner), and each thread takes
+// a contiguous run of them.
+template<int ROUNDING>
+inline void compute_2d_step(
+	const int m, const int pb, const int ng, const int pc, const int jcg, const Blocking& blocking,
+	const double* A, const double* packed_b, double* packed_a, double* CU, const bool init_zero,
+	const int tid, const int nth
+) {
+	const int m_blocks = ceil_div(m, blocking.mc);
+	long long t0, t1;
+	vblas_omp_detail::static_range(static_cast<long long>(ceil_div(ng, blocking.column_tile)) * m_blocks, tid, nth, t0, t1);
+	for (long long t = t0; t < t1; t++) {
+		const int jc_offset = static_cast<int>(t / m_blocks) * blocking.column_tile;
+		const int ic = static_cast<int>(t % m_blocks) * blocking.mc;
+		const int nb = std::min(blocking.column_tile, ng - jc_offset);
+		compute_packed_ic_column_tile<ROUNDING>(
+			m, pb, nb, ic, pc, jcg + jc_offset,
+			blocking, A, packed_b + static_cast<std::size_t>(jc_offset / NR) * pb * NR, packed_a, CU, init_zero);
+	}
+}
+
+template<int ROUNDING>
+inline void compute_step(
+	const bool two_d,
+	const int m, const int pb, const int ng, const int pc, const int jcg, const Blocking& blocking,
+	const double* A, const double* packed_b, double* packed_a, double* CU, const bool init_zero,
+	const int tid, const int nth
+) {
+	if (two_d) {
+		compute_2d_step<ROUNDING>(m, pb, ng, pc, jcg, blocking, A, packed_b, packed_a, CU, init_zero, tid, nth);
+	}
+	else {
+		compute_m_only_step<ROUNDING>(m, pb, ng, pc, jcg, blocking, A, packed_b, packed_a, CU, init_zero, tid, nth);
+	}
+}
+
+// Driver for one thread: the (pc, jcg) loop on the calling thread, without any OpenMP construct.
+template<int ROUNDING>
+inline void rmatmul_blocked_one_thread(
+	const bool two_d, const int m, const int n, const int k, const double* A, const double* B, double* CU,
+	const Blocking& blocking, std::vector<double>& packed_b, double* const packed_a, const std::size_t packed_a_stride
+) {
+	std::fill(packed_a, packed_a + packed_a_stride, 0.0);
+	const int previous_rounding = get_rounding_mode();
+	set_rounding_mode(ROUNDING);
+
+	for (int pc = 0; pc < n; pc += blocking.kc) {
+		const int pb = std::min(blocking.kc, n - pc);
+		const bool init_zero = pc == 0;
+
+		for (int jcg = 0; jcg < k; jcg += blocking.nc_group) {
+			const int ng = std::min(blocking.nc_group, k - jcg);
+			packed_b.resize(static_cast<std::size_t>(pb) * round_up_to(ng, NR));
+			pack_b_step(n, pb, ng, B + pc + static_cast<std::size_t>(n) * jcg, packed_b.data(), 0, 1);
+			compute_step<ROUNDING>(two_d, m, pb, ng, pc, jcg, blocking, A, packed_b.data(), packed_a, CU, init_zero, 0, 1);
+		}
+	}
+	reset_rounding_mode(previous_rounding);
+}
+
+// Driver for several threads: every thread runs the (pc, jcg) loop; in each step one thread
+// resizes packed_b, all threads pack B, and after all of them have finished all threads compute.
 #if VCP_RDBLAS_USE_OPENMP
-#pragma omp for collapse(2) schedule(static)
-#endif
-		for (int jr = 0; jr < k; jr += NR) {
-			for (int ir = 0; ir < m; ir += MR) {
-				const int nr = std::min(NR, k - jr);
-				const int mr = std::min(MR, m - ir);
-				const double* ap = A + ir;
-				const double* bp = B + static_cast<std::size_t>(n) * jr;
-				double* cup = CU + ir + static_cast<std::size_t>(m) * jr;
-				if (mr == MR && nr == NR) {
-					kernel_mrx4<ROUNDING>(n, ap, m, bp, n, cup, m, true);
+template<int ROUNDING>
+inline void rmatmul_blocked_team(
+	const bool two_d, const int m, const int n, const int k, const double* A, const double* B, double* CU,
+	const Blocking& blocking, std::vector<double>& packed_b, double* const packed_a_all, const std::size_t packed_a_stride
+) {
+#pragma omp parallel num_threads(blocking.threads)
+	{
+		const int tid = omp_get_thread_num();
+		const int nth = omp_get_num_threads();
+		double* const packed_a = packed_a_all + packed_a_stride * static_cast<std::size_t>(tid);
+		std::fill(packed_a, packed_a + packed_a_stride, 0.0);
+		const int previous_rounding = get_rounding_mode();
+		set_rounding_mode(ROUNDING);
+
+		for (int pc = 0; pc < n; pc += blocking.kc) {
+			const int pb = std::min(blocking.kc, n - pc);
+			const bool init_zero = pc == 0;
+
+			for (int jcg = 0; jcg < k; jcg += blocking.nc_group) {
+				const int ng = std::min(blocking.nc_group, k - jcg);
+
+#pragma omp single
+				{
+					packed_b.resize(static_cast<std::size_t>(pb) * round_up_to(ng, NR));
 				}
-				else {
-					kernel_mrx4_masked<ROUNDING>(n, mr, nr, ap, m, bp, n, cup, m, true);
-				}
+				pack_b_step(n, pb, ng, B + pc + static_cast<std::size_t>(n) * jcg, packed_b.data(), tid, nth);
+#pragma omp barrier
+				compute_step<ROUNDING>(two_d, m, pb, ng, pc, jcg, blocking, A, packed_b.data(), packed_a, CU, init_zero, tid, nth);
+#pragma omp barrier
 			}
 		}
 		reset_rounding_mode(previous_rounding);
 	}
+}
+#endif
+
+template<int ROUNDING>
+inline void rmatmul_blocked_avx2(const bool two_d, const int m, const int n, const int k, const double* A, const double* B, double* CU, const Blocking& blocking) {
+	const int max_mb_padded = round_up_to(std::min(blocking.mc, m), MR);
+	const int max_pb = std::min(blocking.kc, n);
+	std::vector<double> packed_b;
+	packed_b.reserve(static_cast<std::size_t>(max_pb) * round_up_to(std::min(blocking.nc_group, k), NR));
+	// Allocate the packed A of every thread at once before the parallel region (an allocation failure inside
+	// the region would lead to std::terminate; if it fails here, std::bad_alloc goes out to the caller).
+	// Each block is aligned to a multiple of 8 elements (64 bytes), and each thread zero-fills its own block (first touch and the initial values are as before).
+	const std::size_t packed_a_stride = (static_cast<std::size_t>(max_mb_padded) * max_pb + 7) / 8 * 8;
+	std::unique_ptr<double[]> packed_a_all(new double[packed_a_stride * static_cast<std::size_t>(std::max(1, blocking.threads))]);
+
+#if VCP_RDBLAS_USE_OPENMP
+	if (blocking.threads > 1) {
+		rmatmul_blocked_team<ROUNDING>(two_d, m, n, k, A, B, CU, blocking, packed_b, packed_a_all.get(), packed_a_stride);
+		return;
+	}
+#endif
+	rmatmul_blocked_one_thread<ROUNDING>(two_d, m, n, k, A, B, CU, blocking, packed_b, packed_a_all.get(), packed_a_stride);
 }
 
 template<int ROUNDING>
 inline void rmatmul_blocked_m_only_avx2(const int m, const int n, const int k, const double* A, const double* B, double* CU, const Blocking& blocking) {
-	const int max_mb_padded = round_up_to(std::min(blocking.mc, m), MR);
-	const int max_pb = std::min(blocking.kc, n);
-	std::vector<double> packed_b;
-	packed_b.reserve(static_cast<std::size_t>(max_pb) * round_up_to(std::min(blocking.nc_group, k), NR));
-	// Allocate the packed A of every thread at once before the parallel region (an allocation failure inside
-	// the region would lead to std::terminate; if it fails here, std::bad_alloc goes out to the caller).
-	// Each block is aligned to a multiple of 8 elements (64 bytes), and each thread zero-fills its own block (first touch and the initial values are as before).
-	const std::size_t packed_a_stride = (static_cast<std::size_t>(max_mb_padded) * max_pb + 7) / 8 * 8;
-	std::unique_ptr<double[]> packed_a_all(new double[packed_a_stride * static_cast<std::size_t>(blocking.threads)]);
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(blocking.threads)
-#endif
-	{
-		double* const packed_a = packed_a_all.get() + packed_a_stride * static_cast<std::size_t>(vblas_omp_detail::region_thread_id());
-		std::fill(packed_a, packed_a + packed_a_stride, 0.0);
-		const int previous_rounding = get_rounding_mode();
-		set_rounding_mode(ROUNDING);
-
-		for (int pc = 0; pc < n; pc += blocking.kc) {
-			const int pb = std::min(blocking.kc, n - pc);
-			const bool init_zero = pc == 0;
-
-			for (int jcg = 0; jcg < k; jcg += blocking.nc_group) {
-				const int ng = std::min(blocking.nc_group, k - jcg);
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp single
-#endif
-				{
-					packed_b.resize(static_cast<std::size_t>(pb) * round_up_to(ng, NR));
-				}
-				pack_b_micro_parallel(n, pb, ng, B + pc + static_cast<std::size_t>(n) * jcg, packed_b.data());
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-				for (int ic = 0; ic < m; ic += blocking.mc) {
-					compute_packed_ic_block<ROUNDING>(m, pb, ng, ic, pc, jcg, blocking, A, packed_b.data(), packed_a, CU, init_zero);
-				}
-			}
-		}
-		reset_rounding_mode(previous_rounding);
-	}
+	rmatmul_blocked_avx2<ROUNDING>(false, m, n, k, A, B, CU, blocking);
 }
 
 template<int ROUNDING>
 inline void rmatmul_blocked_2d_avx2(const int m, const int n, const int k, const double* A, const double* B, double* CU, const Blocking& blocking) {
-	const int max_mb_padded = round_up_to(std::min(blocking.mc, m), MR);
-	const int max_pb = std::min(blocking.kc, n);
-	std::vector<double> packed_b;
-	packed_b.reserve(static_cast<std::size_t>(max_pb) * round_up_to(std::min(blocking.nc_group, k), NR));
-	// Allocate the packed A of every thread at once before the parallel region (an allocation failure inside
-	// the region would lead to std::terminate; if it fails here, std::bad_alloc goes out to the caller).
-	// Each block is aligned to a multiple of 8 elements (64 bytes), and each thread zero-fills its own block (first touch and the initial values are as before).
-	const std::size_t packed_a_stride = (static_cast<std::size_t>(max_mb_padded) * max_pb + 7) / 8 * 8;
-	std::unique_ptr<double[]> packed_a_all(new double[packed_a_stride * static_cast<std::size_t>(blocking.threads)]);
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(blocking.threads)
-#endif
-	{
-		double* const packed_a = packed_a_all.get() + packed_a_stride * static_cast<std::size_t>(vblas_omp_detail::region_thread_id());
-		std::fill(packed_a, packed_a + packed_a_stride, 0.0);
-		const int previous_rounding = get_rounding_mode();
-		set_rounding_mode(ROUNDING);
-
-		for (int pc = 0; pc < n; pc += blocking.kc) {
-			const int pb = std::min(blocking.kc, n - pc);
-			const bool init_zero = pc == 0;
-
-			for (int jcg = 0; jcg < k; jcg += blocking.nc_group) {
-				const int ng = std::min(blocking.nc_group, k - jcg);
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp single
-#endif
-				{
-					packed_b.resize(static_cast<std::size_t>(pb) * round_up_to(ng, NR));
-				}
-				pack_b_micro_parallel(n, pb, ng, B + pc + static_cast<std::size_t>(n) * jcg, packed_b.data());
-
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for collapse(2) schedule(static)
-#endif
-				for (int jc_offset = 0; jc_offset < ng; jc_offset += blocking.column_tile) {
-					for (int ic = 0; ic < m; ic += blocking.mc) {
-						const int nb = std::min(blocking.column_tile, ng - jc_offset);
-						compute_packed_ic_column_tile<ROUNDING>(
-							m, pb, nb, ic, pc, jcg + jc_offset,
-							blocking, A, packed_b.data() + static_cast<std::size_t>(jc_offset / NR) * pb * NR, packed_a, CU, init_zero);
-					}
-				}
-			}
-		}
-		reset_rounding_mode(previous_rounding);
-	}
+	rmatmul_blocked_avx2<ROUNDING>(true, m, n, k, A, B, CU, blocking);
 }
 
 } // namespace vblas_rmatmul_avx2_detail
@@ -504,9 +568,8 @@ inline void rmatmul_impl_avx2(int m, int n, int k, const double* A, const double
 		return;
 	}
 
-	const CpuInfo& info = cpu_info();
 	if (n <= 0) {
-		zero_output(m, k, CU, limited_threads(std::min(info.logical_threads, info.omp_max_threads)));
+		zero_output(m, k, CU, common::threads_for_copy(static_cast<double>(m) * k));
 		return;
 	}
 

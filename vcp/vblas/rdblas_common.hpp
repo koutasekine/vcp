@@ -37,6 +37,8 @@
 // - The rounding mode is changed in both "the calling thread and each OpenMP worker thread",
 //   and after the computation each thread restores the mode it had before the computation
 //   (RAII by RoundingGuard)
+// - A routine that decides to use one thread does not enter a parallel region: its work runs on
+//   the calling thread (vblas_omp_detail::run_team)
 
 #include <algorithm>
 #include <cfenv>
@@ -76,8 +78,8 @@ inline int fe_rounding(const int rounding_mode) {
 
 // Saves the rounding mode of the current thread on construction and changes it to fe_mode, and
 // restores the saved mode on destruction.
-// If it is constructed inside an OpenMP parallel region, the rounding mode is a per-thread state,
-// so the save, change and restore are done for every worker thread.
+// The rounding mode is a per-thread state, so it is constructed by every thread that computes
+// (in the body given to run_team): the save, change and restore are done for every worker thread.
 class RoundingGuard {
 public:
 	explicit RoundingGuard(const int fe_mode) : previous_(vblas_rmatmul_common_detail::get_rounding_mode()) {
@@ -105,16 +107,15 @@ inline int vec_start(const int n, const int inc) {
 
 // Number of threads for O(N) ~ O(N^2) operations (limited according to the operation count flops)
 inline int threads_for_flops(const double flops) {
-	namespace common = vblas_rmatmul_common_detail;
-	const common::CpuInfo& info = common::cpu_info();
-	const int max_threads = common::limited_threads(std::min(info.logical_threads, info.omp_max_threads));
-	if (flops < 4.0e5) {
-		return 1;
-	}
-	if (flops >= 4.0e5 * static_cast<double>(max_threads)) {
-		return max_threads;
-	}
-	return std::max(1, std::min(max_threads, static_cast<int>(flops / 4.0e5) + 1));
+	// one thread below 4e5 operations, then one more thread for every 4e5, up to the usable threads
+	return vblas_rmatmul_common_detail::threads_for_copy(flops);
+}
+
+// The same, but not more than max_threads: the copies and the epilogue of a routine that also calls
+// the product kernel use at most as many threads as the kernel, so that the team does not grow and
+// shrink between the parallel regions of one call.
+inline int threads_for_flops(const double flops, const int max_threads) {
+	return std::max(1, std::min(threads_for_flops(flops), max_threads));
 }
 
 // C(m x n, with ldc) := beta*C. beta==0 is an exact zero fill (BLAS convention: C is not read),
@@ -125,32 +126,29 @@ inline void scale_matrix(const int m, const int n, const double beta, double* C,
 	}
 	const int threads = threads_for_flops(static_cast<double>(m) * n);
 	if (beta == 0.0) {
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel for schedule(static) num_threads(threads)
-#endif
-		for (int j = 0; j < n; j++) {
-			double* c = C + static_cast<std::size_t>(ldc) * j;
-			for (int i = 0; i < m; i++) {
-				c[i] = 0.0;
+		vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
+			long long j0, j1;
+			vblas_omp_detail::static_range(n, tid, nth, j0, j1);
+			for (int j = static_cast<int>(j0); j < static_cast<int>(j1); j++) {
+				double* c = C + static_cast<std::size_t>(ldc) * j;
+				for (int i = 0; i < m; i++) {
+					c[i] = 0.0;
+				}
 			}
-		}
+		});
 		return;
 	}
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-	{
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		RoundingGuard guard(fe_mode);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-		for (int j = 0; j < n; j++) {
+		long long j0, j1;
+		vblas_omp_detail::static_range(n, tid, nth, j0, j1);
+		for (int j = static_cast<int>(j0); j < static_cast<int>(j1); j++) {
 			double* c = C + static_cast<std::size_t>(ldc) * j;
 			for (int i = 0; i < m; i++) {
 				c[i] = beta * c[i];
 			}
 		}
-	}
+	});
 }
 
 // C(m x n, with ldc) := alpha*T + beta*C. T is stored contiguously as m x n.
@@ -164,21 +162,18 @@ inline void apply_alpha_beta(
 	const double beta,
 	double* C,
 	const int ldc,
-	const int fe_mode
+	const int fe_mode,
+	const int max_threads
 ) {
 	if (m <= 0 || n <= 0) {
 		return;
 	}
-	const int threads = threads_for_flops(2.0 * m * n);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-	{
+	const int threads = threads_for_flops(2.0 * m * n, max_threads);
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		RoundingGuard guard(fe_mode);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-		for (int j = 0; j < n; j++) {
+		long long j0, j1;
+		vblas_omp_detail::static_range(n, tid, nth, j0, j1);
+		for (int j = static_cast<int>(j0); j < static_cast<int>(j1); j++) {
 			const double* t = T + static_cast<std::size_t>(m) * j;
 			double* c = C + static_cast<std::size_t>(ldc) * j;
 			if (beta == 0.0) {
@@ -204,35 +199,38 @@ inline void apply_alpha_beta(
 				}
 			}
 		}
-	}
+	});
 }
 
 // dst(m x n contiguous) := src(m x n, with ld). A copy without FP operations.
-inline void pack_no_trans(const int m, const int n, const double* src, const int ld, double* dst) {
-	const int threads = threads_for_flops(static_cast<double>(m) * n);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel for schedule(static) num_threads(threads)
-#endif
-	for (int j = 0; j < n; j++) {
-		const double* s = src + static_cast<std::size_t>(ld) * j;
-		double* d = dst + static_cast<std::size_t>(m) * j;
-		for (int i = 0; i < m; i++) {
-			d[i] = s[i];
+inline void pack_no_trans(const int m, const int n, const double* src, const int ld, double* dst, const int max_threads) {
+	const int threads = threads_for_flops(static_cast<double>(m) * n, max_threads);
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
+		long long j0, j1;
+		vblas_omp_detail::static_range(n, tid, nth, j0, j1);
+		for (int j = static_cast<int>(j0); j < static_cast<int>(j1); j++) {
+			const double* s = src + static_cast<std::size_t>(ld) * j;
+			double* d = dst + static_cast<std::size_t>(m) * j;
+			for (int i = 0; i < m; i++) {
+				d[i] = s[i];
+			}
 		}
-	}
+	});
 }
 
 // dst(m x n contiguous) := src(n x m, with ld)^T. A blocked transpose copy without FP operations.
-inline void pack_trans(const int m, const int n, const double* src, const int ld, double* dst) {
+inline void pack_trans(const int m, const int n, const double* src, const int ld, double* dst, const int max_threads) {
 	const int TB = 64;
 	const int jblocks = (n + TB - 1) / TB;
 	const int iblocks = (m + TB - 1) / TB;
-	const int threads = threads_for_flops(static_cast<double>(m) * n);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static) num_threads(threads)
-#endif
-	for (int jb = 0; jb < jblocks; jb++) {
-		for (int ib = 0; ib < iblocks; ib++) {
+	const int threads = threads_for_flops(static_cast<double>(m) * n, max_threads);
+	// The blocks (jb, ib) are numbered jb * iblocks + ib, and each thread takes a contiguous run of them.
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
+		long long b0, b1;
+		vblas_omp_detail::static_range(static_cast<long long>(jblocks) * iblocks, tid, nth, b0, b1);
+		for (long long b = b0; b < b1; b++) {
+			const int jb = static_cast<int>(b / iblocks);
+			const int ib = static_cast<int>(b % iblocks);
 			const int j0 = jb * TB;
 			const int i0 = ib * TB;
 			const int j1 = std::min(n, j0 + TB);
@@ -245,7 +243,7 @@ inline void pack_trans(const int m, const int n, const double* src, const int ld
 				}
 			}
 		}
-	}
+	});
 }
 
 // Convert the current rounding mode to the rounding_mode of rdblas / rdlapack

@@ -60,8 +60,8 @@
 //   fesetround in each worker thread, and restores the rounding mode of each thread
 //   on exit (see vblas/README.md).
 // - The epilogues outside rmatmul (alpha/beta update, triangular update, leaf solve) also all
-//   save -> change -> restore per thread by RoundingGuard inside
-//   an OpenMP parallel region.
+//   save -> change -> restore per thread by RoundingGuard, on every thread that computes
+//   (on the calling thread only when the routine uses one thread).
 
 #include <algorithm>
 #include <cmath>
@@ -93,6 +93,14 @@ inline int split_half(const int n) {
 	return std::min(half, n - 1);
 }
 
+// Upper limit of the threads of the copies and of the epilogue around one product
+// A(M x N) * B(N x K): the number of threads that the product kernel uses, so that the team does not
+// grow and shrink between the parallel regions of one call. The kernel is asked only when the
+// operation count flops of the copy or epilogue would give more than one thread by itself.
+inline int aux_thread_limit(const double flops, const int M, const int N, const int K) {
+	return threads_for_flops(flops) <= 1 ? 1 : rmatmul_threads(M, N, K);
+}
+
 // T(m x n contiguous) := op(A)*op(B). When op is needed or the leading dimension is
 // not tight, the data are packed into a contiguous buffer by a copy without FP operations, and
 // the O(N^3) body is computed by rmatmul (the specified rounding).
@@ -110,26 +118,30 @@ inline void matmul_into(
 	std::vector<double> buf_b;
 	const double* a = A;
 	const double* b = B;
+	const bool copy_a = ta || lda != m;
+	const bool copy_b = tb || ldb != k;
+	const int copy_threads = (copy_a || copy_b)
+		? aux_thread_limit(std::max(static_cast<double>(m) * k, static_cast<double>(k) * n), m, k, n) : 1;
 
 	if (ta) {
 		buf_a.resize(static_cast<std::size_t>(m) * k);
-		pack_trans(m, k, A, lda, buf_a.data());
+		pack_trans(m, k, A, lda, buf_a.data(), copy_threads);
 		a = buf_a.data();
 	}
 	else if (lda != m) {
 		buf_a.resize(static_cast<std::size_t>(m) * k);
-		pack_no_trans(m, k, A, lda, buf_a.data());
+		pack_no_trans(m, k, A, lda, buf_a.data(), copy_threads);
 		a = buf_a.data();
 	}
 
 	if (tb) {
 		buf_b.resize(static_cast<std::size_t>(k) * n);
-		pack_trans(k, n, B, ldb, buf_b.data());
+		pack_trans(k, n, B, ldb, buf_b.data(), copy_threads);
 		b = buf_b.data();
 	}
 	else if (ldb != k) {
 		buf_b.resize(static_cast<std::size_t>(k) * n);
-		pack_no_trans(k, n, B, ldb, buf_b.data());
+		pack_no_trans(k, n, B, ldb, buf_b.data(), copy_threads);
 		b = buf_b.data();
 	}
 
@@ -143,15 +155,11 @@ inline void scale_triangle(const bool upper, const int n, const double beta, dou
 		return;
 	}
 	const int threads = threads_for_flops(0.5 * n * n);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-	{
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		RoundingGuard guard(fe_mode);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-		for (int j = 0; j < n; j++) {
+		long long range_begin, range_end;
+		vblas_omp_detail::static_range(n, tid, nth, range_begin, range_end);
+		for (int j = static_cast<int>(range_begin); j < static_cast<int>(range_end); j++) {
 			double* c = C + static_cast<std::size_t>(ldc) * j;
 			const int i0 = upper ? 0 : j;
 			const int i1 = upper ? j + 1 : n;
@@ -166,7 +174,7 @@ inline void scale_triangle(const bool upper, const int n, const double beta, dou
 				}
 			}
 		}
-	}
+	});
 }
 
 // Epilogue for a band of syrk/syr2k:
@@ -178,19 +186,15 @@ inline void update_band_triangle(
 	const bool upper, const int i0, const int ib, const int ncols,
 	const double alpha, const double* T1, const double* T2,
 	const double beta, double* C, const int ldc,
-	const int fe_mode
+	const int fe_mode, const int max_threads
 ) {
-	const int threads = threads_for_flops(2.0 * ib * ncols);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-	{
+	const int threads = threads_for_flops(2.0 * ib * ncols, max_threads);
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		RoundingGuard guard(fe_mode);
+		long long range_begin, range_end;
 		if (!upper) {
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-			for (int j = 0; j < ncols; j++) {
+			vblas_omp_detail::static_range(ncols, tid, nth, range_begin, range_end);
+			for (int j = static_cast<int>(range_begin); j < static_cast<int>(range_end); j++) {
 				const int r0 = j <= i0 ? 0 : j - i0;
 				double* col = C + i0 + static_cast<std::size_t>(ldc) * j;
 				const double* t1 = T1 + static_cast<std::size_t>(ib) * j;
@@ -222,10 +226,8 @@ inline void update_band_triangle(
 			}
 		}
 		else {
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-			for (int r = 0; r < ib; r++) {
+			vblas_omp_detail::static_range(ib, tid, nth, range_begin, range_end);
+			for (int r = static_cast<int>(range_begin); r < static_cast<int>(range_end); r++) {
 				double* col = C + static_cast<std::size_t>(ldc) * (i0 + r);
 				const double* t1 = T1 + r;
 				const int jend = i0 + r;
@@ -256,36 +258,37 @@ inline void update_band_triangle(
 				}
 			}
 		}
-	}
+	});
 }
 
 // Expand a symmetric matrix (only the uplo triangle is stored) into full dense (n x n contiguous) (copy only)
-inline void expand_symmetric(const bool upper, const int n, const double* A, const int lda, double* dst) {
-	const int threads = threads_for_flops(static_cast<double>(n) * n);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel for schedule(static) num_threads(threads)
-#endif
-	for (int j = 0; j < n; j++) {
-		double* d = dst + static_cast<std::size_t>(n) * j;
-		if (upper) {
-			const double* a = A + static_cast<std::size_t>(lda) * j;
-			for (int i = 0; i <= j; i++) {
-				d[i] = a[i];
+inline void expand_symmetric(const bool upper, const int n, const double* A, const int lda, double* dst, const int max_threads) {
+	const int threads = threads_for_flops(static_cast<double>(n) * n, max_threads);
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
+		long long range_begin, range_end;
+		vblas_omp_detail::static_range(n, tid, nth, range_begin, range_end);
+		for (int j = static_cast<int>(range_begin); j < static_cast<int>(range_end); j++) {
+			double* d = dst + static_cast<std::size_t>(n) * j;
+			if (upper) {
+				const double* a = A + static_cast<std::size_t>(lda) * j;
+				for (int i = 0; i <= j; i++) {
+					d[i] = a[i];
+				}
+				for (int i = j + 1; i < n; i++) {
+					d[i] = A[j + static_cast<std::size_t>(lda) * i];
+				}
 			}
-			for (int i = j + 1; i < n; i++) {
-				d[i] = A[j + static_cast<std::size_t>(lda) * i];
+			else {
+				for (int i = 0; i < j; i++) {
+					d[i] = A[j + static_cast<std::size_t>(lda) * i];
+				}
+				const double* a = A + static_cast<std::size_t>(lda) * j;
+				for (int i = j; i < n; i++) {
+					d[i] = a[i];
+				}
 			}
 		}
-		else {
-			for (int i = 0; i < j; i++) {
-				d[i] = A[j + static_cast<std::size_t>(lda) * i];
-			}
-			const double* a = A + static_cast<std::size_t>(lda) * j;
-			for (int i = j; i < n; i++) {
-				d[i] = a[i];
-			}
-		}
-	}
+	});
 }
 
 // Expand a triangular matrix into zero-padded (unit diag is 1.0) full dense (n x n contiguous) (copy only)
@@ -358,7 +361,7 @@ inline void rdgemm(
 
 	std::vector<double> T(static_cast<std::size_t>(m) * n);
 	det::matmul_into(transa, transb, m, n, k, A, lda, B, ldb, T.data(), rounding_mode);
-	det::apply_alpha_beta(m, n, alpha, T.data(), beta, C, ldc, fe);
+	det::apply_alpha_beta(m, n, alpha, T.data(), beta, C, ldc, fe, det::aux_thread_limit(2.0 * m * n, m, k, n));
 }
 
 // C := alpha*A*B + beta*C (side 'L') or C := alpha*B*A + beta*C (side 'R')
@@ -395,7 +398,7 @@ inline void rdsymm(
 
 	// Expand the symmetric triangular storage into full dense (copy only) and reduce to gemm.
 	std::vector<double> Afull(static_cast<std::size_t>(ka) * ka);
-	det::expand_symmetric(upper, ka, A, lda, Afull.data());
+	det::expand_symmetric(upper, ka, A, lda, Afull.data(), det::aux_thread_limit(static_cast<double>(ka) * ka, m, ka, n));
 	if (lside) {
 		vcp::rdgemm('N', 'N', m, n, m, alpha, Afull.data(), m, B, ldb, beta, C, ldc, rounding_mode);
 	}
@@ -429,29 +432,31 @@ inline const double* prepare_op_trans(
 	const bool ntrans, const int n, const int k,
 	const double* A, const int lda, std::vector<double>& buf
 ) {
+	// the kernel calls that follow are at most as large as (n x k) * (k x n)
+	const int max_threads = aux_thread_limit(static_cast<double>(k) * n, n, k, n);
 	if (ntrans) {
 		buf.resize(static_cast<std::size_t>(k) * n);
-		pack_trans(k, n, A, lda, buf.data());
+		pack_trans(k, n, A, lda, buf.data(), max_threads);
 		return buf.data();
 	}
 	if (lda == k) {
 		return A;
 	}
 	buf.resize(static_cast<std::size_t>(k) * n);
-	pack_no_trans(k, n, A, lda, buf.data());
+	pack_no_trans(k, n, A, lda, buf.data(), max_threads);
 	return buf.data();
 }
 
 // Pack rows i0..i0+ib-1 of op(A) (ib x k) into a contiguous buffer (copy only)
 inline void pack_op_rows(
 	const bool ntrans, const int i0, const int ib, const int k,
-	const double* A, const int lda, double* dst
+	const double* A, const int lda, double* dst, const int max_threads
 ) {
 	if (ntrans) {
-		pack_no_trans(ib, k, A + i0, lda, dst);
+		pack_no_trans(ib, k, A + i0, lda, dst, max_threads);
 	}
 	else {
-		pack_trans(ib, k, A + static_cast<std::size_t>(lda) * i0, lda, dst);
+		pack_trans(ib, k, A + static_cast<std::size_t>(lda) * i0, lda, dst, max_threads);
 	}
 }
 
@@ -475,10 +480,12 @@ inline void syrk_panel(
 	for (int i0 = 0; i0 < n; i0 += band) {
 		const int ib = std::min(band, n - i0);
 		const int ncols = i0 + ib;
-		pack_op_rows(ntrans, i0, ib, k, A, lda, L.data());
+		// the copy and the triangular update of this band: at most the threads of its product
+		const int band_threads = aux_thread_limit(2.0 * ib * ncols, ib, k, ncols);
+		pack_op_rows(ntrans, i0, ib, k, A, lda, L.data(), band_threads);
 		T.resize(static_cast<std::size_t>(ib) * ncols);
 		rmatmul(ib, k, ncols, L.data(), R, T.data(), rounding_mode);
-		update_band_triangle(upper, i0, ib, ncols, alpha, T.data(), NULL, beta, C, ldc, fe);
+		update_band_triangle(upper, i0, ib, ncols, alpha, T.data(), NULL, beta, C, ldc, fe, band_threads);
 	}
 }
 
@@ -502,13 +509,14 @@ inline void syr2k_panel(
 	for (int i0 = 0; i0 < n; i0 += band) {
 		const int ib = std::min(band, n - i0);
 		const int ncols = i0 + ib;
-		pack_op_rows(ntrans, i0, ib, k, A, lda, LA.data());
-		pack_op_rows(ntrans, i0, ib, k, B, ldb, LB.data());
+		const int band_threads = aux_thread_limit(2.0 * ib * ncols, ib, k, ncols);
+		pack_op_rows(ntrans, i0, ib, k, A, lda, LA.data(), band_threads);
+		pack_op_rows(ntrans, i0, ib, k, B, ldb, LB.data(), band_threads);
 		T1.resize(static_cast<std::size_t>(ib) * ncols);
 		T2.resize(static_cast<std::size_t>(ib) * ncols);
 		rmatmul(ib, k, ncols, LA.data(), RB, T1.data(), rounding_mode);
 		rmatmul(ib, k, ncols, LB.data(), RA, T2.data(), rounding_mode);
-		update_band_triangle(upper, i0, ib, ncols, alpha, T1.data(), T2.data(), beta, C, ldc, fe);
+		update_band_triangle(upper, i0, ib, ncols, alpha, T1.data(), T2.data(), beta, C, ldc, fe, band_threads);
 	}
 }
 
@@ -536,7 +544,21 @@ inline void trmm_leaf(
 	else {
 		matmul_into('N', ntrans ? 'N' : 'T', m, n, n, B, ldb, Adense.data(), n, T.data(), rounding_mode);
 	}
-	apply_alpha_beta(m, n, alpha, T.data(), 0.0, B, ldb, fe);
+	apply_alpha_beta(m, n, alpha, T.data(), 0.0, B, ldb, fe, aux_thread_limit(2.0 * m * n, m, nb, n));
+}
+
+// Upper limits of the threads of the products between the leaves of the recursive trmm / trsm:
+// the largest thread count of a leaf (a leaf has at most `leaf` rows (left side) or columns (right
+// side) of the triangle). The products alternate with the leaves, so a product with a larger team
+// would make the team grow and shrink at every step.
+inline int trmm_leaf_threads(const bool lside, const int m, const int n) {
+	return lside ? rmatmul_threads(std::min(m, RDBLAS_L3_LEAF), std::min(m, RDBLAS_L3_LEAF), n)
+		: rmatmul_threads(m, std::min(n, RDBLAS_L3_LEAF), std::min(n, RDBLAS_L3_LEAF));
+}
+
+inline int trsm_leaf_threads(const bool lside, const int m, const int n) {
+	const double na = static_cast<double>(std::min(lside ? m : n, RDBLAS_TRSM_LEAF));
+	return threads_for_flops(na * na * (lside ? n : m));
 }
 
 inline void trmm_recursive(
@@ -554,6 +576,7 @@ inline void trmm_recursive(
 		trmm_leaf(lside, upper, ntrans, nounit, m, n, alpha, A, lda, B, ldb, rounding_mode);
 		return;
 	}
+	const int leaf_threads = trmm_leaf_threads(lside, m, n);
 	const int n1 = split_half(na);
 	const int n2 = na - n1;
 	const double* A11 = A;
@@ -567,13 +590,19 @@ inline void trmm_recursive(
 		if (upper == ntrans) {
 			// upper&N: B1 := alpha*A11*B1 + alpha*A12*B2 / lower&T: B1 := alpha*A11^T*B1 + alpha*A21^T*B2
 			trmm_recursive(lside, upper, ntrans, nounit, n1, n, alpha, A11, lda, B1, ldb, rounding_mode);
-			vcp::rdgemm(ntrans ? 'N' : 'T', 'N', n1, n, n2, alpha, ntrans ? A12 : A21, lda, B2, ldb, 1.0, B1, ldb, rounding_mode);
+			{
+				const vblas_rmatmul_common_detail::ThreadCapGuard cap(leaf_threads);
+				vcp::rdgemm(ntrans ? 'N' : 'T', 'N', n1, n, n2, alpha, ntrans ? A12 : A21, lda, B2, ldb, 1.0, B1, ldb, rounding_mode);
+			}
 			trmm_recursive(lside, upper, ntrans, nounit, n2, n, alpha, A22, lda, B2, ldb, rounding_mode);
 		}
 		else {
 			// lower&N: B2 := alpha*A21*B1 + alpha*A22*B2 / upper&T: B2 := alpha*A12^T*B1 + alpha*A22^T*B2
 			trmm_recursive(lside, upper, ntrans, nounit, n2, n, alpha, A22, lda, B2, ldb, rounding_mode);
-			vcp::rdgemm(ntrans ? 'N' : 'T', 'N', n2, n, n1, alpha, ntrans ? A21 : A12, lda, B1, ldb, 1.0, B2, ldb, rounding_mode);
+			{
+				const vblas_rmatmul_common_detail::ThreadCapGuard cap(leaf_threads);
+				vcp::rdgemm(ntrans ? 'N' : 'T', 'N', n2, n, n1, alpha, ntrans ? A21 : A12, lda, B1, ldb, 1.0, B2, ldb, rounding_mode);
+			}
 			trmm_recursive(lside, upper, ntrans, nounit, n1, n, alpha, A11, lda, B1, ldb, rounding_mode);
 		}
 	}
@@ -583,13 +612,19 @@ inline void trmm_recursive(
 		if (upper == ntrans) {
 			// upper&N: B2 := alpha*B1*A12 + alpha*B2*A22 / lower&T: B2 := alpha*B1*A21^T + alpha*B2*A22^T
 			trmm_recursive(lside, upper, ntrans, nounit, m, n2, alpha, A22, lda, B2, ldb, rounding_mode);
-			vcp::rdgemm('N', ntrans ? 'N' : 'T', m, n2, n1, alpha, B1, ldb, ntrans ? A12 : A21, lda, 1.0, B2, ldb, rounding_mode);
+			{
+				const vblas_rmatmul_common_detail::ThreadCapGuard cap(leaf_threads);
+				vcp::rdgemm('N', ntrans ? 'N' : 'T', m, n2, n1, alpha, B1, ldb, ntrans ? A12 : A21, lda, 1.0, B2, ldb, rounding_mode);
+			}
 			trmm_recursive(lside, upper, ntrans, nounit, m, n1, alpha, A11, lda, B1, ldb, rounding_mode);
 		}
 		else {
 			// lower&N: B1 := alpha*B1*A11 + alpha*B2*A21 / upper&T: B1 := alpha*B1*A11^T + alpha*B2*A12^T
 			trmm_recursive(lside, upper, ntrans, nounit, m, n1, alpha, A11, lda, B1, ldb, rounding_mode);
-			vcp::rdgemm('N', ntrans ? 'N' : 'T', m, n1, n2, alpha, B2, ldb, ntrans ? A21 : A12, lda, 1.0, B1, ldb, rounding_mode);
+			{
+				const vblas_rmatmul_common_detail::ThreadCapGuard cap(leaf_threads);
+				vcp::rdgemm('N', ntrans ? 'N' : 'T', m, n1, n2, alpha, B2, ldb, ntrans ? A21 : A12, lda, 1.0, B1, ldb, rounding_mode);
+			}
 			trmm_recursive(lside, upper, ntrans, nounit, m, n2, alpha, A22, lda, B2, ldb, rounding_mode);
 		}
 	}
@@ -605,15 +640,11 @@ inline void trsm_left_leaf(
 ) {
 	const int fe = fe_rounding(rounding_mode);
 	const int threads = threads_for_flops(static_cast<double>(m) * m * n);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-	{
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		RoundingGuard guard(fe);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-		for (int j = 0; j < n; j++) {
+		long long range_begin, range_end;
+		vblas_omp_detail::static_range(n, tid, nth, range_begin, range_end);
+		for (int j = static_cast<int>(range_begin); j < static_cast<int>(range_end); j++) {
 			double* b = B + static_cast<std::size_t>(ldb) * j;
 			if (alpha != 1.0) {
 				for (int i = 0; i < m; i++) {
@@ -681,7 +712,7 @@ inline void trsm_left_leaf(
 				}
 			}
 		}
-	}
+	});
 }
 
 // Right-side leaf of trsm: an independent column-sweep solve for each row block of B
@@ -695,13 +726,8 @@ inline void trsm_right_leaf(
 ) {
 	const int fe = fe_rounding(rounding_mode);
 	const int threads = threads_for_flops(static_cast<double>(m) * n * n);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-	{
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		RoundingGuard guard(fe);
-		const int nth = vblas_omp_detail::region_threads();
-		const int tid = vblas_omp_detail::region_thread_id();
 		const int chunk = (m + nth - 1) / nth;
 		const int r0 = std::min(m, tid * chunk);
 		const int r1 = std::min(m, r0 + chunk);
@@ -735,7 +761,7 @@ inline void trsm_right_leaf(
 				}
 			}
 		}
-	}
+	});
 }
 
 inline void trsm_recursive(
@@ -758,6 +784,7 @@ inline void trsm_recursive(
 		}
 		return;
 	}
+	const int leaf_threads = trsm_leaf_threads(lside, m, n);
 	const int n1 = split_half(na);
 	const int n2 = na - n1;
 	const double* A11 = A;
@@ -771,13 +798,19 @@ inline void trsm_recursive(
 		if (upper == ntrans) {
 			// upper&N / lower&T: backward type (solve B2 first)
 			trsm_recursive(lside, upper, ntrans, nounit, n2, n, alpha, A22, lda, B2, ldb, rounding_mode);
-			vcp::rdgemm(ntrans ? 'N' : 'T', 'N', n1, n, n2, -1.0, ntrans ? A12 : A21, lda, B2, ldb, alpha, B1, ldb, rounding_mode);
+			{
+				const vblas_rmatmul_common_detail::ThreadCapGuard cap(leaf_threads);
+				vcp::rdgemm(ntrans ? 'N' : 'T', 'N', n1, n, n2, -1.0, ntrans ? A12 : A21, lda, B2, ldb, alpha, B1, ldb, rounding_mode);
+			}
 			trsm_recursive(lside, upper, ntrans, nounit, n1, n, 1.0, A11, lda, B1, ldb, rounding_mode);
 		}
 		else {
 			// lower&N / upper&T: forward type (solve B1 first)
 			trsm_recursive(lside, upper, ntrans, nounit, n1, n, alpha, A11, lda, B1, ldb, rounding_mode);
-			vcp::rdgemm(ntrans ? 'N' : 'T', 'N', n2, n, n1, -1.0, ntrans ? A21 : A12, lda, B1, ldb, alpha, B2, ldb, rounding_mode);
+			{
+				const vblas_rmatmul_common_detail::ThreadCapGuard cap(leaf_threads);
+				vcp::rdgemm(ntrans ? 'N' : 'T', 'N', n2, n, n1, -1.0, ntrans ? A21 : A12, lda, B1, ldb, alpha, B2, ldb, rounding_mode);
+			}
 			trsm_recursive(lside, upper, ntrans, nounit, n2, n, 1.0, A22, lda, B2, ldb, rounding_mode);
 		}
 	}
@@ -787,13 +820,19 @@ inline void trsm_recursive(
 		if (upper == ntrans) {
 			// upper&N / lower&T: solve B1 first
 			trsm_recursive(lside, upper, ntrans, nounit, m, n1, alpha, A11, lda, B1, ldb, rounding_mode);
-			vcp::rdgemm('N', ntrans ? 'N' : 'T', m, n2, n1, -1.0, B1, ldb, ntrans ? A12 : A21, lda, alpha, B2, ldb, rounding_mode);
+			{
+				const vblas_rmatmul_common_detail::ThreadCapGuard cap(leaf_threads);
+				vcp::rdgemm('N', ntrans ? 'N' : 'T', m, n2, n1, -1.0, B1, ldb, ntrans ? A12 : A21, lda, alpha, B2, ldb, rounding_mode);
+			}
 			trsm_recursive(lside, upper, ntrans, nounit, m, n2, 1.0, A22, lda, B2, ldb, rounding_mode);
 		}
 		else {
 			// lower&N / upper&T: solve B2 first
 			trsm_recursive(lside, upper, ntrans, nounit, m, n2, alpha, A22, lda, B2, ldb, rounding_mode);
-			vcp::rdgemm('N', ntrans ? 'N' : 'T', m, n1, n2, -1.0, B2, ldb, ntrans ? A21 : A12, lda, alpha, B1, ldb, rounding_mode);
+			{
+				const vblas_rmatmul_common_detail::ThreadCapGuard cap(leaf_threads);
+				vcp::rdgemm('N', ntrans ? 'N' : 'T', m, n1, n2, -1.0, B2, ldb, ntrans ? A21 : A12, lda, alpha, B1, ldb, rounding_mode);
+			}
 			trsm_recursive(lside, upper, ntrans, nounit, m, n1, 1.0, A11, lda, B1, ldb, rounding_mode);
 		}
 	}
@@ -959,18 +998,14 @@ inline void gemmtr_diag_update(
 	const bool upper, const int nb,
 	const double alpha, const double* T,
 	const double beta, double* C, const int ldc,
-	const int fe_mode
+	const int fe_mode, const int max_threads
 ) {
-	const int threads = threads_for_flops(static_cast<double>(nb) * nb);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-	{
+	const int threads = threads_for_flops(static_cast<double>(nb) * nb, max_threads);
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		RoundingGuard guard(fe_mode);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-		for (int j = 0; j < nb; j++) {
+		long long range_begin, range_end;
+		vblas_omp_detail::static_range(nb, tid, nth, range_begin, range_end);
+		for (int j = static_cast<int>(range_begin); j < static_cast<int>(range_end); j++) {
 			const double* t = T + static_cast<std::size_t>(nb) * j;
 			double* c = C + static_cast<std::size_t>(ldc) * j;
 			const int i0 = upper ? 0 : j;
@@ -998,7 +1033,7 @@ inline void gemmtr_diag_update(
 				}
 			}
 		}
-	}
+	});
 }
 
 } // namespace vblas_rdblas_detail
@@ -1068,7 +1103,7 @@ inline void rdgemmtr(
 		const double* opa = ta ? A + static_cast<std::size_t>(lda) * j0 : A + j0;
 		det::matmul_into(transa, transb, jb, jb, k, opa, lda, opb, ldb, T.data(), rounding_mode);
 		det::gemmtr_diag_update(upper, jb, alpha, T.data(), beta,
-			C + j0 + static_cast<std::size_t>(ldc) * j0, ldc, fe);
+			C + j0 + static_cast<std::size_t>(ldc) * j0, ldc, fe, det::aux_thread_limit(static_cast<double>(jb) * jb, jb, k, jb));
 	}
 }
 

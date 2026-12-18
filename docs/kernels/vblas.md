@@ -138,6 +138,10 @@ environment の丸めモードは、`rmatmul` の終了後も維持されるよ�
 丸めモードは、呼び出し前の状態に戻ります。OpenMP worker thread についても、
 各 parallel region に入った時点の丸めモードへ戻します。
 
+計算に使うスレッドが 1 本のとき (小さい問題、または `omp_set_num_threads(1)`) は、
+OpenMP を使う build でも parallel region を作らず、呼び出し元のスレッドがその場で
+同じ手順 (丸めモードの保存、設定、計算、復元) で計算します。
+
 OpenMP を使わない build (`-fopenmp` なし、または `-DVCP_NOMP`・`-DVCP_RDBLAS_NOMP`) では、
 worker thread を作らず、呼び出し元のスレッド 1 本が同じ手順 (丸めモードの保存、
 設定、計算、復元) で計算します。

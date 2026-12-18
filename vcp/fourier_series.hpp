@@ -48,6 +48,7 @@
 #include <type_traits>
 #include <utility>
 
+#include <kv/constants.hpp>
 #include <vcp/error.hpp>
 #include <vcp/sincos_class.hpp>
 #include <atomic>
@@ -195,6 +196,9 @@ protected:
 				}
 				if (omp_caught.load()) std::rethrow_exception(omp_eptr);
 				} // end of the exception-capturing block
+				for (int i = B.n; i < this->n; ++i) {
+					this->c[i] = -this->c[i];
+				}
 			}
 			else{
 
@@ -1011,18 +1015,26 @@ public:
 			return sqrt(s);
 		}
 
-		template <typename _Tm>
-		typename std::enable_if<std::is_constructible< _Tm, _T >::value, _Tm >::type value( const _Tm& t) const {
+		// The result type R is the wider of the time type _Tm and the coefficient type _T:
+		// _Tm when _Tm is not integral and can be constructed from _T, otherwise _T (so value(0),
+		// and a double time for interval coefficients, are computed in the coefficient type).
+		template <typename _Tm, typename R = typename std::conditional< !std::is_integral< _Tm >::value && std::is_constructible< _Tm, _T >::value, _Tm, _T >::type>
+		typename std::enable_if<std::is_constructible< R, _T >::value && std::is_constructible< R, _Tm >::value, R >::type value( const _Tm& t) const {
+			using std::sin;
+			using std::cos;
 			int n = this->get_n();
-			_Tm s = this->get_a0();
+			const R tr(t);
+			R s(this->get_a0());
 			for (int j = 1; j <= n; j++){
-				s += this->get_sin(j)*(sin(t*j));
-				s += this->get_cos(j)*(cos(t*j));
+				s += this->get_sin(j)*(sin(tr*j));
+				s += this->get_cos(j)*(cos(tr*j));
 			}
 			return s;
 		}
 
 		_T Linfnorm( int N ){
+			using std::abs;
+			using std::max;
 			using std::pow;
 			using std::sqrt;
 			_T pi = kv::constants< _T >::pi();

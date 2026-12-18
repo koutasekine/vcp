@@ -40,6 +40,7 @@
 #include <cfenv>
 #include <cstddef>
 #include <cstdlib>
+#include <cmath>
 #include <fstream>
 #include <string>
 
@@ -64,9 +65,28 @@
 #endif
 #endif
 
+// Upper limit of the number of threads that the routines of vcp/vblas use, whatever the machine
+// offers (define it at compile time to change it; the role of NUM_THREADS of other BLAS libraries).
+#ifndef VCP_RDBLAS_MAX_THREADS
+#define VCP_RDBLAS_MAX_THREADS 64
+#endif
+
 namespace vblas_rmatmul_common_detail {
 
 constexpr int MATRIX_BYTES = 8;
+
+// Thread-count rule of the product kernels: one thread while the work m*n*k is below ONE_THREAD_WORK,
+// then one more thread for every WORK_PER_THREAD of work, up to the usable threads (usable_threads())
+// and to the number of tiles of the output. udmatmul computes two rounded products per term and has
+// its own pair of constants.
+constexpr double RMATMUL_ONE_THREAD_WORK = 4.0e5;
+constexpr double RMATMUL_WORK_PER_THREAD = 6.0e4;
+constexpr double UDMATMUL_ONE_THREAD_WORK = 5.0e4;
+constexpr double UDMATMUL_WORK_PER_THREAD = 3.0e4;
+// The O(N) ~ O(N^2) operations (copies, scalings, matrix-vector products): the same form with the
+// operation count in place of the work.
+constexpr double FLOPS_ONE_THREAD = 4.0e5;
+constexpr double FLOPS_PER_THREAD = 4.0e5;
 
 // fixed block sizes used when the cache detection fails
 constexpr int FALLBACK_KC = 160;
@@ -88,6 +108,9 @@ struct CpuInfo {
 	// Number of CPUs that share an L2. On x86 it equals the number of hyper-threads on one core, and
 	// on Apple Silicon it is the number of cores that share an L2 within a cluster.
 	int l2_shared_cpus;
+	// Number of performance cores where the machine mixes cores of different speed (Apple Silicon);
+	// 0 if there is no such count or it cannot be read.
+	int performance_cores;
 };
 
 struct Blocking {
@@ -205,8 +228,16 @@ inline long long sysctl_value(const char* name) {
 	return 0;
 }
 
+// Number of performance cores of a machine that mixes cores of different speed (Apple Silicon:
+// sysctl hw.perflevel0.logicalcpu); 0 where there is no such count or it cannot be read.
+inline int detect_performance_cores() {
+	const long long cores = sysctl_value("hw.perflevel0.logicalcpu");
+	return cores > 0 && cores < (1LL << 30) ? static_cast<int>(cores) : 0;
+}
+
 inline CpuInfo detect_cpu_info() {
-	CpuInfo info = {0, 0, 0, std::max(1, vblas_omp_detail::num_procs()), std::max(1, vblas_omp_detail::max_threads()), 1};
+	CpuInfo info = {0, 0, 0, std::max(1, vblas_omp_detail::num_procs()), std::max(1, vblas_omp_detail::max_threads()), 1, 0};
+	info.performance_cores = detect_performance_cores();
 
 	// Linux: read the cache configuration from sysfs
 	bool l2_shared_found = false;
@@ -284,16 +315,70 @@ inline int limited_threads(const int requested) {
 	return std::max(1, std::min(requested, std::max(1, vblas_omp_detail::max_threads())));
 }
 
-inline int default_thread_count(const CpuInfo& info, const int m, const int n, const int k) {
-	const int max_threads = limited_threads(std::min(info.logical_threads, info.omp_max_threads));
-	const double work = static_cast<double>(m) * static_cast<double>(n) * static_cast<double>(k);
-	if (work < 1.0e6) {
+// Upper limit of the thread count that the calling thread has set for the calls it makes
+// (0: no limit). See ThreadCapGuard.
+inline int& thread_cap() {
+	static thread_local int cap = 0;
+	return cap;
+}
+
+// While an object of this class lives, the routines of vcp/vblas that the calling thread calls
+// use at most `cap` threads. A routine that alternates between a small step and a large product
+// uses it to keep the team of the product at the size of the team of the small step: a team that
+// grows and shrinks between consecutive parallel regions costs more than the product gains.
+// An enclosing guard with a smaller limit stays in force.
+class ThreadCapGuard {
+public:
+	explicit ThreadCapGuard(const int cap) : saved_(thread_cap()) {
+		const int wanted = std::max(1, cap);
+		thread_cap() = saved_ > 0 ? std::min(saved_, wanted) : wanted;
+	}
+	~ThreadCapGuard() {
+		thread_cap() = saved_;
+	}
+
+private:
+	ThreadCapGuard(const ThreadCapGuard&);
+	ThreadCapGuard& operator=(const ThreadCapGuard&);
+	int saved_;
+};
+
+// Number of threads that a routine may use at most:
+// min(omp_get_max_threads() at the time of the call, VCP_RDBLAS_MAX_THREADS), and not more than
+// the performance cores on a machine that mixes cores of different speed (not limited by them if
+// their count cannot be read), and not more than the limit of a living ThreadCapGuard.
+inline int usable_threads() {
+	int threads = std::max(1, vblas_omp_detail::max_threads());
+	const int performance = cpu_info().performance_cores;
+	if (performance > 0) {
+		threads = std::min(threads, performance);
+	}
+	const int cap = thread_cap();
+	if (cap > 0) {
+		threads = std::min(threads, cap);
+	}
+	return std::max(1, std::min(threads, static_cast<int>(VCP_RDBLAS_MAX_THREADS)));
+}
+
+// One thread while work < one_thread_work; otherwise floor(work / work_per_thread) + 1 threads,
+// at most usable_threads().
+inline int threads_for_work(const double work, const double one_thread_work, const double work_per_thread) {
+	if (work < one_thread_work) {
 		return 1;
 	}
-	if (work >= 4.0e6 * static_cast<double>(max_threads)) {
-		return max_threads;
-	}
-	return std::max(1, std::min(max_threads, static_cast<int>(work / 4.0e6) + 1));
+	const int usable = usable_threads();
+	const double wanted = std::floor(work / work_per_thread) + 1.0;
+	return wanted >= static_cast<double>(usable) ? usable : std::max(1, static_cast<int>(wanted));
+}
+
+// Number of threads for an operation of `flops` simple operations (copy, zero fill and so on)
+inline int threads_for_copy(const double flops) {
+	return threads_for_work(flops, FLOPS_ONE_THREAD, FLOPS_PER_THREAD);
+}
+
+inline int default_thread_count(const int m, const int n, const int k) {
+	const double work = static_cast<double>(m) * static_cast<double>(n) * static_cast<double>(k);
+	return threads_for_work(work, RMATMUL_ONE_THREAD_WORK, RMATMUL_WORK_PER_THREAD);
 }
 
 template<int MR, int NR>
@@ -452,12 +537,10 @@ inline bool use_direct_path(const int m, const int n, const int k) {
 template<int MR, int NR>
 inline Blocking select_blocking(const int m, const int n, const int k) {
 	const CpuInfo& info = cpu_info();
-	const int threads = default_thread_count(info, m, n, k);
+	const int threads = default_thread_count(m, n, k);
 
 	if (use_direct_path(m, n, k)) {
-		const double work = static_cast<double>(m) * static_cast<double>(n) * static_cast<double>(k);
-		const int direct_threads = work >= 1.0e7 ? threads : std::min(threads, 8);
-		return finish_blocking<MR, NR>(Blocking{MR, std::max(NR, n), std::max(NR, k), NR, direct_threads, PARALLEL_2D, true}, m, k);
+		return finish_blocking<MR, NR>(Blocking{MR, std::max(NR, n), std::max(NR, k), NR, threads, PARALLEL_2D, true}, m, k);
 	}
 
 	// Derive the block sizes only from the cache sizes and the number of threads (no environment-specific branches).
@@ -571,19 +654,19 @@ inline void pack_a_micro(
 // Pack a B panel (pb x nb) into a contiguous layout in units of micro-panels of NR columns.
 // layout: packed[(jr/NR)*(pb*NR) + p*NR + j]
 // This lets the kernel read B as a single contiguous stream of stride NR. The leftover columns are zero-padded.
+// Only the micro-panels jp_begin <= jp < jp_end (out of ceil_div(nb, NR)) are packed, so that the
+// panels can be shared among threads; the function contains no OpenMP construct.
 template<int NR>
-inline void pack_b_micro_parallel(
+inline void pack_b_micro_range(
 	const int n,
 	const int pb,
 	const int nb,
 	const double* B,
-	double* packed
+	double* packed,
+	const int jp_begin,
+	const int jp_end
 ) {
-	const int panels = ceil_div(nb, NR);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-	for (int jp = 0; jp < panels; jp++) {
+	for (int jp = jp_begin; jp < jp_end; jp++) {
 		const int jr = jp * NR;
 		const int cols = std::min(NR, nb - jr);
 		double* dst = packed + static_cast<std::size_t>(jp) * pb * NR;

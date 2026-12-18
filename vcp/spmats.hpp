@@ -1221,7 +1221,8 @@ namespace vcp {
 							_T pb = _T(0);
 							for (std::ptrdiff_t k = k0; k < k1; k++) {
 								const std::size_t sk = static_cast<std::size_t>(k);
-								pb += C.value[sk] * C.value[sk];
+								const _T a = abs(C.value[sk]);
+								pb += a * a;
 							}
 							partial[static_cast<std::size_t>(b)] = pb;
 						}
@@ -1239,7 +1240,8 @@ namespace vcp {
 				}
 #else
 				for (std::size_t k = 0; k < C.value.size(); k++) {
-					s += C.value[k] * C.value[k];
+					const _T a = abs(C.value[k]);
+					s += a * a;
 				}
 #endif
 				const _T res = sqrt(s);

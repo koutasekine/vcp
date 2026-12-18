@@ -362,7 +362,7 @@ namespace vcp{
 			}
 			else if (type == 'C' && B.type == 'R') {
 				c.type = 'M';
-				int k = 0;
+				vcp::index_t k = 0;
 				for (vcp::index_t j = 0; j < B.n; j++) {
 					for (vcp::index_t i = 0; i < n; i++) {
 						c.v[k] = v[i] * B.v[j];
@@ -2239,14 +2239,14 @@ namespace vcp{
 			_T two = _T(2);
 			_T four = _T(4);
 			_T epsilon = std::numeric_limits< _T >::epsilon();
-			epsilon *= _T(static_cast<int>(n));
+			epsilon *= _T(static_cast<double>(n));
 			_T tr, det, e1, e2, shift;
 			E = (*this);
-			int N = static_cast<int>(row); // N is size of E      
+			vcp::index_t N = row; // N is size of E      
 			int ite = 0; // iteration times
 
 
-			I.eye(N);
+			I.eye(static_cast<int>(N));
 			evo.zeros(static_cast<int>(row), 1);
 
 
@@ -2273,14 +2273,14 @@ namespace vcp{
 
 					// resize E (N+1 to N)
 					Tmp = E; // temporal copy
-					E.zeros(N);
-					for (int ii = 0; ii < N; ii++) {
-						for (int jj = 0; jj < N; jj++) {
+					E.zeros(static_cast<int>(N));
+					for (vcp::index_t ii = 0; ii < N; ii++) {
+						for (vcp::index_t jj = 0; jj < N; jj++) {
 							E.v[ii + N * jj] = Tmp.v[ii + (N + 1) * jj];
 						}
 					}
 
-					I.eye(N);
+					I.eye(static_cast<int>(N));
 				}
 
 
@@ -2312,7 +2312,7 @@ namespace vcp{
 				// QR method
 
 				// E = E - shift * I (E -= shift * I)
-				for (int ii = 0; ii < N; ii++) {
+				for (vcp::index_t ii = 0; ii < N; ii++) {
 					E.v[ii + N * ii] -= shift;
 				}
 
@@ -2323,7 +2323,7 @@ namespace vcp{
 				C = E;
 				C.mulmm(Q,E);
 //				E = E * Q;
-				for (int ii = 0; ii < N; ii++) {
+				for (vcp::index_t ii = 0; ii < N; ii++) {
 					E.v[ii + N * ii] += shift;
 				}
 
@@ -2877,10 +2877,10 @@ namespace vcp{
 
 		void resize(const int i, const int j) {
 			vcp::index_t nn = static_cast<vcp::index_t>(i) * j;
-			int orow, ocolumn;
+			vcp::index_t orow, ocolumn;
 			_T a0 = _T(0);
-			orow = static_cast<int>(row);
-			ocolumn = static_cast<int>(column);
+			orow = row;
+			ocolumn = column;
 
 			if (row > i || column > j) {
 				vcp::throw_error<vcp::dimension_error>(
@@ -2905,8 +2905,8 @@ namespace vcp{
 			}
 			v.resize(nn);
 			if (row > orow) {
-				for (int jj = ocolumn - 1; jj >= 1; jj--) {
-					for (int ii = orow - 1; ii >= 0; ii--) {
+				for (vcp::index_t jj = ocolumn - 1; jj >= 1; jj--) {
+					for (vcp::index_t ii = orow - 1; ii >= 0; ii--) {
 						v[ii + row*jj] = v[ii + orow*jj];
 						v[ii + orow*jj] = a0;
 					}

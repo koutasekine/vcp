@@ -357,7 +357,7 @@ namespace vcp{
 			}
 			else if (type == 'C' && B.type == 'R') {
 				c.type = 'M';
-				int k = 0;
+				vcp::index_t k = 0;
 				for (vcp::index_t j = 0; j < B.n; j++) {
 					for (vcp::index_t i = 0; i < n; i++) {
 						c.v[k] = v[i] * B.v[j];
@@ -1095,10 +1095,10 @@ namespace vcp{
 
 		void resize(const int i, const int j) {
 			vcp::index_t nn = static_cast<vcp::index_t>(i) * j;
-			int orow, ocolumn;
+			vcp::index_t orow, ocolumn;
 			_T a0 = _T(0);
-			orow = static_cast<int>(row);
-			ocolumn = static_cast<int>(column);
+			orow = row;
+			ocolumn = column;
 
 			if (row > i || column > j) {
 				vcp::throw_error<vcp::dimension_error>(
@@ -1123,8 +1123,8 @@ namespace vcp{
 			}
 			v.resize(nn);
 			if (row > orow) {
-				for (int jj = ocolumn - 1; jj >= 1; jj--) {
-					for (int ii = orow - 1; ii >= 0; ii--) {
+				for (vcp::index_t jj = ocolumn - 1; jj >= 1; jj--) {
+					for (vcp::index_t ii = orow - 1; ii >= 0; ii--) {
 						v[ii + row*jj] = v[ii + orow*jj];
 						v[ii + orow*jj] = a0;
 					}

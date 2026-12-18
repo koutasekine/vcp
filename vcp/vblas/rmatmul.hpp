@@ -127,4 +127,22 @@ inline void rmatmul(int m, int n, int k, const double* A, const double* B, doubl
 	}
 }
 
+// Number of threads that rmatmul(m, n, k, ...) uses (the decision of the selected backend).
+inline int rmatmul_threads(const int m, const int n, const int k) {
+	if (m <= 0 || n <= 0 || k <= 0) {
+		return 1;
+	}
+#if VBLAS_RMATMUL_HAS_AVX512
+	return vblas_rmatmul_avx512_detail::select_blocking(m, n, k).threads;
+#elif VBLAS_RMATMUL_HAS_AVX2
+	return vblas_rmatmul_avx2_detail::select_blocking(m, n, k).threads;
+#elif VBLAS_RMATMUL_HAS_NEON
+	return vblas_rmatmul_neon_detail::select_blocking(m, n, k).threads;
+#elif VBLAS_RMATMUL_HAS_NOSIMD
+	return vblas_rmatmul_nosimd_detail::select_blocking(m, n, k).threads;
+#else
+	return 1;
+#endif
+}
+
 #endif // VBLAS_RMATMUL_HPP

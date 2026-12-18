@@ -923,7 +923,7 @@ T poincare_constant_h01_bound(const T& lambda1_lower) {
 } // namespace vcp
 
 // ===========================================================================
-// CONST-K additions (everything from here to the matching END marker).  The
+// Sparse Dirichlet eigenvalue bounds (everything from here to the matching END marker).  The
 // verified lower bounds of the first nev Dirichlet Laplacian eigenvalues in
 // two and three dimensions from ONE call on a mesh, through the sparse
 // verified generalized eigensolver of spmatrix / spimats -- never densified.
@@ -1212,7 +1212,7 @@ std::vector<T> eigenvalue_lower_bounds_h01(const vcp::bfem::mesh<D, T>& Th, int 
 } // namespace constants
 } // namespace bfem
 } // namespace vcp
-// END of the CONST-K additions
+// END of the Sparse Dirichlet eigenvalue bounds
 // ===========================================================================
 
 #include <vcp/bfem/constants/detail/poisson_dict_impl.hpp>

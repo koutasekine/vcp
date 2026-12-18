@@ -130,13 +130,8 @@ inline void rdgemv(
 
 	if (ntrans) {
 		// Parallelize over y_i (the row direction); each thread scans all columns j.
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-		{
+		vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 			det::RoundingGuard guard(fe);
-			const int nth = vblas_omp_detail::region_threads();
-			const int tid = vblas_omp_detail::region_thread_id();
 			const int chunk = (m + nth - 1) / nth;
 			const int i0 = std::min(m, tid * chunk);
 			const int i1 = std::min(m, i0 + chunk);
@@ -157,18 +152,14 @@ inline void rdgemv(
 					}
 				}
 			}
-		}
+		});
 	}
 	else {
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-		{
+		vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 			det::RoundingGuard guard(fe);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-			for (int j = 0; j < n; j++) {
+			long long range_begin, range_end;
+			vblas_omp_detail::static_range(n, tid, nth, range_begin, range_end);
+			for (int j = static_cast<int>(range_begin); j < static_cast<int>(range_end); j++) {
 				const double* a = A + static_cast<std::size_t>(lda) * j;
 				double temp = 0.0;
 				if (incx == 1) {
@@ -183,7 +174,7 @@ inline void rdgemv(
 				}
 				y[ky + j * incy] = std::fma(alpha, temp, y[ky + j * incy]);
 			}
-		}
+		});
 	}
 }
 
@@ -268,15 +259,11 @@ inline void rdsymv(
 	const int threads = det::threads_for_flops(2.0 * n * n);
 
 	// dot form for each output row i (the rows are independent, so this can be parallelized)
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-	{
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		det::RoundingGuard guard(fe);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-		for (int i = 0; i < n; i++) {
+		long long range_begin, range_end;
+		vblas_omp_detail::static_range(n, tid, nth, range_begin, range_end);
+		for (int i = static_cast<int>(range_begin); i < static_cast<int>(range_end); i++) {
 			double temp = 0.0;
 			if (upper) {
 				const double* ai = A + static_cast<std::size_t>(lda) * i;
@@ -304,7 +291,7 @@ inline void rdsymv(
 				*yi = std::fma(beta, *yi, alpha * temp);
 			}
 		}
-	}
+	});
 }
 
 // y := alpha*A*x + beta*y, A: n x n symmetric band (bandwidth k, band storage)
@@ -924,15 +911,11 @@ inline void rdger(
 	const int kx = det::vec_start(m, incx);
 	const int ky = det::vec_start(n, incy);
 	const int threads = det::threads_for_flops(2.0 * m * n);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-	{
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		det::RoundingGuard guard(fe);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-		for (int j = 0; j < n; j++) {
+		long long range_begin, range_end;
+		vblas_omp_detail::static_range(n, tid, nth, range_begin, range_end);
+		for (int j = static_cast<int>(range_begin); j < static_cast<int>(range_end); j++) {
 			const double temp = alpha * y[ky + j * incy];
 			if (temp == 0.0) {
 				continue;
@@ -949,7 +932,7 @@ inline void rdger(
 				}
 			}
 		}
-	}
+	});
 }
 
 // A := alpha*x*x^T + A, A: n x n symmetric (only the uplo triangle is updated)
@@ -973,15 +956,11 @@ inline void rdsyr(
 	const int fe = det::fe_rounding(rounding_mode);
 	const int kx = det::vec_start(n, incx);
 	const int threads = det::threads_for_flops(1.0 * n * n);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-	{
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		det::RoundingGuard guard(fe);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-		for (int j = 0; j < n; j++) {
+		long long range_begin, range_end;
+		vblas_omp_detail::static_range(n, tid, nth, range_begin, range_end);
+		for (int j = static_cast<int>(range_begin); j < static_cast<int>(range_end); j++) {
 			const double temp = alpha * x[kx + j * incx];
 			if (temp == 0.0) {
 				continue;
@@ -998,7 +977,7 @@ inline void rdsyr(
 				}
 			}
 		}
-	}
+	});
 }
 
 // A := alpha*x*x^T + A, A: n x n symmetric, packed storage
@@ -1063,15 +1042,11 @@ inline void rdsyr2(
 	const int kx = det::vec_start(n, incx);
 	const int ky = det::vec_start(n, incy);
 	const int threads = det::threads_for_flops(2.0 * n * n);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp parallel num_threads(threads)
-#endif
-	{
+	vblas_omp_detail::run_team(threads, [=](const int tid, const int nth) VBLAS_TEAM_BODY {
 		det::RoundingGuard guard(fe);
-#if VCP_RDBLAS_USE_OPENMP
-#pragma omp for schedule(static)
-#endif
-		for (int j = 0; j < n; j++) {
+		long long range_begin, range_end;
+		vblas_omp_detail::static_range(n, tid, nth, range_begin, range_end);
+		for (int j = static_cast<int>(range_begin); j < static_cast<int>(range_end); j++) {
 			const double temp1 = alpha * y[ky + j * incy];
 			const double temp2 = alpha * x[kx + j * incx];
 			if (temp1 == 0.0 && temp2 == 0.0) {
@@ -1091,7 +1066,7 @@ inline void rdsyr2(
 				}
 			}
 		}
-	}
+	});
 }
 
 // A := alpha*x*y^T + alpha*y*x^T + A, A: n x n symmetric, packed storage

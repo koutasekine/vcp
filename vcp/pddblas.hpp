@@ -258,8 +258,9 @@ namespace vcp {
 			double& enorm, double& omega) {
 			using std::fabs;
 			const kv::dd dd0 = kv::dd(0.0);
-			const int nl = n * l;
-			const int ll = l * l;
+			const vcp::index_t ls = l;
+			const vcp::index_t nl = static_cast<vcp::index_t>(n) * l;
+			const vcp::index_t ll = ls * l;
 
 			std::vector< vcp::pdblas > DX;
 			pddblas_assist::split_col(X, n, l, DX);
@@ -288,20 +289,20 @@ namespace vcp {
 			// lambda_i = S_ii / (X^T B X)_ii,   R = I - G
 			lam.assign(l, dd0);
 			for (int i = 0; i < l; i++) {
-				lam[i] = S[i + l * i] / G[i + l * i];
+				lam[i] = S[i + ls * i] / G[i + ls * i];
 			}
 			std::vector< kv::dd >& R = G;
-			for (int idx = 0; idx < ll; idx++) {
+			for (vcp::index_t idx = 0; idx < ll; idx++) {
 				R[idx] = -R[idx];
 			}
 			for (int i = 0; i < l; i++) {
-				R[i + l * i] += kv::dd(1.0);
+				R[i + ls * i] += kv::dd(1.0);
 			}
 
 			// omega = 2 (||S - D||_F + ||A||_F ||R||_F)
 			std::vector< kv::dd > SD = S;
 			for (int i = 0; i < l; i++) {
-				SD[i + l * i] -= lam[i];
+				SD[i + ls * i] -= lam[i];
 			}
 			omega = 2.0 * (fnorm(SD) + anorm * fnorm(R));
 
@@ -317,15 +318,15 @@ namespace vcp {
 			for (int j = 0; j < l; j++) {
 				for (int i = 0; i < l; i++) {
 					if (i == j) {
-						E[i + l * i] = R[i + l * i] * half;
+						E[i + ls * i] = R[i + ls * i] * half;
 					}
 					else {
 						kv::dd d = lam[j] - lam[i];
 						if (fabs(d.a1) + fabs(d.a2) > omega) {
-							E[i + l * j] = (S[i + l * j] + lam[j] * R[i + l * j]) / d;
+							E[i + ls * j] = (S[i + ls * j] + lam[j] * R[i + ls * j]) / d;
 						}
 						else {
-							E[i + l * j] = R[i + l * j] * half;
+							E[i + ls * j] = R[i + ls * j] * half;
 						}
 					}
 				}
@@ -338,7 +339,7 @@ namespace vcp {
 			pddblas_assist::split_row(X, n, l, DXr);
 			std::vector< kv::dd > XE(nl, dd0);
 			pddblas_assist::ozaki_acc(DXr, false, DE, n, l, l, XE);
-			for (int idx = 0; idx < nl; idx++) {
+			for (vcp::index_t idx = 0; idx < nl; idx++) {
 				X[idx] += XE[idx];
 			}
 		}
@@ -353,6 +354,7 @@ namespace vcp {
 			std::vector< kv::dd >& X, std::vector< kv::dd >& lam, const int n, double& enorm) {
 			using std::fabs;
 			const kv::dd dd0 = kv::dd(0.0);
+			const vcp::index_t ns = n;
 			double omega = 0.0;
 			oa_step(DA, DB, anorm, X, lam, n, n, enorm, omega);   // line 2
 			if (!(enorm < 1.0)) return false;                     // line 3
@@ -368,25 +370,26 @@ namespace vcp {
 					q++;
 				}
 				const int nk = q - p + 1;
+				const vcp::index_t nks = nk;
 				if (nk >= 2) {
 					// line 6: V_k = X'(:, J_k)
-					std::vector< kv::dd > V(n * nk, dd0);
+					std::vector< kv::dd > V(ns * nk, dd0);
 					for (int c = 0; c < nk; c++) {
 						for (int i = 0; i < n; i++) {
-							V[i + n * c] = X[i + n * idx[p + c]];
+							V[i + ns * c] = X[i + ns * idx[p + c]];
 						}
 					}
 					// line 7: mu_k, line 8: A_k = A - mu_k I (Remark 3: A - mu_k B)
 					const kv::dd mu = (lam[idx[p]] + lam[idx[q]]) * kv::dd(0.5);
 					std::vector< kv::dd > Ak = Av;
 					if (Bv != NULL) {
-						for (int x = 0; x < n * n; x++) {
+						for (vcp::index_t x = 0; x < ns * n; x++) {
 							Ak[x] -= mu * (*Bv)[x];
 						}
 					}
 					else {
 						for (int i = 0; i < n; i++) {
-							Ak[i + n * i] -= mu;
+							Ak[i + ns * i] -= mu;
 						}
 					}
 					std::vector< vcp::pdblas > DAk;
@@ -395,30 +398,30 @@ namespace vcp {
 					// line 9: C_k = V_k^T A_k V_k, line 10: T_k = fl(C_k), line 11: W_k = eig(T_k)
 					std::vector< vcp::pdblas > DV;
 					pddblas_assist::split_col(V, n, nk, DV);
-					std::vector< kv::dd > AV(n * nk, dd0);
+					std::vector< kv::dd > AV(ns * nk, dd0);
 					pddblas_assist::ozaki_acc(DAk, false, DV, n, nk, n, AV);
 					std::vector< vcp::pdblas > DAV;
 					pddblas_assist::split_col(AV, n, nk, DAV);
-					std::vector< kv::dd > C(nk * nk, dd0);
+					std::vector< kv::dd > C(nks * nk, dd0);
 					pddblas_assist::ozaki_acc(DV, true, DAV, nk, nk, n, C);
 					vcp::pdblas Td, Wd;
 					Td.zeros(nk, nk);
 					for (int j = 0; j < nk; j++) {
 						for (int i = 0; i <= j; i++) {
-							Td.v[i + nk * j] = C[i + nk * j].a1;
-							Td.v[j + nk * i] = C[i + nk * j].a1;
+							Td.v[i + nks * j] = C[i + nks * j].a1;
+							Td.v[j + nks * i] = C[i + nks * j].a1;
 						}
 					}
 					Td.eigsym(Wd);
 					// line 12: V_k = V_k W_k
-					std::vector< kv::dd > W(nk * nk);
-					for (int i = 0; i < nk * nk; i++) {
+					std::vector< kv::dd > W(nks * nk);
+					for (vcp::index_t i = 0; i < nks * nk; i++) {
 						W[i] = kv::dd(Wd.v[i]);
 					}
 					std::vector< vcp::pdblas > DVr, DW;
 					pddblas_assist::split_row(V, n, nk, DVr);
 					pddblas_assist::split_col(W, nk, nk, DW);
-					std::vector< kv::dd > VW(n * nk, dd0);
+					std::vector< kv::dd > VW(ns * nk, dd0);
 					pddblas_assist::ozaki_acc(DVr, false, DW, n, nk, nk, VW);
 					V.swap(VW);
 					// lines 13-17. Unlike the wording of Remark 3, B is also used here (R = I - V_k^T B V_k).
@@ -436,7 +439,7 @@ namespace vcp {
 					// line 18
 					for (int c = 0; c < nk; c++) {
 						for (int i = 0; i < n; i++) {
-							X[i + n * idx[p + c]] = V[i + n * c];
+							X[i + ns * idx[p + c]] = V[i + ns * c];
 						}
 					}
 				}
@@ -453,7 +456,8 @@ namespace vcp {
 		static void oa_refine(const std::vector< kv::dd >& Av, const std::vector< kv::dd >* Bv,
 			std::vector< kv::dd >& X, std::vector< kv::dd >& lam, const int n, const int itep) {
 			const kv::dd dd0 = kv::dd(0.0);
-			const int nn = n * n;
+			const vcp::index_t ns = n;
+			const vcp::index_t nn = ns * n;
 			std::vector< vcp::pdblas > DA, DBs;
 			pddblas_assist::split_row(Av, n, n, DA);
 			const std::vector< vcp::pdblas >* DB = NULL;
@@ -490,14 +494,14 @@ namespace vcp {
 					pddblas_assist::ozaki_acc(DX, true, DX, n, n, n, R);
 				}
 				const kv::dd half = kv::dd(0.5);
-				for (int idx = 0; idx < nn; idx++) {
+				for (vcp::index_t idx = 0; idx < nn; idx++) {
 					R[idx] = -R[idx];
 				}
 				for (int i = 0; i < n; i++) {
-					R[i + n * i] += kv::dd(1.0);
+					R[i + ns * i] += kv::dd(1.0);
 				}
 				const double rnorm = fnorm(R);
-				for (int idx = 0; idx < nn; idx++) {
+				for (vcp::index_t idx = 0; idx < nn; idx++) {
 					R[idx] = R[idx] * half;
 				}
 				std::vector< vcp::pdblas > DR, DXr;
@@ -505,7 +509,7 @@ namespace vcp {
 				pddblas_assist::split_row(X, n, n, DXr);
 				std::vector< kv::dd > XR(nn, dd0);
 				pddblas_assist::ozaki_acc(DXr, false, DR, n, n, n, XR);
-				for (int idx = 0; idx < nn; idx++) {
+				for (vcp::index_t idx = 0; idx < nn; idx++) {
 					X[idx] += XR[idx];
 				}
 				if (rnorm <= std::ldexp(1.0, -45)) break;
@@ -525,9 +529,9 @@ namespace vcp {
 				for (int j = 0; j < n; j++) {
 					kv::dd num = dd0, den = dd0;
 					for (int i = 0; i < n; i++) {
-						const kv::dd x = X[i + n * j];
-						num += x * AX[i + n * j];
-						den += x * ((DB != NULL) ? BX[i + n * j] : x);
+						const kv::dd x = X[i + ns * j];
+						num += x * AX[i + ns * j];
+						den += x * ((DB != NULL) ? BX[i + ns * j] : x);
 					}
 					lam[j] = num / den;
 				}
@@ -540,7 +544,7 @@ namespace vcp {
 			for (int c = 0; c < n; c++) {
 				lam[c] = lkeep[idx[c]];
 				for (int i = 0; i < n; i++) {
-					X[i + n * c] = Xkeep[i + n * idx[c]];
+					X[i + ns * c] = Xkeep[i + ns * idx[c]];
 				}
 			}
 		}
@@ -649,15 +653,15 @@ namespace vcp {
 					"), b=(", b.row, ", ", b.column, ")");
 			}
 			using std::fabs;
-			const int an = static_cast<int>(this->row);
+			const vcp::index_t an = this->row;
 			const int nrhs = static_cast<int>(b.column);
-			const int nb = an * nrhs;
+			const vcp::index_t nb = an * nrhs;
 
 			// LU factorization of double(A), reused in every iteration
 			vcp::pdblas Ad;
 			dd_to_d(*this, Ad);
 			std::vector<int> ipiv(an);
-			int N = an, NRHS = nrhs, lda = an, ldb = an, info;
+			int N = static_cast<int>(an), NRHS = nrhs, lda = static_cast<int>(an), ldb = static_cast<int>(an), info;
 			dgetrf_(&N, &N, &Ad.v.front(), &lda, ipiv.data(), &info);
 			if (info != 0) {
 				throw vcp::lapack_error("dgetrf", info, "linearsolve: dgetrf failed");
@@ -665,17 +669,17 @@ namespace vcp {
 
 			// Ozaki split of A, reused for all residuals
 			std::vector< vcp::pdblas > DA;
-			pddblas_assist::split_row(this->v, an, an, DA);
+			pddblas_assist::split_row(this->v, static_cast<int>(an), static_cast<int>(an), DA);
 
-			x.zeros(an, nrhs);
+			x.zeros(static_cast<int>(an), nrhs);
 			std::vector< kv::dd > r = b.v; // r = b - A*x with x = 0
 			vcp::pdblas rd;
-			rd.zeros(an, nrhs);
+			rd.zeros(static_cast<int>(an), nrhs);
 			char TN[] = "N";
 			const int itmax = 10;
 			double prevnormd = std::numeric_limits<double>::infinity();
 			for (int it = 0; it < itmax; it++) {
-				for (int i = 0; i < nb; i++) {
+				for (vcp::index_t i = 0; i < nb; i++) {
 					rd.v[i] = r[i].a1;
 				}
 				dgetrs_(TN, &N, &NRHS, &Ad.v.front(), &lda, ipiv.data(), &rd.v.front(), &ldb, &info);
@@ -683,7 +687,7 @@ namespace vcp {
 					throw vcp::lapack_error("dgetrs", info, "linearsolve: dgetrs failed");
 				}
 				double normd = 0.0, normx = 0.0;
-				for (int i = 0; i < nb; i++) {
+				for (vcp::index_t i = 0; i < nb; i++) {
 					x.v[i] += kv::dd(rd.v[i]);
 					const double ad = fabs(rd.v[i]);
 					if (ad > normd) normd = ad;
@@ -696,10 +700,10 @@ namespace vcp {
 
 				// r = b - A*x with accurate product
 				std::vector< vcp::pdblas > DX;
-				pddblas_assist::split_col(x.v, an, nrhs, DX);
+				pddblas_assist::split_col(x.v, static_cast<int>(an), nrhs, DX);
 				std::vector< kv::dd > Ax(nb, kv::dd(0.0));
-				pddblas_assist::ozaki_acc(DA, false, DX, an, nrhs, an, Ax);
-				for (int i = 0; i < nb; i++) {
+				pddblas_assist::ozaki_acc(DA, false, DX, static_cast<int>(an), nrhs, static_cast<int>(an), Ax);
+				for (vcp::index_t i = 0; i < nb; i++) {
 					r[i] = b.v[i] - Ax[i];
 				}
 			}
@@ -723,39 +727,39 @@ namespace vcp {
 			if (!this->is_symmetric()) {
 				vcp::throw_error<vcp::domain_error>("Cholesky: matrix must be symmetric");
 			}
-			const int an = static_cast<int>(this->row);
-			const int nn = an * an;
+			const vcp::index_t an = this->row;
+			const vcp::index_t nn = an * an;
 
 			vcp::pdblas Ud;
 			dd_to_d(*this, Ud);
 			Ud.Cholesky(); // dpotrf, throws lapack_error unless positive definite
 
 			std::vector< kv::dd > U(nn);
-			for (int i = 0; i < nn; i++) {
+			for (vcp::index_t i = 0; i < nn; i++) {
 				U[i] = kv::dd(Ud.v[i]);
 			}
 
 			char cL[] = "L", cR[] = "R", cU[] = "U", cT[] = "T", cN[] = "N";
 			double one = 1.0;
-			int N = an;
+			int N = static_cast<int>(an);
 			const int itep = 2;
 			for (int it = 0; it < itep; it++) {
 				// E = A - transpose(U)*U  (accurate)
 				std::vector< vcp::pdblas > DU;
-				pddblas_assist::split_col(U, an, an, DU);
+				pddblas_assist::split_col(U, static_cast<int>(an), static_cast<int>(an), DU);
 				std::vector< kv::dd > E(nn, kv::dd(0.0));
-				pddblas_assist::ozaki_acc(DU, true, DU, an, an, an, E);
-				for (int i = 0; i < nn; i++) {
+				pddblas_assist::ozaki_acc(DU, true, DU, static_cast<int>(an), static_cast<int>(an), static_cast<int>(an), E);
+				for (vcp::index_t i = 0; i < nn; i++) {
 					E[i] = this->v[i] - E[i];
 				}
 
 				// G = Ud^{-T} * E * Ud^{-1} in double precision (Ud = double(U))
-				for (int i = 0; i < nn; i++) {
+				for (vcp::index_t i = 0; i < nn; i++) {
 					Ud.v[i] = U[i].a1;
 				}
 				vcp::pdblas G;
-				G.zeros(an, an);
-				for (int i = 0; i < nn; i++) {
+				G.zeros(static_cast<int>(an), static_cast<int>(an));
+				for (vcp::index_t i = 0; i < nn; i++) {
 					G.v[i] = E[i].a1;
 				}
 				dtrsm_(cL, cU, cT, cN, &N, &N, &one, &Ud.v.front(), &N, &G.v.front(), &N);
@@ -773,14 +777,14 @@ namespace vcp {
 					}
 				}
 				std::vector< kv::dd > W(nn);
-				for (int i = 0; i < nn; i++) {
+				for (vcp::index_t i = 0; i < nn; i++) {
 					W[i] = kv::dd(G.v[i]);
 				}
 				std::vector< vcp::pdblas > DW;
-				pddblas_assist::split_row(W, an, an, DW);
+				pddblas_assist::split_row(W, static_cast<int>(an), static_cast<int>(an), DW);
 				std::vector< kv::dd > F(nn, kv::dd(0.0));
-				pddblas_assist::ozaki_acc(DW, false, DU, an, an, an, F);
-				for (int i = 0; i < nn; i++) {
+				pddblas_assist::ozaki_acc(DW, false, DU, static_cast<int>(an), static_cast<int>(an), static_cast<int>(an), F);
+				for (vcp::index_t i = 0; i < nn; i++) {
 					U[i] += F[i];
 				}
 			}
@@ -806,8 +810,8 @@ namespace vcp {
 			if (!this->is_symmetric()) {
 				vcp::throw_error<vcp::domain_error>("eigsym: matrix must be symmetric");
 			}
-			const int an = static_cast<int>(this->row);
-			const int nn = an * an;
+			const vcp::index_t an = this->row;
+			const vcp::index_t nn = an * an;
 
 			// initial guess by LAPACK dsyev (double)
 			vcp::pdblas Ad, Vd;
@@ -815,18 +819,18 @@ namespace vcp {
 			Ad.eigsym(Vd);
 
 			std::vector< kv::dd > X(nn), lam(an);
-			for (int i = 0; i < nn; i++) {
+			for (vcp::index_t i = 0; i < nn; i++) {
 				X[i] = kv::dd(Vd.v[i]);
 			}
 			for (int i = 0; i < an; i++) {
 				lam[i] = kv::dd(Ad.v[i + an * i]);
 			}
 
-			oa_refine(this->v, NULL, X, lam, an, itep);
+			oa_refine(this->v, NULL, X, lam, static_cast<int>(an), itep);
 
-			V.zeros(an, an);
+			V.zeros(static_cast<int>(an), static_cast<int>(an));
 			V.v = std::move(X);
-			this->zeros(an, an);
+			this->zeros(static_cast<int>(an), static_cast<int>(an));
 			for (int i = 0; i < an; i++) {
 				this->v[i + an * i] = lam[i];
 			}
@@ -851,8 +855,8 @@ namespace vcp {
 					"eigsymge: dimension mismatch: A=(", this->row, ", ", this->column,
 					"), B=(", B.row, ", ", B.column, ")");
 			}
-			const int an = static_cast<int>(this->row);
-			const int nn = an * an;
+			const vcp::index_t an = this->row;
+			const vcp::index_t nn = an * an;
 
 			// initial guess by LAPACK dsygv (double), eigenvectors with V^T B V = I
 			vcp::pdblas Ad, Bd, Vd;
@@ -861,18 +865,18 @@ namespace vcp {
 			Ad.eigsymge(Bd, Vd);
 
 			std::vector< kv::dd > X(nn), lam(an);
-			for (int i = 0; i < nn; i++) {
+			for (vcp::index_t i = 0; i < nn; i++) {
 				X[i] = kv::dd(Vd.v[i]);
 			}
 			for (int i = 0; i < an; i++) {
 				lam[i] = kv::dd(Ad.v[i + an * i]);
 			}
 
-			oa_refine(this->v, &B.v, X, lam, an, itep);
+			oa_refine(this->v, &B.v, X, lam, static_cast<int>(an), itep);
 
-			V.zeros(an, an);
+			V.zeros(static_cast<int>(an), static_cast<int>(an));
 			V.v = std::move(X);
-			this->zeros(an, an);
+			this->zeros(static_cast<int>(an), static_cast<int>(an));
 			for (int i = 0; i < an; i++) {
 				this->v[i + an * i] = lam[i];
 			}

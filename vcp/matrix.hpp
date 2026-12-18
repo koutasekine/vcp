@@ -1323,9 +1323,9 @@ namespace vcp {
 
 		void resize(const int i, const int j) {
 			vcp::index_t nn = static_cast<vcp::index_t>(i) * j;
-			int orow, ocolumn;
-			orow = static_cast<int>(row);
-			ocolumn = static_cast<int>(column);
+			vcp::index_t orow, ocolumn;
+			orow = row;
+			ocolumn = column;
 
 			if (row > i || column > j) {
 				vcp::throw_error<vcp::dimension_error>(
@@ -1350,8 +1350,8 @@ namespace vcp {
 			}
 			v.resize(nn);
 			if (row > orow) {
-				for (int jj = ocolumn - 1; jj >= 1; jj--) {
-					for (int ii = orow - 1; ii >= 0; ii--) {
+				for (vcp::index_t jj = ocolumn - 1; jj >= 1; jj--) {
+					for (vcp::index_t ii = orow - 1; ii >= 0; ii--) {
 						v[ii + row*jj] = v[ii + orow*jj];
 						v[ii + orow*jj] = false;
 					}

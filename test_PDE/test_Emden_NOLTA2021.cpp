@@ -30,6 +30,7 @@
 
 #include <iostream>
 #include <cmath>
+#include <cstdlib>
 
 #include <kv/interval.hpp>
 #include <kv/rdouble.hpp>
@@ -213,11 +214,12 @@ int main(void){
 
 			vcp::matrix< Kraw_Data, Kraw_POLICY > I;
 			I.eye(DFI.rowsize());
-			Z = Z + (I - R*DFI)*kraw_init;
+			// Krawczyk operator minus the approximate solution: Z = -R*F is fixed, K is made anew in each iteration
+			vcp::matrix< Kraw_Data, Kraw_POLICY > K = Z + (I - R*DFI)*kraw_init;
 			bool Flag = true;
 			for (int i = 0; i < kraw_init.rowsize(); i++){
-				if (!subset( Z(i), kraw_init(i) )){
-					// std::cout << "i = " << i << "," << Z(i) << "," << kraw_init(i) << std::endl;
+				if (!subset( K(i), kraw_init(i) )){
+					// std::cout << "i = " << i << "," << K(i) << "," << kraw_init(i) << std::endl;
 					Flag = false;
 				}
 			}
@@ -231,6 +233,10 @@ int main(void){
 			kraw_init = 4*kraw_init;
 			std::cout << ite << std::endl;
 			ite++;
+			if (ite > 1000) {
+				std::cout << "Krawczyk method: no inclusion within 1000 iterations" << std::endl;
+				std::exit(1);
+			}
 		}
 		vcp::time.toc();
 
@@ -405,7 +411,7 @@ int main(void){
 
 		VData eta = sqrt(1+pow(C1,2))/(1-kappa)*delta;
 		VData m = VData(0);
-		K = K/(1-kappa) * sqrt((1 + pow(C1,2) + pow(C2,2) + pow(1-C3,2) + sqrt( pow(pow(C2,2)+pow(1-C3,2)-pow(1-C1,2),2) + 4*pow(C1*(1-C3)+C2,2) ))/2);
+		K = K/(1-kappa) * sqrt((1 + pow(C1,2) + pow(C2,2) + pow(1-C3,2) + sqrt( pow(pow(C2,2)+pow(1-C3,2)-(1+pow(C1,2)),2) + 4*pow(C1*(1-C3)+C2,2) ))/2);
 
 		std::cout << "eta = " << eta << std::endl;
 		std::cout << "m = " << m << std::endl;

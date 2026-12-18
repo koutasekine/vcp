@@ -92,6 +92,53 @@ inline int region_thread_id() {
 #endif
 }
 
+// Attribute of the bodies given to run_team: [=](const int tid, const int nth) VBLAS_TEAM_BODY { ... }
+#if defined(__GNUC__) || defined(__clang__)
+#  define VBLAS_TEAM_BODY __attribute__((always_inline))
+#else
+#  define VBLAS_TEAM_BODY
+#endif
+
+// Static split of the iterations [0, n) among nth threads: thread tid gets [begin, end).
+// The first n % nth threads get one iteration more, and the ranges are contiguous and ascending
+// (the split that schedule(static) without a chunk size makes).
+inline void static_range(const long long n, const int tid, const int nth, long long& begin, long long& end) {
+	const long long q = n / nth;
+	const long long r = n % nth;
+	begin = q * tid + (tid < r ? tid : r);
+	end = begin + q + (tid < r ? 1 : 0);
+}
+
+// Runs body(tid, nth) on every thread of a team of `threads` threads, with tid = 0 .. nth - 1.
+// When threads is one, no parallel region is entered: the body runs on the calling thread as
+// body(0, 1), and no OpenMP construct is executed. The body itself must not contain an OpenMP
+// construct (a worksharing construct in it would bind to a parallel region of the caller);
+// it takes its share of the work from tid and nth, for example with static_range.
+// nth is the size of the team that was actually formed, which can be smaller than `threads`.
+// The body is copied before it is called (it should hold its operands by value: sizes, scalars
+// and pointers), so that each thread works on its own copy and the compiler can keep the
+// operands in registers. For the same reason the body is marked VBLAS_TEAM_BODY (forced inline
+// where the compiler has such an attribute): a body that is called out of line reads its
+// operands through a pointer, and its inner loops are then compiled as if a store to the
+// output could change them.
+template<class Body>
+inline void run_team(const int threads, const Body& body) {
+#if VCP_RDBLAS_USE_OPENMP
+	if (threads > 1) {
+#pragma omp parallel num_threads(threads)
+		{
+			const Body own(body);
+			own(omp_get_thread_num(), omp_get_num_threads());
+		}
+		return;
+	}
+#else
+	(void)threads;
+#endif
+	const Body own(body);
+	own(0, 1);
+}
+
 } // namespace vblas_omp_detail
 
 #endif // VBLAS_RDBLAS_OMP_HPP

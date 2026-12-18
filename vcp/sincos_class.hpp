@@ -81,19 +81,16 @@ namespace vcp {
         typename std::enable_if< std::is_constructible< _T, _Tm >::value, void >::type time_delay( const _Tm& tau){
             using std::sin;
             using std::cos;
-            using std::abs;
-            _T abstau = abs(_T(tau));
+            // a sin(t + tau) + b cos(t + tau) = (a cos tau - b sin tau) sin t + (a sin tau + b cos tau) cos t
+            // for every tau (the addition theorem), so no case split on the sign of tau
+            _T tt = _T(tau);
+            _T ct = cos(tt);
+            _T st = sin(tt);
             _T aa = this->a;
             _T bb = this->b;
 
-            if (tau > 0){
-                this->a = aa*cos(abstau) - bb*sin(abstau);
-                this->b = bb*cos(abstau) + aa*sin(abstau);
-            }
-            else{
-                this->a = aa*cos(abstau) + bb*sin(abstau);
-                this->b = bb*cos(abstau) - aa*sin(abstau);
-            }
+            this->a = aa*ct - bb*st;
+            this->b = bb*ct + aa*st;
         }
 
         friend sincos< _T > operator+(const sincos< _T >& A) {
@@ -163,8 +160,8 @@ namespace vcp {
 		}
 
 		friend sincos< _T > operator-(const sincos< _T >& A, sincos< _T >&& B) {
-			B.a -= A.a;
-            B.b -= A.b;
+			B.a = A.a - B.a;
+            B.b = A.b - B.b;
 			return std::move(B);
 		}
 
